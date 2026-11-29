@@ -268,6 +268,29 @@ test('commits only this working copy shows are counted: unpushed on a branch, or
     assert.deepEqual(await commitsOnlyHere(work), { unpushed: 0, orphaned: 1 });
     await run('tag', 'kept');
     assert.deepEqual(await commitsOnlyHere(work), { unpushed: 0, orphaned: 0 }, 'a tag names it');
+
+    // A fork's pull request, as gh checks it out: fetched from
+    // refs/pull/<n>/head straight into a branch, with no remote-tracking ref,
+    // and the branch's merge set to that ref. Its commits are GitHub's.
+    // Counted against --remotes alone, both were "on no remote".
+    await run('checkout', '-q', 'main');
+    await run('checkout', '-q', '-b', 'scratch');
+    await commit('fork one');
+    await commit('fork two');
+    const head = (await run('rev-parse', 'HEAD')).stdout.trim();
+    await run('push', '-q', 'origin', 'HEAD:refs/pull/5/head');
+    await run('checkout', '-q', 'main');
+    await run('branch', '-q', '-D', 'scratch');
+    await run('fetch', '-q', 'origin', 'refs/pull/5/head:fork-pr');
+    await run('config', 'branch.fork-pr.remote', 'origin');
+    await run('config', 'branch.fork-pr.merge', 'refs/pull/5/head');
+    await run('checkout', '-q', 'fork-pr');
+    assert.deepEqual(await commitsOnlyHere(work, { onGitHub: [head] }), { unpushed: 0, orphaned: 0 }, 'the pull request\'s head is on GitHub');
+    assert.deepEqual(await commitsOnlyHere(work), { unpushed: 0, orphaned: 0 }, 'with no head to go by, a pull request\'s commits are its');
+    await commit('made here');
+    assert.deepEqual(await commitsOnlyHere(work, { onGitHub: [head] }), { unpushed: 1, orphaned: 0 }, 'one made since is counted');
+    // A head this clone has not fetched -- GitHub has moved on -- is no help, and no error.
+    assert.deepEqual(await commitsOnlyHere(work, { onGitHub: ['f'.repeat(40)] }), { unpushed: 0, orphaned: 0 });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

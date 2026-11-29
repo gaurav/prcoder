@@ -1549,7 +1549,9 @@ async function leaving() {
     if (await runningHere()) return null;
     if ((await worktrees(repo)).find((w) => w.path === top)?.locked) return null;
     const loss = await worktreeLoss(top);
-    const { unpushed, orphaned } = await commitsOnlyHere(top);
+    // The pull request's head is on GitHub, though gh's checkout of a fork's
+    // leaves no remote-tracking ref to say so (commitsOnlyHere).
+    const { unpushed, orphaned } = await commitsOnlyHere(top, { onGitHub: [pr?.headRefOid] });
     return {
       name: path.basename(top), path: top, force: loss.changed + loss.untracked > 0,
       lose: worktreeLosses({ ...loss, orphaned, queue: movedQueue() ? [] : await readQueue(repo, info?.nameWithOwner) }),

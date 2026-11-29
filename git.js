@@ -208,11 +208,28 @@ export async function worktreeLoss(cwd) {
  * `orphaned` is how many are on no branch, tag or remote, which only a
  * detached HEAD can have: those do go with the worktree, as nothing else
  * names them once its HEAD and reflog are deleted.
+ *
+ * `onGitHub` is commits GitHub is known to have -- the pull request's head,
+ * from the poll -- which count as pushed with everything below them. A
+ * branch checked out from `refs/pull/<n>/head` needs them: that is how gh
+ * checks out a fork's pull request, and checkoutGone a `pr-<n>`, and neither
+ * leaves a remote-tracking ref, so `--remotes` alone called every commit of
+ * the pull request "on no remote" and a clean worktree of one was asked
+ * about on every quit. When none of `onGitHub` is in this clone (no poll
+ * yet, or GitHub has moved on and nothing has fetched it), such a branch
+ * counts none: its commits came from GitHub, and the branch keeps any made
+ * since. A head not in the clone is left out, since `--not` refuses a
+ * commit it does not have.
  */
-export async function commitsOnlyHere(cwd) {
+export async function commitsOnlyHere(cwd, { onGitHub = [] } = {}) {
   const count = async (...not) => Number(await text(['rev-list', '--count', 'HEAD', '--not', ...not], cwd));
-  if (!await currentBranch(cwd)) return { unpushed: 0, orphaned: await count('--branches', '--tags', '--remotes') };
-  return { unpushed: await text(['remote'], cwd) ? await count('--remotes') : 0, orphaned: 0 };
+  const branch = await currentBranch(cwd);
+  if (!branch) return { unpushed: 0, orphaned: await count('--branches', '--tags', '--remotes') };
+  if (!await text(['remote'], cwd)) return { unpushed: 0, orphaned: 0 };
+  const known = [...await commitsKnown(onGitHub.filter(Boolean), cwd)];
+  const fromPull = /^refs\/pull\/\d+\/head$/.test(await answer(['config', '--get', `branch.${branch}.merge`], cwd) ?? '');
+  if (fromPull && !known.length) return { unpushed: 0, orphaned: 0 };
+  return { unpushed: await count('--remotes', ...known), orphaned: 0 };
 }
 
 /**

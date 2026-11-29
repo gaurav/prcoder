@@ -118,7 +118,9 @@ Commits on a branch are never among them. A worktree's branch stays when the wor
 every commit on it, pushed or not, and can be checked out again anywhere. Two things about commits
 are said all the same. Commits on the branch that no remote has are not lost, but they are on this
 machine alone and the worktree was what showed them as unfinished, so the question counts them
-after the rest, as staying. And a worktree on no branch -- a detached HEAD -- can hold commits
+after the rest, as staying. A pull request's commits are GitHub's, even from a fork, whose branch gh
+checks out with no remote to name it: they count from the pull request's head, and a branch
+checked out that way before prcoder has read the pull request counts none. And a worktree on no branch -- a detached HEAD -- can hold commits
 that nothing else names; those do go with it, and are listed first.
 
 One case is not asked about. A worktree that `--worktree` made, with nothing in it that git lacks,
