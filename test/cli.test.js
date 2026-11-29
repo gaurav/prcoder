@@ -51,7 +51,7 @@ test('--worktree takes a branch or a pull request, and stands in for the positio
   assert.equal(parseCli(['-w', 'topic']).target, undefined);
   assert.throws(() => parseCli(['--worktree', 'topic', '7']), /--worktree topic already says what to start on; 7 is one too many/);
   assert.throws(() => parseCli(['choose', '--worktree', 'topic']), /already says what to start on; choose is one too many/);
-  for (const bad of [['--worktree='], ['--worktree=--force'], ['--worktree', '--no-open'], ['-w', '-x'], ['-w', 'a b']]) {
+  for (const bad of [['--worktree='], ['--worktree=--force'], ['--worktree', '--no-open'], ['-w', '-x'], ['-w', 'a b'], ['-w'], ['--worktree']]) {
     assert.throws(() => parseCli(bad), { message: "--worktree wants a branch, or a pull request's number or URL" }, bad.join(' '));
   }
   // After --, it is the agent's own flag, and not this one.

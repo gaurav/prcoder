@@ -75,8 +75,11 @@ export function parseCli(argv) {
       throw new Error(`unknown option ${flag}; flags for the agent go after --, as in: prcoder [pr] -- ${flag} …`);
     }
     // Node's own advice for a value it took for a flag is `--worktree=-XYZ`,
-    // which is the one spelling refused below.
-    if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && /'(--worktree|-w)[ ']/.test(e.message)) {
+    // which is the one spelling refused below. Its words name the flag as
+    // written for that (`'-w' argument is ambiguous`), and by both names for
+    // a value missing at the end (`'-w, --worktree <value>' argument
+    // missing`), which the pattern once missed.
+    if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && /'(-w, )?--worktree[ ']|'-w'/.test(e.message)) {
       throw new Error('--worktree wants a branch, or a pull request\'s number or URL');
     }
     if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') throw new Error(e.message);
