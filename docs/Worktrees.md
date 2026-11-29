@@ -49,8 +49,9 @@ that path which is not the worktree wanted is left alone, and prcoder stops and 
 a worktree git still lists at that path after its directory was deleted -- a fork's, left on no
 branch by a failed checkout, is the usual one: `git worktree prune` forgets it.
 
-**A branch** is checked out as this clone has it. One only origin has is fetched and tracked. One
-nobody has is made from the default branch of the repository pull requests go to, fetched first
+**A branch** is checked out as this clone has it. One only origin has is fetched and tracked, and
+so is one only the repository pull requests go to has (below), as a teammate's is in a clone of a
+fork. One nobody has is made from the default branch of the repository pull requests go to, fetched first
 from the remote that names it, tracking nothing. That is gh's default repository, so in a clone of
 a fork with the original as `upstream`, it is upstream's, not the fork's. When that remote cannot
 be reached, the branch comes from what this clone last saw of it, and the line prcoder prints says

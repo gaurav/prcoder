@@ -488,9 +488,9 @@ export async function snapshot(cwd, remoteHead, branch, has = (rev) => hasCommit
  * changes only when someone pushes (#19). Where the answer has to be origin's
  * -- the create route pushes on it -- remoteBranchHead below still asks.
  */
-export async function trackingHead(cwd, branch) {
+export async function trackingHead(cwd, branch, remote = 'origin') {
   if (!branch) return null;
-  return answer(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], cwd);
+  return answer(['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`], cwd);
 }
 
 /**
@@ -499,7 +499,7 @@ export async function trackingHead(cwd, branch) {
  * has to be origin's answer rather than git's memory of it. A fork PR would
  * need headRefOid instead, since its branch is not on origin at all.
  */
-export async function remoteBranchHead(cwd, branch) {
+export async function remoteBranchHead(cwd, branch, remote = 'origin') {
   if (!branch) return null;
   // The full ref path, because ls-remote's argument is a pattern matched
   // against the *tail* of a ref on slash boundaries: a bare `topic` matches
@@ -509,7 +509,7 @@ export async function remoteBranchHead(cwd, branch) {
   // Not caught. A branch origin does not have is a successful call that prints
   // nothing; a failure is a network, auth or timeout problem, and answering null
   // for it said "not pushed" -- which the create route acts on by pushing.
-  const out = await git(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], cwd);
+  const out = await git(['ls-remote', '--heads', remote, `refs/heads/${branch}`], cwd);
   return out.trim().split(/\s/)[0] || null;
 }
 
@@ -765,8 +765,9 @@ const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for $
  * `dirFor(main, branch)` (worktreeDir in cli.js). Resolves `{ path, made,
  * said }`: where it is, whether this made it, and the line to print.
  *
- * A branch this clone has is checked out as it is; one only origin has
- * becomes a local branch tracking it, fetched first; one nobody has is made
+ * A branch this clone has is checked out as it is; one only origin has, or
+ * failing that the base repository's remote (`baseRemote`), becomes a local
+ * branch tracking it, fetched first; one nobody has is made
  * from the base repository's default branch, fetched first too, tracking
  * nothing -- or from what this clone last saw of it when it cannot be
  * reached, which the line says. Not from HEAD: a second session is usually for other work,
@@ -802,16 +803,21 @@ export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemo
     await add([dir, branch]);
     return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}` };
   }
-  // origin's own answer where it can be had, and git's memory of it where
-  // origin cannot be asked (undefined). One origin has is fetched, and a fetch
-  // that then fails ends the run: the alternative is a new branch of a name
-  // that is already somebody's.
-  const fetch = (name) => git(['fetch', '-q', 'origin', `+refs/heads/${name}:refs/remotes/origin/${name}`], cwd);
-  const there = await remoteBranchHead(cwd, branch).catch(() => undefined);
-  if (there) await fetch(branch);
-  if (there || (there === undefined && await trackingHead(cwd, branch).catch(() => null))) {
-    await add(['--track', '-b', branch, dir, `refs/remotes/origin/${branch}`]);
-    return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}, from origin's ${branch}${there ? '' : ' as last fetched'}` };
+  // Each remote's own answer where it can be had, and git's memory of it
+  // where it cannot be asked (undefined). origin first, then the base
+  // repository's remote: in a clone of a fork origin is the fork, and a
+  // teammate's branch is on the base repository alone -- asked of origin
+  // only, it was nobody's, and a new branch of its name came off the default
+  // branch. One a remote has is fetched, and a fetch that then fails ends
+  // the run: the alternative is a new branch of a name that is already
+  // somebody's.
+  for (const remote of new Set(['origin', baseRemote])) {
+    const there = await remoteBranchHead(cwd, branch, remote).catch(() => undefined);
+    if (there) await git(['fetch', '-q', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`], cwd);
+    if (there || (there === undefined && await trackingHead(cwd, branch, remote).catch(() => null))) {
+      await add(['--track', '-b', branch, dir, `refs/remotes/${remote}/${branch}`]);
+      return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}, from ${remote}'s ${branch}${there ? '' : ' as last fetched'}` };
+    }
   }
   const def = defaultBranch ?? (await text(['symbolic-ref', '--quiet', '--short', `refs/remotes/${baseRemote}/HEAD`], cwd)
     .catch(() => '')).slice(baseRemote.length + 1);

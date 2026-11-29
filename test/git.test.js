@@ -386,6 +386,12 @@ test('a worktree for a branch is the one it is checked out in, or a new one on i
       assert.deepEqual(await worktreeFor(work, 'from-upstream', { ...opts, baseRemote: 'upstream' }), { path: at('from-upstream'), made: true,
         said: `made a worktree in ${at('from-upstream')} on from-upstream, a new branch from upstream's main` });
       assert.equal(await out(at('from-upstream'), 'rev-parse', 'HEAD'), upstreams);
+      // A branch only the base repository has is a teammate's, and tracked
+      // from there: asked of origin alone, it was a new branch off main.
+      await testGit(elsewhere, 'push', '-q', upstream, 'main:teammate');
+      assert.deepEqual(await worktreeFor(work, 'teammate', { ...opts, baseRemote: 'upstream' }), { path: at('teammate'), made: true,
+        said: `made a worktree for teammate in ${at('teammate')}, from upstream's teammate` });
+      assert.equal(await out(at('teammate'), 'rev-parse', '--abbrev-ref', '@{upstream}'), 'upstream/teammate');
     });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
