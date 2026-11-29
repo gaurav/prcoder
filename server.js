@@ -6,20 +6,20 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
 import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems } from './github.js';
-import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
+import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
 import { readHistory } from './history.js';
 import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
+import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
 import { toggleTask, refs, wholeRef, resolveRef } from './public/tasks.js';
 import { grammars } from './public/diff.js';
@@ -77,15 +77,20 @@ const repoFacts = async () => (info ??= await repoInfo(repo));
 let pinnedPort = Number(process.env.PRCODER_PORT) || 0;
 let noOpen = !!process.env.PRCODER_NO_OPEN;
 // --no-history, or PRCODER_NO_HISTORY: the History tab off. The agent's name
-// is held with it (cli.js, AGENTS): the history prcoder reads is Claude
-// Code's own file (history.js), so another agent has none to show.
-let noHistory = !!process.env.PRCODER_NO_HISTORY;
+// is held with it, from --agent in main (cli.js, AGENTS): the history prcoder
+// reads is Claude Code's own file (history.js), so another agent has none to
+// show. PRCODER_AGENT_BIN does not change it: that names the named agent's
+// executable -- a wrapper, or the drivers' stub -- not another agent.
+let noHistory = false;
 let agent = 'claude';
 // Whether the History tab is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
 // Code's own switch: set in the environment the `claude` child inherits, it
 // writes no history, so the tab would show the prompts from before it was set
-// and nothing after -- better hidden than half there.
-const historyOn = () => !noHistory && agent === 'claude' && !process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY;
+// and nothing after -- better hidden than half there. Both variables are read
+// here, on each ask, rather than when the module loads, so a test that
+// imports the server can clear them first whatever the shell exported.
+const historyOn = () => !noHistory && !process.env.PRCODER_NO_HISTORY && agent === 'claude'
+  && !process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY;
 
 // ponytail: patches fetched lazily on the first diff click, keyed by head oid
 // so a push or PR switch invalidates for free. Eager prefetch in refreshPr if
@@ -344,8 +349,8 @@ const repaint = () => term.status(last
  * Issues tab's listing is the same and much longer: up to five pages of a
  * hundred issues with their bodies, on every visit to the tab. The PR pane's
  * list of milestones to pick from is the same and short, and so is the
- * milestone viewer's read of one milestone. The Pull
- * requests tab's listing is seconds long on a repository with many open;
+ * milestone viewer's read of one milestone. The PRs
+ * tab's listing is seconds long on a repository with many open;
  * what it writes, `.prcoder/pulls.json`, is its own file, replaced whole by
  * a rename (writePulls), and its fresh reads queue among themselves
  * (freshPulls) rather than behind everything else. The History tab's read
@@ -526,8 +531,11 @@ const routes = {
   // given after -- on prcoder's command line, so starting the agent again offers
   // what it was started with rather than a blank nobody remembers the meaning of.
   // `history` is whether the History tab is there to draw (historyOn).
+  // `tabs` is how many tabs are connected, each one a coding agent session:
+  // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
+  // with none open is likely forgotten (worktrees.js).
   'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null,
-    nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn() }),
+    nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
 
   /**
    * The History tab: what was sent to the coding agent from this working copy,
@@ -560,8 +568,16 @@ const routes = {
   // says `worktree: 'remove'` or `'keep'`. Those two words are all the page
   // can say about it. The directory removed is this server's own, and whether
   // git is told `--force` is decided here, from what is in it.
-  'POST /api/quit': async ({ force, worktree } = {}) => {
+  //
+  // `'remove'` comes with `lose`, the list the page showed, and removes only
+  // if removing would still delete just that (sameLoss): the agent goes on
+  // writing while the question is up. Otherwise the answer is the question
+  // again, with the list as it is now.
+  'POST /api/quit': async ({ force, worktree, lose } = {}) => {
     if (worktree !== undefined && worktree !== 'remove' && worktree !== 'keep') throw new Error('worktree: remove or keep');
+    if (worktree === 'remove' && !(Array.isArray(lose) && lose.every((l) => typeof l === 'string'))) {
+      throw new Error('lose: what the question said removing the worktree deletes');
+    }
     // Into the terminal's scrollback, as q does: first, and whether or not the
     // question that follows is answered yes. listQueue() prints nothing new on
     // the forced request that follows a yes, and lists anything added since.
@@ -569,7 +585,8 @@ const routes = {
     const risk = quitRisk();
     const wt = await leaving();
     const unasked = tidy(risk, wt);
-    if (!force && !unasked && (risk.length || wt)) {
+    const changed = worktree === 'remove' && wt && !sameLoss(lose, wt);
+    if ((!force && !unasked && (risk.length || wt)) || changed) {
       return { risk, ...(wt && { worktree: { name: wt.name, path: wt.path, lose: wt.lose, unpushed: wt.unpushed } }) };
     }
     if (worktree === 'remove' && !wt) throw new Error('this working copy is not a worktree prcoder can remove');
@@ -626,8 +643,8 @@ const routes = {
   },
 
   /**
-   * The repository's open pull requests and milestones for the queue's Pull
-   * requests tab (repoPulls), with `read`, when the listing was read, in ms.
+   * The repository's open pull requests and milestones for the queue's PRs
+   * tab (repoPulls), with `read`, when the listing was read, in ms.
    * Without `fresh` it is the last listing -- the one on hand, or the one
    * `.prcoder/pulls.json` holds from an earlier run -- so the tab opens at
    * once; GitHub is read only when there is none. With `fresh` it is read now
@@ -1174,31 +1191,6 @@ async function whoHasPort(wanted) {
 }
 
 /**
- * What answers `GET /api/whoami` on localhost:`port`, parsed, or a throw when
- * nothing answers in time or the answer is not JSON. The one probe of another
- * port, for whoHasPort and runningHere.
- */
-async function whoami(port) {
-  const res = await fetch(`http://localhost:${port}/api/whoami`, { signal: AbortSignal.timeout(2000) });
-  return res.json();
-}
-
-/**
- * Where the prcoder running in the working copy at `where` is, as a URL, or
- * null when none answers there. From that working copy's own running records,
- * each asked who it is: a pid can be reused and a port taken by something
- * else, and only `whoami` saying it is a prcoder in that working copy counts.
- * A record whose process has gone is passed over and left, since it is that
- * working copy's to drop (runningHere).
- */
-async function prcoderIn(where) {
-  const live = (await readRunning(where)).filter(({ pid, port }) => port && pid !== process.pid && alive(pid));
-  const answers = await Promise.all(live.map(({ port }) => whoami(port).then((other) => ({ port, other }), () => null)));
-  const found = answers.find((a) => a?.other?.prcoder && (a.other.top ?? a.other.repo) === where);
-  return found ? `http://localhost:${found.port}` : null;
-}
-
-/**
  * The repository's working copies, for the pane's worktree line: the main one
  * and each `git worktree add` made, as git lists them, with the branch each is
  * on, which one this prcoder is in (`here`), and the URL of the prcoder
@@ -1215,7 +1207,7 @@ async function workingCopies() {
     const here = w.path === top;
     return {
       path: w.path, name: path.basename(w.path), branch: w.branch, main: i === 0, here, prunable: w.prunable,
-      url: here || w.prunable ? null : await prcoderIn(w.path),
+      url: here || w.prunable ? null : (await prcoderIn(w.path))?.url ?? null,
     };
   };
   // Numbered before the bare one is left out: `main` is the first git lists.
@@ -1323,6 +1315,13 @@ async function ready() {
   // it is showing, and a forgotten PRCODER_QUEUE reads as a lost queue.
   if (movedQueue()) console.log(`queue: ${movedQueue()}`);
   if (!noOpen) openBrowser();
+  // The worktrees of this repository that prcoder made and no prcoder is in:
+  // left by a prcoder that went without its quit question, or kept at it, and
+  // otherwise never mentioned again. Counted after the rest, since each one
+  // in use is a probe of its port, and said in one line; cleanup is the
+  // command's, not this.
+  idleIn(repo, { except: top }).then((idle) => idleLine(idle) && console.log(idleLine(idle)))
+    .catch((e) => term.debug(`idle worktrees not counted: ${e.message}`));
 }
 
 // ponytail: the platform's own opener, not a dependency. --no-open (or
@@ -1519,19 +1518,43 @@ function tellTabs(ms) {
 //
 // `remove` is the worktree to take away on the way out (leaving), once the
 // tabs are told and the agents killed, since they are in it. The hard stop
-// waits for git then: a removal is given two minutes (removeWorktree).
+// waits for git then: a removal is given two minutes (removeWorktree), and
+// the stop is set afresh, past that, as the removal starts. It used to be one
+// 125-second stop from the quit, which the wait for the agents and stdout
+// could eat into, and it would kill git with the directory half deleted --
+// the very thing the two minutes are for -- and print nothing about it.
+// Until then the stop covers the waits before it, which are bounded on their
+// own (tellTabs, `stopped`); stdout is waited on after the removal, not
+// before, since a reader that never catches up must not hold the removal
+// back either.
+// Five seconds past git's own limit, for the line that says how it went.
+const REMOVAL_STOP = REMOVAL_TIMEOUT + 5000;
 let quitting = false;
 function quit({ remove = null } = {}) {
   if (quitting) return;
   quitting = true;
   const told = tellTabs(2000);
+  // A removal waits for the agents to be gone, five seconds at most: one
+  // still writing as it shuts down made the unforced removal of a clean
+  // worktree fail over its new file, or wrote into one being deleted. Their
+  // exits are listened for before the kill, which can be quicker than that.
+  const stopped = remove && Promise.race([
+    Promise.all([...ptys].map((pty) => new Promise((r) => pty.onExit(r)))),
+    new Promise((r) => setTimeout(r, 5000)),
+  ]);
   for (const pty of ptys) pty.kill();
   wss.close();
   server.close();
   const written = () => new Promise((r) => process.stdout.write('', r));
-  setTimeout(() => process.exit(0), remove ? 125_000 : 2000);
-  Promise.all([told, written()])
-    .then(() => remove && removeHere(remove).then(written))
+  const stopAfter = (ms) => setTimeout(() => process.exit(0), ms);
+  let stop = stopAfter(remove ? 10_000 : 2000);
+  (remove ? Promise.all([told, stopped]) : Promise.all([told, written()]))
+    .then(() => {
+      if (!remove) return;
+      clearTimeout(stop);
+      stop = stopAfter(REMOVAL_STOP);
+      return removeHere(remove).then(written);
+    })
     .then(() => process.exit(0));
 }
 
@@ -1546,8 +1569,12 @@ function quit({ remove = null } = {}) {
  * branch, but worth the question. `made` is whether prcoder made it.
  *
  * The queue is in `lose` only while its file is in the worktree: one moved
- * with --queue stays where it is. A failure to read any of this is no offer,
- * said at debug: a quit must not fail on the way to asking about a removal.
+ * with --queue stays where it is. It is read from the file, not from the last
+ * poll's copy: that copy is empty until a status poll has worked (gh offline,
+ * or failing) and stale after a change since the last one, and either way a
+ * quit counted nothing to lose and removed the queue without asking. A
+ * failure to read any of this is no offer, said at debug: a quit must not
+ * fail on the way to asking about a removal.
  */
 async function leaving() {
   if (!linked) return null;
@@ -1555,10 +1582,12 @@ async function leaving() {
     if (await runningHere()) return null;
     if ((await worktrees(repo)).find((w) => w.path === top)?.locked) return null;
     const loss = await worktreeLoss(top);
-    const { unpushed, orphaned } = await commitsOnlyHere(top);
+    // The pull request's head is on GitHub, though gh's checkout of a fork's
+    // leaves no remote-tracking ref to say so (commitsOnlyHere).
+    const { unpushed, orphaned } = await commitsOnlyHere(top, { onGitHub: [pr?.headRefOid] });
     return {
       name: path.basename(top), path: top, force: loss.changed + loss.untracked > 0,
-      lose: worktreeLosses({ ...loss, orphaned, queue: movedQueue() ? [] : last?.queue ?? [] }),
+      lose: worktreeLosses({ ...loss, orphaned, queue: movedQueue() ? [] : await readQueue(repo, info?.nameWithOwner) }),
       // Not said twice: ahead of its pull request, they are among the risks.
       unpushed: last?.ahead ? 0 : unpushed,
       made: await madeHere(top),
@@ -1603,19 +1632,32 @@ const tidy = (risk, wt) => Boolean(wt?.made && !wt.lose.length && !wt.unpushed &
 
 // One question at a time: leaving() takes a moment, and a second q inside it
 // would ask twice.
+//
+// `shown` is the worktree as the question about removing it described it,
+// when this is that question's `r`: the worktree is read again, removed if
+// nothing more would be lost than was named, and asked about afresh if more
+// would.
 let asking = false;
-async function askToQuit() {
+async function askToQuit(shown = null) {
   if (asking || quitting) return;
   asking = true;
   try {
     listQueue();
     const risk = quitRisk();
     const wt = await leaving();
+    // And again: leaving() takes seconds (runningHere's probes), and a quit
+    // from the page in that time is already removing or keeping the worktree.
+    if (quitting) return;
     // Listed again on yes: the queue can change while the question waits, and
     // an item added from a tab in that time would otherwise go unprinted.
     const go = (opts) => () => { listQueue(); quit(opts); };
+    if (shown) {
+      if (sameLoss(shown.lose, wt)) return void quit({ remove: wt });
+      console.log(wt ? `worktree ${wt.name} has changed since the question; asking again`
+        : `worktree ${shown.name} can no longer be removed from here, so it is kept`);
+    }
     if (tidy(risk, wt)) quit({ remove: wt });
-    else if (wt) term.ask(leaveQuestion(risk, wt), { r: go({ remove: wt }), k: go() });
+    else if (wt) term.ask(leaveQuestion(risk, wt), { r: () => askToQuit(wt), k: go() });
     else if (risk.length) term.confirm(`quit? ${risk.join('; ')}  [y/N] `, go());
     else quit();
   } finally {
@@ -1643,21 +1685,34 @@ async function askToQuit() {
  *
  * A worktree this made is marked as prcoder's (markMade), which is what lets
  * a quit remove it without asking once nothing in it is unsaved.
+ *
+ * A branch needs no gh: when the facts cannot be read (offline, or gh
+ * failing) it is started all the same, from what git remembers, as a plain
+ * `prcoder` would be, and the facts are left for repoFacts to read later.
+ * Before, any gh failure ended the run, and worktreeFor's "as last fetched"
+ * could not be reached. A new branch comes from the default branch of the
+ * repository gh names, through the remote that names it (worktreeFor).
  */
 async function startInWorktree(target) {
   try {
-    const facts = await repoInfo(repo);
-    const base = process.env.PRCODER_WORKTREES ? path.resolve(process.env.PRCODER_WORKTREES) : path.join(os.homedir(), '.prcoder', 'worktrees');
+    const facts = await repoInfo(repo).catch((e) => {
+      if (target.pr) throw e;
+      term.debug(`repository not read from GitHub, so the default branch is git's: ${e.message}`);
+      return null;
+    });
+    const base = worktreesRoot();
     const dirFor = (main, name) => worktreeDir(base, main, name);
     const p = target.pr ? await pullRequestFor(repo, target.pr, facts.repos) : null;
+    // Case-blind, as the repositories are everywhere else: gh's spelling and a remote URL's can differ.
+    const baseRemote = facts && Object.entries(facts.remotes).find(([r]) => r.toLowerCase() === facts.nameWithOwner.toLowerCase())?.[1];
     const found = p ? await worktreeForPr(repo, p, { dirFor, repos: facts.repos })
-      : await worktreeFor(repo, target.branch, { dirFor, defaultBranch: facts.defaultBranch });
+      : await worktreeFor(repo, target.branch, { dirFor, defaultBranch: facts?.defaultBranch, baseRemote: baseRemote ?? 'origin' });
     console.log(found.said);
     process.chdir(found.path);
     repo = process.cwd();
     top = await workTreeTop(repo);
     linked = await linkedWorktree(repo);
-    info = { ...facts, prefix: '' };
+    if (facts) info = { ...facts, prefix: '' };
     if (found.made) await markMade(top).catch((e) => term.debug(`worktree not marked as prcoder's: ${e.message}`));
     return p;
   } catch (e) {
@@ -1676,6 +1731,9 @@ if (import.meta.main) {
   }
   if (cli.help) { console.log(usage()); process.exit(0); }
   if (cli.version) { console.log(VERSION); process.exit(0); }
+  // From any directory, so before the refusal outside a checkout: it is about
+  // every repository's worktrees under the root, not this one's (worktrees.js).
+  if (cli.cleanup) process.exit(await cleanup());
   // Renamed, and refused rather than read: ignored, a leftover CLAUDE_BIN -- a
   // driver's stub, a scratch script's /bin/cat -- would quietly spawn the real
   // `claude` in its place, one session per tab, left running.
@@ -1701,7 +1759,7 @@ if (import.meta.main) {
     releaseStart(top);
     dropRunning(top);
   });
-  ({ agentArgs } = cli);
+  ({ agentArgs, agent } = cli);
   // Into the variables, never the env: see pinnedPort.
   if (cli.port) pinnedPort = cli.port;
   if (cli.noOpen) noOpen = true;
@@ -1766,7 +1824,10 @@ if (import.meta.main) {
   // Only a SIGKILL gets past this altogether.
   process.on('exit', () => { for (const ws of wss.clients) ws.close(QUIT_CODE, 'prcoder quit'); });
   term.keys({
-    quit: askToQuit,
+    // A Ctrl-C while the quit question is being put together -- leaving()
+    // can take seconds -- is the second Ctrl-C at it, which goes at once
+    // (term.press). Dropped, as it was, a quick double Ctrl-C did not get out.
+    quit: ({ ctrlC }) => (ctrlC && asking ? process.exit(130) : askToQuit()),
     key: (ch) => {
       if (ch === 'v') term.cycleVerbosity();
       else if (ch === 'o') openBrowser();

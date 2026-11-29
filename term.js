@@ -254,7 +254,9 @@ export function keys(handlers) {
 /**
  * One byte from the keyboard. With a question up it is the answer: the
  * letter's own action (ask), in either case, and any other key is no. With
- * none, `q` and Ctrl-C are `quit` and the rest go to `key`. Apart from keys()
+ * none, `q` and Ctrl-C are `quit`, told which by `ctrlC` -- a second Ctrl-C
+ * while the question is still being put together has to be the escape hatch
+ * too -- and the rest go to `key`. Apart from keys()
  * so that which key does what can be checked without a terminal -- one of
  * those answers removes a worktree.
  */
@@ -268,7 +270,7 @@ export function press(b, { quit, key }) {
     prompt = null;
     paint();
     answer?.();
-  } else if (b === 3 || ch === 'q') quit();
+  } else if (b === 3 || ch === 'q') quit({ ctrlC: b === 3 });
   else key(ch);
 }
 

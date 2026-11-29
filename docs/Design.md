@@ -64,8 +64,8 @@ in place -- so that the next thing to do is picked with the issue read, and hand
 with its link, rather than built from memory. On 2026-11-08 the mentions moved to the PR #N tab,
 so that each tab is about one thing: the repository, or the pull request on screen. What it still is not is a tracker: nothing here
 changes what an issue says, and the groups are GitHub's milestones, not a list of prcoder's own.
-Nothing on these tabs asks which milestone to look at, because the ranking already says which group to open first; looking at one milestone is the pull request pane's [milestone viewer](#one-milestone-in-the-order-to-work-it). Pull requests
-(2026-10-19) is the same shape for the other thing a repository holds, built for the repository
+Nothing on these tabs asks which milestone to look at, because the ranking already says which group to open first; looking at one milestone is the pull request pane's [milestone viewer](#one-milestone-in-the-order-to-work-it). The PRs tab
+(2026-10-19, called Pull requests until 2026-11-08) is the same shape for the other thing a repository holds, built for the repository
 with sixty open where the switcher's titles were not enough to pick from: grouped by the pull
 request's own milestone, sorted smallest first, with the facts the choice turns on in one line
 each, and its slow listing cached in `.prcoder/pulls.json` so the tab opens at once. It replaced
@@ -185,6 +185,14 @@ terminal answers by itself, and nothing Claude drew is looked at. Anything that 
 off limits — which is why the third state, "stopped to ask you something", is issue #51 and not a
 match against the prompt box.
 
+The one thing read back out of the pane is a selection the user drew there, for the queue's ⤓
+(`fromTerminal` in [`public/items.js`](../public/items.js)): xterm's own `getSelection()`, on a
+click or a key, and only the characters selected. Nothing is scanned for it, and the one shape of
+the TUI it assumes is the prompt marker (`❯ `, `> ` before) a triple-click on the prompt line takes
+along, which it drops. The need was a half-written prompt to park before doing something else in
+the session, which the history below cannot give: Claude Code writes a prompt there when it is
+sent, not while it is typed.
+
 **One prcoder is one working copy, and several working copies are several prcoders.** "Multi-session
 and worktree management" stood in the list above until 2026-11-14, and half of it still does: one
 process does not hold several sessions, switch between repositories, or keep an agent running
@@ -195,7 +203,8 @@ the repository's working copies and where each one's prcoder is, and a quit in a
 to remove it ([Worktrees.md](Worktrees.md)). Everything else stays as it was, because a prcoder
 started in a worktree was already a whole one: its directory decides its agent, its pane, its
 queue and its port. prcoder does not move a running session to another working copy, start one
-from the page, or remove any worktree but the one it is quitting in. `prcoder -- --worktree x` is
+from the page, or remove a worktree unasked: the one it is quitting in goes on an answer to its
+question, and the ones it made and left behind on an answer to `prcoder cleanup`'s. `prcoder -- --worktree x` is
 not this: it hands the flag to the agent, which moves itself after prcoder has started, and the
 pane cannot follow it.
 
@@ -228,11 +237,12 @@ in [`cli.js`](../cli.js)); everything after it goes to the agent verbatim. So th
 Claude's flags to keep in step, and an agent flag written before `--` is an error that says where it
 goes, not a session started with the wrong pull request. The one positional is the pull request
 to check out and start on (its number, URL or branch, which gh tells apart; one that names none is
-refused), and `choose` is the one subcommand. [#99](https://github.com/gaurav/prcoder/pull/99) tried `prcoder open`,
+refused), and `choose` and `cleanup` are the two subcommands. [#99](https://github.com/gaurav/prcoder/pull/99) tried `prcoder open`,
 `new` and `gh`, and they were dropped. The running prcoder's keys (`o`, `g`) do the same job in
 fewer keystrokes, and a command word in front of the target clashes with a branch of that name, so
 the PR had to move behind a verb, which broke the CLI. `choose` settles the clash by taking the word
-from the branch: a branch called `choose` is still reachable by its pull request's number or URL.
+from the branch: a branch called `choose` is still reachable by its pull request's number or URL,
+and `cleanup` takes its word the same way.
 `prcoder queue` (#95) or `status` (#96) would have to do the same. `--worktree <branch|pr>` is a
 flag for that reason, where `prcoder worktree <branch>` was the first thought: its value is the
 target, so it takes the positional's place and is refused beside one. It tells a pull request
