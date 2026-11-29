@@ -650,6 +650,61 @@ test('--worktree starts in a worktree it makes, on the branch or pull request, a
   }
 });
 
+// A fork's pull request, as gh checks one out: fetched from
+// refs/pull/<n>/head straight into a local branch, tracking that ref, with no
+// remote-tracking ref for its commits. Quit with nothing changed and before
+// any poll has read the pull request, the worktree is one prcoder made with
+// nothing git lacks and nothing on this machine alone, so it goes unasked.
+// Counted against --remotes, the pull request's two commits were "on no
+// remote", and the quit asked about it every time.
+test('a quit removes a fork pull request\'s clean worktree unasked', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { withGh } = await import('./stub-gh.js');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-forkquit-')));
+  const main = path.join(dir, 'main');
+  const base = path.join(dir, 'worktrees');
+  const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd, env: gitless(), encoding: 'utf8' }).trim();
+  const exists = (p) => fs.access(p).then(() => true, () => false);
+  const pr = { url: 'https://github.com/o/r/pull/9', number: 9, headRefName: 'main', isCrossRepository: true };
+  // The checkout makes the branch the way gh does for a fork: two commits
+  // only it has, and the pair of settings that say which pull request it is.
+  const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  "pr view") echo '${JSON.stringify(pr)}';;
+  "pr checkout") git checkout -q -b someone-main && \\
+    git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false commit -q --allow-empty -m one && \\
+    git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false commit -q --allow-empty -m two && \\
+    git config branch.someone-main.remote origin && git config branch.someone-main.merge refs/pull/9/head;;
+  *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  try {
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m x');
+    git('init -q --bare ../hub.git');
+    git('remote add origin ../hub.git');
+    git('push -q origin main');
+    await withGh(gh, async () => {
+      const wt = worktreeDir(base, main, 'pr-9');
+      const s = await serve(main, { agent: '/usr/bin/false', args: ['--worktree', '9'], env: { PRCODER_WORKTREES: base } });
+      try {
+        assert.equal(git('symbolic-ref --short HEAD', wt), 'someone-main');
+        const quit = await fetch(`http://${s.base}/api/quit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+        assert.deepEqual(await quit.json(), { quit: true, removed: wt });
+        assert.equal((await s.exited)[0], 0);
+      } finally {
+        s.server.kill();
+      }
+      assert.equal(await exists(wt), false);
+      assert.match(git('branch --list someone-main'), /someone-main/, 'the branch stays, with its commits');
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 // `--worktree <branch>` with gh failing at everything, as offline: a branch
 // needs nothing from GitHub, so the start goes ahead where a plain `prcoder`
 // would. Before, the failed `gh repo view` ended the run with exit 2.
