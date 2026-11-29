@@ -43,7 +43,7 @@ test('/api/whoami answers from cache, before any poll has run', async () => {
     assert.equal(res.headers.get('content-type'), 'application/json');
     assert.deepEqual(await res.json(), {
       prcoder: true, version: VERSION, repo: process.cwd(), top: process.cwd(), branch: null, nameWithOwner: null,
-      started: { model: '', effort: '' }, history: true,
+      started: { model: '', effort: '' }, history: true, tabs: 0,
     });
     process.env.PRCODER_NO_HISTORY = '1';
     assert.equal((await (await fetch(`${base}/api/whoami`)).json()).history, false, 'PRCODER_NO_HISTORY turns the tab off');

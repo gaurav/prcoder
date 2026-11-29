@@ -63,7 +63,8 @@ says `checked 7m ago` next to that count, rather than presenting them as current
 
 Quitting kills the PTY, and with it the Claude session in the browser. So when there is something
 to lose -- tabs open, unpushed commits, uncommitted files -- Ctrl-C asks first and says which;
-with nothing to lose it quits on one press. A second Ctrl-C at the prompt quits immediately;
+with nothing to lose it quits on one press. A second Ctrl-C at the prompt quits immediately, and
+so does one pressed while the prompt is still being worked out (in a worktree that takes a moment);
 nothing here can make prcoder unkillable. The Quit button on the Claude pane, once Claude has
 exited, is the same quit and asks the same question in the browser. However prcoder was quit,
 every tab it was serving then says it is no longer running ([Panes.md](Panes.md#claude-code)).
@@ -74,6 +75,13 @@ the scrollback after prcoder has gone: to copy something into an issue, or to se
 again for. Declining and asking again doesn't print the same list twice; it prints again only once the
 queue has changed.
 
+In a git worktree the question has a third answer, since quitting is the moment to take the
+worktree away as well: `r` removes it and quits, `k` quits and keeps it, and anything else is no.
+It is asked on every quit there, with or without anything else to lose, and says what removing the
+worktree would delete that git does not have. The answers come first on the line, because the
+block clips a line to the terminal's width. [Worktrees.md](Worktrees.md#quitting-in-a-worktree)
+has what is and is not deleted.
+
 ## A busy port
 
 If the port this repo usually uses was busy, prcoder takes a free one, and the block says so for
@@ -82,6 +90,12 @@ the one you named with `--port` or `PRCODER_PORT`, which the line tells apart. I
 who they are, so the line tells you whether the window you are looking for is another prcoder on
 this repo, another worktree, or nothing to do with prcoder at all.
 [Ports.md](Ports.md) says how the port is chosen.
+
+## Worktrees left behind
+
+Once it is up, prcoder counts the worktrees of this repository that `--worktree` made and no
+prcoder is in, and if there are any it says so in one line, pointing at `prcoder cleanup`
+([Worktrees.md](Worktrees.md#cleaning-up)). It removes nothing itself.
 
 ## Choosing a pull request
 
