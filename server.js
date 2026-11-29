@@ -13,7 +13,7 @@ import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
 import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone } from './github.js';
-import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
+import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
@@ -1485,7 +1485,17 @@ function tellTabs(ms) {
 //
 // `remove` is the worktree to take away on the way out (leaving), once the
 // tabs are told and the agents killed, since they are in it. The hard stop
-// waits for git then: a removal is given two minutes (removeWorktree).
+// waits for git then: a removal is given two minutes (removeWorktree), and
+// the stop is set afresh, past that, as the removal starts. It used to be one
+// 125-second stop from the quit, which the wait for the agents and stdout
+// could eat into, and it would kill git with the directory half deleted --
+// the very thing the two minutes are for -- and print nothing about it.
+// Until then the stop covers the waits before it, which are bounded on their
+// own (tellTabs, `stopped`); stdout is waited on after the removal, not
+// before, since a reader that never catches up must not hold the removal
+// back either.
+// Five seconds past git's own limit, for the line that says how it went.
+const REMOVAL_STOP = REMOVAL_TIMEOUT + 5000;
 let quitting = false;
 function quit({ remove = null } = {}) {
   if (quitting) return;
@@ -1503,9 +1513,15 @@ function quit({ remove = null } = {}) {
   wss.close();
   server.close();
   const written = () => new Promise((r) => process.stdout.write('', r));
-  setTimeout(() => process.exit(0), remove ? 125_000 : 2000);
-  Promise.all([told, written(), stopped])
-    .then(() => remove && removeHere(remove).then(written))
+  const stopAfter = (ms) => setTimeout(() => process.exit(0), ms);
+  let stop = stopAfter(remove ? 10_000 : 2000);
+  (remove ? Promise.all([told, stopped]) : Promise.all([told, written()]))
+    .then(() => {
+      if (!remove) return;
+      clearTimeout(stop);
+      stop = stopAfter(REMOVAL_STOP);
+      return removeHere(remove).then(written);
+    })
     .then(() => process.exit(0));
 }
 

@@ -224,10 +224,12 @@ export async function commitsOnlyHere(cwd) {
  * `--force`, and whoever locked it meant something by that.
  *
  * The branch is not touched. Two minutes, as a checkout gets: a removal cut
- * short leaves half a directory that git no longer lists.
+ * short leaves half a directory that git no longer lists. The quit's hard
+ * stop is set from REMOVAL_TIMEOUT (server.js), so it cannot cut one short.
  */
+export const REMOVAL_TIMEOUT = 120_000;
 export const removeWorktree = (from, where, { force = false } = {}) =>
-  run('git', ['worktree', 'remove', ...(force ? ['--force'] : []), where], { cwd: from, timeout: 120_000 });
+  run('git', ['worktree', 'remove', ...(force ? ['--force'] : []), where], { cwd: from, timeout: REMOVAL_TIMEOUT });
 
 /** Empty on a detached HEAD, which happens mid-rebase and mid-bisect. */
 export const currentBranch = (cwd) =>
