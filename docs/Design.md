@@ -103,7 +103,7 @@ to act on. A field for the number alone, beside the select, would have left the 
 
 So there is one control, and its rule is that only Enter or a click in the open list picks. That
 is also what makes search safe: typing narrows the list and never chooses from it. The search is
-what the switcher was missing for a repository with dozens open, where the Pull requests tab is
+what the switcher was missing for a repository with dozens open, where the PRs tab is
 for choosing by what a pull request is, and the switcher for going to one already in mind.
 
 The list is a popover on `<body>`, not a child of the pane that draws its button. Both panes are
@@ -111,7 +111,7 @@ redrawn by the poll, and a list inside one was shut by it; the selects needed th
 that a dropdown was open from the focus, and to hold the options (the switcher) or redraw the head
 around the one focused node (`replaceKeeping`, gone with them).
 
-A `<select>` stays where a change only redraws, as the Pull requests tab's order and grouping, or
+A `<select>` stays where a change only redraws, as the PRs tab's order and grouping, or
 where a button beside it does the writing, as a queue row's milestone and **Move**.
 
 ## One milestone, in the order to work it
