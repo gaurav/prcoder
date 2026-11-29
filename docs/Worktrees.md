@@ -45,7 +45,9 @@ dashes (`feature/x` is `feature-x`), or `pr-<n>` for a fork's pull request. Outs
 on purpose: inside it, an agent started in the worktree would read the instruction files of every
 directory above it, the main working copy's among them, and anything walking the main working
 copy without reading `.gitignore` would find a second copy of the code. A directory already at
-that path which is not the worktree wanted is left alone, and prcoder stops and says so.
+that path which is not the worktree wanted is left alone, and prcoder stops and says so. So does
+a worktree git still lists at that path after its directory was deleted -- a fork's, left on no
+branch by a failed checkout, is the usual one: `git worktree prune` forgets it.
 
 **A branch** is checked out as this clone has it. One only origin has is fetched and tracked. One
 nobody has is made from the default branch of the repository pull requests go to, fetched first

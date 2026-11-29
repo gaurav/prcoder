@@ -7,6 +7,7 @@ import { run, parsePrUrl, branchPrUrl } from './github.js';
 import { urlPath } from './public/tasks.js';
 import { debug } from './term.js';
 import { existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
 
 // Shorter than run()'s default: git here is local but for push and ls-remote,
 // and run() is also what turns a credential prompt into an error.
@@ -732,6 +733,29 @@ export async function checkoutPr(cwd, url, opts = {}) {
 const gone = (w, what) => new Error(`${what} is checked out in a worktree whose directory is gone, ${w.path};` +
   ' `git worktree prune` forgets it, and then this can make one');
 
+/**
+ * `dir` is where a worktree is to be made, and git still lists one there
+ * whose directory is gone: `git worktree add` refuses it as "a missing but
+ * already registered worktree", which says nothing of what to do. One on no
+ * branch is how a failed checkout for a fork's pull request is left, deleted
+ * by hand; one on another branch, a name that comes out the same in a
+ * directory (worktreeDir). Not pruned from here, as for gone.
+ */
+const lost = (dir) => new Error(`git still lists a worktree at ${dir}, whose directory is gone;` +
+  ' `git worktree prune` forgets it, and then this can make one there');
+
+/**
+ * `p` as git lists it: with its symlinks resolved, as far up as it exists.
+ * A directory not made yet has none of its own, but the home or
+ * PRCODER_WORKTREES above it can be reached through one (macOS's /var is
+ * /private/var), and git lists the resolved path.
+ */
+function listedAs(p) {
+  if (existsSync(p)) return realpathSync(p);
+  const up = path.dirname(p);
+  return up === p ? p : path.join(listedAs(up), path.basename(p));
+}
+
 /** `dir` taken by something that is not the worktree asked for: left alone, and said. */
 const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for ${what}: remove it, or move it aside`);
 
@@ -771,6 +795,7 @@ export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemo
   if (on?.prunable) throw gone(on, branch);
   if (on) return { path: on.path, made: false, said: `${branch} is already checked out in ${on.path}, so starting there` };
   const dir = dirFor(list[0].path, branch);
+  if (list.some((w) => w.prunable && (w.path === dir || w.path === listedAs(dir)))) throw lost(dir);
   if (existsSync(dir)) throw taken(dir, branch);
   const add = (args) => run('git', ['worktree', 'add', '-q', ...args], { cwd, timeout: 120_000 });
   if (await hasCommit(`refs/heads/${branch}`, cwd)) {
@@ -841,8 +866,10 @@ export async function worktreeForPr(cwd, p, { dirFor, repos }) {
   if (on?.prunable) throw gone(on, `${what}'s branch, ${on.branch},`);
   if (on) return { path: on.path, made: false, said: `${what} is already checked out in ${on.path}, so starting there` };
   const dir = dirFor(list[0].path, p.isCrossRepository ? `pr-${p.number}` : p.headRefName);
-  const real = existsSync(dir) ? realpathSync(dir) : dir;
-  if (list.some((w) => (w.path === dir || w.path === real) && !w.prunable)) return { path: dir, made: false, said: `starting in the worktree at ${dir}` };
+  const real = listedAs(dir);
+  const at = list.find((w) => w.path === dir || w.path === real);
+  if (at?.prunable) throw lost(dir);
+  if (at) return { path: dir, made: false, said: `starting in the worktree at ${dir}` };
   if (existsSync(dir)) throw taken(dir, what);
   await run('git', ['worktree', 'add', '-q', '--detach', dir], { cwd, timeout: 120_000 });
   return { path: dir, made: true, said: `made a worktree for ${what} in ${dir}` };

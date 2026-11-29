@@ -352,6 +352,11 @@ test('a worktree for a branch is the one it is checked out in, or a new one on i
       // One whose directory was deleted still holds its branch, and is not pruned from here.
       await fs.rm(at('mine'), { recursive: true });
       await assert.rejects(worktreeFor(work, 'mine', opts), /^Error: mine is checked out in a worktree whose directory is gone, .*`git worktree prune` forgets it/);
+      // And one at the directory a branch would get, on another branch whose
+      // name comes out the same there (worktreeDir), is said, not git's words.
+      await run('worktree', 'add', '-q', '-b', 'mine.again', at('mine-again'));
+      await fs.rm(at('mine-again'), { recursive: true });
+      await assert.rejects(worktreeFor(work, 'mine-again', opts), { message: `git still lists a worktree at ${at('mine-again')}, whose directory is gone; \`git worktree prune\` forgets it, and then this can make one there` });
       // Not a branch's name, or not the plain name of one.
       for (const bad of ['@{-1}', 'a..b', 'with space', 'HEAD~1']) {
         await assert.rejects(worktreeFor(work, bad, opts), { message: `${bad} is not a name a branch can have` });
@@ -438,6 +443,18 @@ test('a worktree for a pull request is the one on its branch, or one made at its
       // Something else at the directory is left alone.
       await fs.mkdir(path.join(dir, 'made', 'other'));
       await assert.rejects(worktreeForPr(work, { ...own, number: 8, headRefName: 'other' }, opts), /is in the way of a worktree for #8/);
+      // A fork's left on no branch by a failed checkout, then deleted by hand:
+      // git still lists it, and would refuse the add as "a missing but
+      // already registered worktree". The prune is said instead. Through the
+      // symlink too, where the directory to resolve is the one that is gone.
+      const eleven = { ...fork, url: 'https://github.com/o/r/pull/11', number: 11 };
+      for (const how of [opts, viaLink]) {
+        const at = how.dirFor(work, 'pr-11');
+        await worktreeForPr(work, eleven, how);
+        await fs.rm(at, { recursive: true });
+        await assert.rejects(worktreeForPr(work, eleven, how), { message: `git still lists a worktree at ${at}, whose directory is gone; \`git worktree prune\` forgets it, and then this can make one there` });
+        await run('worktree', 'prune');
+      }
     });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
