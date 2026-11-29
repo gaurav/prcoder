@@ -153,7 +153,7 @@ first.kill();
 // A quit in a git worktree has a third answer, and one of the three deletes a
 // directory. In a throwaway repository under data/, not a worktree of this
 // one: the answers are k, which must leave it, and r, which must take it and
-// leave its branch. An untracked file is in it, so the question has something
+// leave its branch, unless more is in it by then than the question named. An untracked file is in it, so the question has something
 // to name and r has to pass --force. gh has no repository to find there, so
 // the block is empty and a `status:` error is in the log; neither is the point.
 const scratch = path.join(repo, 'data', 'cli-worktree');
@@ -170,7 +170,10 @@ git('commit -q --allow-empty -m x');
 git('worktree add -q -b topic ../topic');
 writeFileSync(path.join(wt, 'notes.txt'), 'not committed\n');
 await free(port + 1);
-for (const [answer, want] of [['n', 'still running'], ['k', 'kept'], ['r', 'removed']]) {
+// `grown`: a file is written while the question is up, as an agent still at
+// work writes one, and r is pressed. That r must not remove what it was not
+// told about: it asks again, naming two files, and k then keeps it all.
+for (const [answer, want] of [['n', 'still running'], ['k', 'kept'], ['grown', 'asked again, then kept'], ['r', 'removed']]) {
   const there = start(`worktree, ${answer}`, wt, port + 1);
   let gone = false;
   there.onExit(() => { gone = true; });
@@ -181,7 +184,14 @@ for (const [answer, want] of [['n', 'still running'], ['k', 'kept'], ['r', 'remo
   // The keys are first on the line, so a narrow terminal clips the list after them.
   console.log(`worktree quit (${answer}):`, there.line('[r]emove') ?? 'NO question');
   there.buf = '';
-  there.write(answer);
+  if (answer === 'grown') {
+    writeFileSync(path.join(wt, 'later.txt'), 'written while asked\n');
+    there.write('r');
+    await wait(3000);
+    console.log('  again:    ', there.line('asking again') ?? 'NOT asked again', '|', there.line('2 untracked files') ? 'names 2 files' : 'does NOT name 2 files');
+    there.buf = '';
+    there.write('k');
+  } else there.write(answer);
   await wait(3000);
   console.log('  after:    ', gone ? 'exited' : 'still running', '|', existsSync(wt) ? 'worktree kept' : 'worktree removed',
     '|', there.line('removed the worktree') ?? there.line('not removed') ?? 'nothing said about it', `(want ${want})`);

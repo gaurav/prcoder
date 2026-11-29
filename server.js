@@ -535,8 +535,16 @@ const routes = {
   // says `worktree: 'remove'` or `'keep'`. Those two words are all the page
   // can say about it. The directory removed is this server's own, and whether
   // git is told `--force` is decided here, from what is in it.
-  'POST /api/quit': async ({ force, worktree } = {}) => {
+  //
+  // `'remove'` comes with `lose`, the list the page showed, and removes only
+  // if removing would still delete just that (sameLoss): the agent goes on
+  // writing while the question is up. Otherwise the answer is the question
+  // again, with the list as it is now.
+  'POST /api/quit': async ({ force, worktree, lose } = {}) => {
     if (worktree !== undefined && worktree !== 'remove' && worktree !== 'keep') throw new Error('worktree: remove or keep');
+    if (worktree === 'remove' && !(Array.isArray(lose) && lose.every((l) => typeof l === 'string'))) {
+      throw new Error('lose: what the question said removing the worktree deletes');
+    }
     // Into the terminal's scrollback, as q does: first, and whether or not the
     // question that follows is answered yes. listQueue() prints nothing new on
     // the forced request that follows a yes, and lists anything added since.
@@ -544,7 +552,8 @@ const routes = {
     const risk = quitRisk();
     const wt = await leaving();
     const unasked = tidy(risk, wt);
-    if (!force && !unasked && (risk.length || wt)) {
+    const changed = worktree === 'remove' && wt && !sameLoss(lose, wt);
+    if ((!force && !unasked && (risk.length || wt)) || changed) {
       return { risk, ...(wt && { worktree: { name: wt.name, path: wt.path, lose: wt.lose, unpushed: wt.unpushed } }) };
     }
     if (worktree === 'remove' && !wt) throw new Error('this working copy is not a worktree prcoder can remove');
@@ -1570,10 +1579,30 @@ async function removeHere({ path: where, force }) {
  */
 const tidy = (risk, wt) => Boolean(wt?.made && !wt.lose.length && !wt.unpushed && !risk.length);
 
+/**
+ * Whether removing worktree `now` deletes nothing that the question about
+ * `shown` did not name, and is told `--force` only if that one would have
+ * been. The agent goes on writing while the question waits, so what `r`
+ * agreed to is checked against the worktree as it is when `r` is pressed:
+ * deciding from the copy read when the question went up once force-removed
+ * twenty files that only one had been named among.
+ */
+//
+// `lose` alone is compared: `force` is whether it names uncommitted changes or
+// untracked files (leaving), so the same list is the same `force`. That is
+// what lets the page, which is never told `force`, hold its `r` to the list
+// it showed (POST /api/quit).
+const sameLoss = (shown, now) => Boolean(now) && JSON.stringify(now.lose) === JSON.stringify(shown);
+
 // One question at a time: leaving() takes a moment, and a second q inside it
 // would ask twice.
+//
+// `shown` is the worktree as the question about removing it described it,
+// when this is that question's `r`: the worktree is read again, removed if
+// nothing more would be lost than was named, and asked about afresh if more
+// would.
 let asking = false;
-async function askToQuit() {
+async function askToQuit(shown = null) {
   if (asking || quitting) return;
   asking = true;
   try {
@@ -1586,8 +1615,13 @@ async function askToQuit() {
     // Listed again on yes: the queue can change while the question waits, and
     // an item added from a tab in that time would otherwise go unprinted.
     const go = (opts) => () => { listQueue(); quit(opts); };
+    if (shown) {
+      if (sameLoss(shown.lose, wt)) return void quit({ remove: wt });
+      console.log(wt ? `worktree ${wt.name} has changed since the question; asking again`
+        : `worktree ${shown.name} can no longer be removed from here, so it is kept`);
+    }
     if (tidy(risk, wt)) quit({ remove: wt });
-    else if (wt) term.ask(leaveQuestion(risk, wt), { r: go({ remove: wt }), k: go() });
+    else if (wt) term.ask(leaveQuestion(risk, wt), { r: () => askToQuit(wt), k: go() });
     else if (risk.length) term.confirm(`quit? ${risk.join('; ')}  [y/N] `, go());
     else quit();
   } finally {

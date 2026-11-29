@@ -457,11 +457,15 @@ function askLeave({ risk = [], worktree }) {
 async function quitPrcoder() {
   try {
     let r = await api('/api/quit', {});
-    // The same question the terminal's q asks, put where you are.
+    // The same question the terminal's q asks, put where you are. Asked
+    // again when the server answers a Remove with it: what removing would
+    // delete has grown since it was shown (`lose`, POST /api/quit).
     if (r.worktree) {
-      const answer = await askLeave(r);
-      if (!answer) return;
-      r = await api('/api/quit', { force: true, worktree: answer });
+      while (r.worktree) {
+        const answer = await askLeave(r);
+        if (!answer) return;
+        r = await api('/api/quit', { force: true, worktree: answer, lose: r.worktree.lose });
+      }
     } else if (r.risk) {
       if (!confirm(`Quit prcoder? ${r.risk.join('; ')}.`)) return;
       r = await api('/api/quit', { force: true });

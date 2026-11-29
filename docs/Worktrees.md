@@ -128,7 +128,10 @@ say so: the directory is one this command made and can make again in a second. p
 own by `.prcoder/worktree.json`, written as it makes one. A worktree made by hand is always asked
 about, however clean.
 
-Otherwise nothing is removed without that answer. A quit by a signal -- the terminal closed, a `kill` -- asks
+The agent goes on working while the question waits, so the answer to remove is held to the
+question: the worktree is looked at again when it is given, and if removing it would now delete
+anything the question did not name -- a file written since, a change made since -- nothing is
+removed, and the question is asked again with the new list. Otherwise nothing is removed without that answer. A quit by a signal -- the terminal closed, a `kill` -- asks
 nothing and removes nothing, and neither does a second Ctrl-C at the question. The offer is not
 made in the repository's main working copy, in a worktree another prcoder is also running in, or
 in one that has been locked with `git worktree lock`. If git refuses the removal after all, its

@@ -507,9 +507,16 @@ test('a quit in a worktree removes it or keeps it as told, and never the main wo
         assert.deepEqual(await quit(s.base, { force: true, worktree: 'sideways' }), { error: 'worktree: remove or keep' });
         // One somebody locked is not offered, and not removed when asked.
         git(`worktree lock ../${answer}`);
-        assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove' }), { error: 'this working copy is not a worktree prcoder can remove' });
+        assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove', lose: [] }), { error: 'this working copy is not a worktree prcoder can remove' });
         git(`worktree unlock ../${answer}`);
-        assert.deepEqual(await quit(s.base, { force: true, worktree: answer }), { quit: true, ...(answer === 'remove' && { removed: wt }) });
+        // A remove says what it was shown would be lost, and is refused
+        // without it. Shown less than is there now -- the agent wrote more
+        // while the question was up -- it is asked again, not done.
+        const lose = ['1 untracked file', 'ignored node_modules/'];
+        assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove' }), { error: 'lose: what the question said removing the worktree deletes' });
+        assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove', lose: ['ignored node_modules/'] }),
+          { risk: [], worktree: { name: answer, path: wt, lose, unpushed: 0 } });
+        assert.deepEqual(await quit(s.base, { force: true, worktree: answer, lose }), { quit: true, ...(answer === 'remove' && { removed: wt }) });
         assert.equal((await s.exited)[0], 0);
       } finally {
         s.server.kill();
@@ -522,7 +529,7 @@ test('a quit in a worktree removes it or keeps it as told, and never the main wo
     // risk there is no question, and a request to remove it is refused.
     const s = await serve(main, { agent: '/usr/bin/false' });
     try {
-      assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove' }), { error: 'this working copy is not a worktree prcoder can remove' });
+      assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove', lose: [] }), { error: 'this working copy is not a worktree prcoder can remove' });
       assert.deepEqual(await quit(s.base, {}), { quit: true });
       await s.exited;
     } finally {
@@ -708,7 +715,7 @@ test('a quit removes its worktree only once the agent has exited', { skip: proce
         // Asked, since the tab is a risk; the answer is remove, and the
         // removal is the unforced one, as the worktree was clean when asked.
         const r = await fetch(`http://${s.base}/api/quit`, { method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ force: true, worktree: 'remove' }) });
+          body: JSON.stringify({ force: true, worktree: 'remove', lose: [] }) });
         assert.deepEqual(await r.json(), { quit: true, removed: wt });
         assert.equal((await s.exited)[0], 0);
       } finally {

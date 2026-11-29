@@ -6066,7 +6066,7 @@ test('a quit in a worktree asks whether to remove it, keep it, or not quit', { s
   await p.click('#term-quit');
   await p.locator('#leave button', { hasText: 'Quit and keep it' }).click();
   await p.waitForSelector('#dead:modal');
-  assert.deepEqual(asked.at(-1), { force: true, worktree: 'keep' });
+  assert.deepEqual(asked.at(-1), { force: true, worktree: 'keep', lose: worktree.lose });
   assert.equal(await p.locator('#dead-worktree').isVisible(), false, 'kept: nothing to say about it');
   await p.close();
 
@@ -6076,15 +6076,22 @@ test('a quit in a worktree asks whether to remove it, keep it, or not quit', { s
   await q.route('**/api/quit', (r) => {
     const body = r.request().postDataJSON();
     sent.push(body);
-    return r.fulfill({ json: body.force ? { quit: true, removed: '/w/topic' } : { risk: [], worktree: { ...worktree, lose: [] } } });
+    // The first Remove finds a file written while the box was up, and the
+    // server answers it with the question again, as POST /api/quit does.
+    if (!body.force) return r.fulfill({ json: { risk: [], worktree: { ...worktree, lose: [] } } });
+    if (!body.lose.length) return r.fulfill({ json: { risk: [], worktree: { ...worktree, lose: ['1 untracked file'] } } });
+    return r.fulfill({ json: { quit: true, removed: '/w/topic' } });
   });
   await q.click('#term-quit');
   await q.waitForSelector('#leave:modal');
   assert.equal(await q.locator('#leave-risk').isVisible(), false, 'nothing to say about the quit itself');
   assert.equal(await q.locator('#leave-lose').textContent(), '/w/topic has nothing git does not have. Its branch and commits stay.');
   await q.locator('#leave button', { hasText: 'Quit and remove the worktree' }).click();
+  await q.locator('#leave-lose', { hasText: '1 untracked file' }).waitFor();
+  assert.equal(await q.locator('#leave').evaluate((d) => d.open), true, 'asked again, naming what is new');
+  await q.locator('#leave button', { hasText: 'Quit and remove the worktree' }).click();
   await q.waitForSelector('#dead:modal');
-  assert.deepEqual(sent, [{}, { force: true, worktree: 'remove' }]);
+  assert.deepEqual(sent, [{}, { force: true, worktree: 'remove', lose: [] }, { force: true, worktree: 'remove', lose: ['1 untracked file'] }]);
   // Commits on its branch that no remote has stay, and the box says so: it
   // is the reason a worktree with nothing to lose is asked about at all.
   const u = await newPage({ pty: (ws) => ws.close() });
