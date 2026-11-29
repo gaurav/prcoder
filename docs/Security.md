@@ -245,7 +245,9 @@ off with it.
   directory, so the page can choose that this prcoder's worktree goes and nothing else about it.
   `remove` has to come with `lose`, the list the page was shown, and removes only while that is
   still all it would delete; the page sends back what the server told it, so a page cannot widen
-  a removal past what is in the directory, only be asked again.
+  a removal past what is in the directory, only be asked again. `prcoder cleanup` is a client of
+  this route too, quitting another prcoder that has no tab open: it sends no `Origin`, as `curl`
+  does, and gets nothing a page could not, since the decisions stay with the server it quits.
 - **A new kind of asset** — a font, an image, a worker, anything loaded rather than inlined — has to
   be allowed by the CSP beside `serveFile`, which is otherwise silent about what it blocks. The
   Prism grammars under `/vendor/prism/` are same-origin script, which `script-src 'self'` already

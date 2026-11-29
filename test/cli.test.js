@@ -1002,3 +1002,67 @@ test('cleanup runs from anywhere, and a start counts its repository\'s idle work
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+// `prcoder cleanup` on a worktree a prcoder is still running in, with no tab
+// open: it offers to quit that prcoder, through its own POST /api/quit, so
+// its own question about its worktree is the one answered. Clean, that
+// prcoder removes it unasked as it goes; with a file git lacks, the question
+// comes back here, and k keeps it.
+test('cleanup quits a prcoder with no tab open, and its own quit decides the worktree', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { PassThrough, Writable } = await import('node:stream');
+  const { withGh } = await import('./stub-gh.js');
+  const { cleanup } = await import('../worktrees.js');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-cleanquit-')));
+  const main = path.join(dir, 'main');
+  const base = path.join(dir, 'worktrees');
+  const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd, env: gitless(), encoding: 'utf8' }).trim();
+  const exists = (p) => fs.access(p).then(() => true, () => false);
+  const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  // cleanup's side of the conversation: what it has said, and a line typed
+  // back once it has said `phrase`.
+  const talk = () => {
+    const input = new PassThrough();
+    const t = { input, text: '' };
+    t.output = new Writable({ write(chunk, _, done) { t.text += chunk; done(); } });
+    t.when = async (phrase, line) => {
+      for (let i = 0; i < 200 && !t.text.includes(phrase); i++) await new Promise((r) => setTimeout(r, 50));
+      assert.ok(t.text.includes(phrase), `never said ${phrase}:\n${t.text}`);
+      input.write(`${line}\n`);
+    };
+    return t;
+  };
+  try {
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m x');
+    await withGh(gh, async () => {
+      for (const branch of ['tidy', 'holding']) {
+        const wt = worktreeDir(base, main, branch);
+        const s = await serve(main, { agent: '/usr/bin/false', args: ['--worktree', branch], env: { PRCODER_WORKTREES: base } });
+        try {
+          if (branch === 'holding') await fs.writeFile(path.join(wt, 'notes.txt'), 'x');
+          const t = talk();
+          const done = cleanup({ root: base, input: t.input, output: t.output });
+          await t.when(`quit the prcoder at http://${s.base}, in ${wt}? It has no tab open. [y/N] `, 'y');
+          if (branch === 'holding') await t.when(`quit it, and [r]emove ${wt} or [k]eep it? [N]  removing it deletes 1 untracked file `, 'k');
+          await done;
+          assert.match(t.text, new RegExp(`in use +${wt} \\(${branch}\\): prcoder at http://${s.base}, no tab open, so left alone`));
+          assert.equal((await s.exited)[0], 0, 'that prcoder quit');
+          if (branch === 'tidy') assert.match(t.text, new RegExp(`quit the prcoder at http://${s.base}, which removes ${wt} as it goes`));
+          else assert.match(t.text, new RegExp(`quit the prcoder at http://${s.base}$`, 'm'));
+        } finally {
+          s.server.kill();
+        }
+        assert.equal(await exists(wt), branch === 'holding', `${branch}: removed only when clean`);
+      }
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
