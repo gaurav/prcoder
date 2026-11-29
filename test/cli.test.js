@@ -723,6 +723,8 @@ test('a quit removes its worktree only once the agent has exited', { skip: proce
           ws.onmessage = (e) => String(e.data).includes('ready') && resolve();
           ws.onerror = reject;
         });
+        // And whoami counts it, which is what `prcoder cleanup` lists.
+        assert.equal((await fetch(`http://${s.base}/api/whoami`).then((r) => r.json())).tabs, 1);
         // Asked, since the tab is a risk; the answer is remove, and the
         // removal is the unforced one, as the worktree was clean when asked.
         const r = await fetch(`http://${s.base}/api/quit`, { method: 'POST', headers: { 'content-type': 'application/json' },

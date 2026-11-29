@@ -155,7 +155,9 @@ repository `--worktree` made that no prcoder is in. And `prcoder cleanup`, run f
 directory, lists every worktree prcoder made under `~/.prcoder/worktrees` (or `PRCODER_WORKTREES`),
 in every repository:
 
-- **in use**: a prcoder running or starting there. Left alone.
+- **in use**: a prcoder running or starting there, with its address and how many tabs it has open.
+  Left alone, even with none open: its queue and working tree are still its own, and quitting it
+  is for its own question.
 - **clean**: nothing git lacks and no commit on this machine alone. Removed together on one `y`.
 - **holds**: something removing it would delete, or commits on no remote, named as the quit names
   them. Each is asked about on its own: `y`, or anything else for no.

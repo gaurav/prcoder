@@ -4,6 +4,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
+import http from 'node:http';
+import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { PassThrough, Writable } from 'node:stream';
 import { cleanup, idleIn, idleLine, madeWorktrees } from '../worktrees.js';
@@ -80,6 +82,21 @@ async function starting(where) {
   await fs.mkdir(path.join(where, '.prcoder', 'running'), { recursive: true });
   await fs.writeFile(path.join(where, '.prcoder', 'running', `${child.pid}.json`), JSON.stringify({ version: 'test', port: null }));
   return child;
+}
+
+// A prcoder running in `where`, as far as cleanup can tell: a live process's
+// record with a port, and `whoami` on that port answering from `where` with
+// `tabs` open. Resolves what to stop.
+async function running(where, tabs) {
+  const server = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ prcoder: true, repo: where, top: where, tabs }));
+  }).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
+  await fs.mkdir(path.join(where, '.prcoder', 'running'), { recursive: true });
+  await fs.writeFile(path.join(where, '.prcoder', 'running', `${child.pid}.json`), JSON.stringify({ version: 'test', port: server.address().port }));
+  return () => { child.kill(); server.close(); };
 }
 
 test('cleanup lists what prcoder made, removes the clean ones on one yes, and asks about the rest', async () => {
@@ -160,6 +177,26 @@ test('the idle worktrees a start counts are prcoder\'s, not in use, and not its 
     assert.equal(idleLine([]), null);
   } finally {
     child.kill();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// One with a prcoder in it is left alone, saying where that prcoder is and
+// how many tabs it has open: none is a prcoder likely forgotten as well.
+test('cleanup says how many tabs a prcoder it leaves alone has open', async () => {
+  const { dir, root, at } = await fixture();
+  // And one from before whoami said, whose tabs are not known: not "none".
+  const stops = [await running(at.clean, 0), await running(at.holds, 2), await running(at.grows, undefined)];
+  try {
+    const d = dialog();
+    d.input.end();
+    await cleanup({ root, input: d.input, output: d.output });
+    assert.match(d.text, new RegExp(`in use +${at.clean} \\(clean\\): prcoder at http://localhost:\\d+, no tab open, so left alone`));
+    assert.match(d.text, new RegExp(`in use +${at.holds} \\(holds\\): prcoder at http://localhost:\\d+, 2 tabs open, so left alone`));
+    assert.doesNotMatch(d.text, new RegExp(`clean +${at.clean}`), 'the one with a prcoder in it is not offered');
+    assert.match(d.text, new RegExp(`in use +${at.grows} \\(grows\\): prcoder at http://localhost:\\d+, so left alone`));
+  } finally {
+    for (const stop of stops) stop();
     await fs.rm(dir, { recursive: true, force: true });
   }
 });

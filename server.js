@@ -501,8 +501,11 @@ const routes = {
   // given after -- on prcoder's command line, so starting the agent again offers
   // what it was started with rather than a blank nobody remembers the meaning of.
   // `history` is whether the History tab is there to draw (historyOn).
+  // `tabs` is how many tabs are connected, each one a coding agent session:
+  // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
+  // with none open is likely forgotten (worktrees.js).
   'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null,
-    nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn() }),
+    nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
 
   /**
    * The History tab: what was sent to the coding agent from this working copy,
@@ -1156,7 +1159,7 @@ async function workingCopies() {
     const here = w.path === top;
     return {
       path: w.path, name: path.basename(w.path), branch: w.branch, main: i === 0, here, prunable: w.prunable,
-      url: here || w.prunable ? null : await prcoderIn(w.path),
+      url: here || w.prunable ? null : (await prcoderIn(w.path))?.url ?? null,
     };
   };
   // Numbered before the bare one is left out: `main` is the first git lists.

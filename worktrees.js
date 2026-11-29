@@ -34,8 +34,10 @@ export async function whoami(port) {
 }
 
 /**
- * Where the prcoder running in the working copy at `where` is, as a URL, or
- * null when none answers there. From that working copy's own running records,
+ * The prcoder running in the working copy at `where`, as `{ url, tabs }` --
+ * where it is, and how many tabs it has open, undefined for one from before
+ * `whoami` said: read as 0, a prcoder with tabs open would be called
+ * forgotten -- or null when none answers there. From that working copy's own running records,
  * each asked who it is: a pid can be reused and a port taken by something
  * else, and only `whoami` saying it is a prcoder in that working copy counts.
  * A record whose process has gone is passed over and left, since it is that
@@ -46,11 +48,11 @@ export async function prcoderIn(where) {
   const live = (await readRunning(where)).filter(({ pid, port }) => port && pid !== process.pid && alive(pid));
   const answers = await Promise.all(live.map(({ port }) => whoami(port).then((other) => ({ port, other }), () => null)));
   const found = answers.find((a) => a?.other?.prcoder && (a.other.top ?? a.other.repo) === where);
-  return found ? `http://localhost:${found.port}` : null;
+  return found ? { url: `http://localhost:${found.port}`, tabs: found.other.tabs } : null;
 }
 
 /**
- * Whether a prcoder is in the working copy at `where`: its URL, `'starting'`
+ * Whether a prcoder is in the working copy at `where`: prcoderIn's answer, `'starting'`
  * for one whose record has no port yet (it is about to start an agent there),
  * or null. What keeps cleanup's hands off a worktree that is in use.
  */
@@ -184,7 +186,13 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
   const holding = free.filter((w) => w.lose.length || w.unpushed);
   if (!made.length && !found.some((f) => f.kind === 'gone')) say(`no worktrees prcoder made under ${root}`);
   else say(`worktrees prcoder made, under ${root}:`);
-  for (const w of made.filter((m) => m.busy)) say(`  in use   ${w.path}${on(w)}: ${w.busy === 'starting' ? 'a prcoder is starting there' : `prcoder at ${w.busy}`}, so left alone`);
+  // The tabs said, since a prcoder with none open is likely one forgotten
+  // too. It is still left: its queue and its working tree are its own, and
+  // quitting it is for its own question, at its own terminal or page.
+  const tabs = (n) => (n === undefined ? '' : n ? `, ${n} tab${n > 1 ? 's' : ''} open` : ', no tab open');
+  for (const w of made.filter((m) => m.busy)) {
+    say(`  in use   ${w.path}${on(w)}: ${w.busy === 'starting' ? 'a prcoder is starting there' : `prcoder at ${w.busy.url}${tabs(w.busy.tabs)}`}, so left alone`);
+  }
   for (const w of clean) say(`  clean    ${w.path}${on(w)}: nothing git lacks`);
   for (const w of holding) say(`  holds    ${w.path}${on(w)}: ${removalClauses(w).join('; ')}`);
   for (const g of found.filter((f) => f.kind === 'gone')) say(`  orphan   ${g.path}: its repository is gone, so git has none of it; \`rm -rf ${g.path}\` deletes it`);
