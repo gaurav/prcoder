@@ -137,7 +137,7 @@ The agent goes on working while the question waits, so the answer to remove is h
 question: the worktree is looked at again when it is given, and if removing it would now delete
 anything the question did not name -- a file written since, a change made since -- nothing is
 removed, and the question is asked again with the new list. Otherwise nothing is removed without that answer. A quit by a signal -- the terminal closed, a `kill` -- asks
-nothing and removes nothing, and neither does a second Ctrl-C at the question. The offer is not
+nothing and removes nothing, and neither does a second Ctrl-C, at the question or before it is up. The offer is not
 made in the repository's main working copy, in a worktree another prcoder is also running in, or
 in one that has been locked with `git worktree lock`. If git refuses the removal after all, its
 words are printed with the command that would do it, and the worktree is left as it was.

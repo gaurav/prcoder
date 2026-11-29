@@ -170,6 +170,22 @@ git('commit -q --allow-empty -m x');
 git('worktree add -q -b topic ../topic');
 writeFileSync(path.join(wt, 'notes.txt'), 'not committed\n');
 await free(port + 1);
+// Ctrl-C twice, quickly: the second lands while the question is still being
+// put together (leaving() probes ports), and must get out at once, as a
+// second Ctrl-C at the question does. It used to be dropped.
+{
+  const there = start('worktree, double Ctrl-C', wt, port + 1);
+  let gone = false;
+  there.onExit(() => { gone = true; });
+  await wait(6000);
+  there.write('\x03');
+  await wait(50);
+  there.write('\x03');
+  await wait(1000);
+  console.log('worktree double Ctrl-C:', gone ? 'exited' : 'still running', '|', existsSync(wt) ? 'worktree kept' : 'worktree removed', '(want exited, kept)');
+  there.kill();
+  await wait(300);
+}
 // `grown`: a file is written while the question is up, as an agent still at
 // work writes one, and r is pressed. That r must not remove what it was not
 // told about: it asks again, naming two files, and k then keeps it all.

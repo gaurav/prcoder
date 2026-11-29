@@ -1803,7 +1803,10 @@ if (import.meta.main) {
   // Only a SIGKILL gets past this altogether.
   process.on('exit', () => { for (const ws of wss.clients) ws.close(QUIT_CODE, 'prcoder quit'); });
   term.keys({
-    quit: askToQuit,
+    // A Ctrl-C while the quit question is being put together -- leaving()
+    // can take seconds -- is the second Ctrl-C at it, which goes at once
+    // (term.press). Dropped, as it was, a quick double Ctrl-C did not get out.
+    quit: ({ ctrlC }) => (ctrlC && asking ? process.exit(130) : askToQuit()),
     key: (ch) => {
       if (ch === 'v') term.cycleVerbosity();
       else if (ch === 'o') openBrowser();
