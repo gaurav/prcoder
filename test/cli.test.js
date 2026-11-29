@@ -479,8 +479,9 @@ test('each working copy lists the others, and where the prcoder in each is', asy
     { ...row, path: path.join(top, 'wt'), name: 'wt', branch: 'topic', main: false, here: false },
   ];
   assert.deepEqual(result.alone, rows, 'no prcoder in the worktree yet');
-  assert.deepEqual(result.fromMain, [rows[0], { ...rows[1], url: `http://${result.other}` }]);
-  assert.deepEqual(result.fromWorktree, [{ ...rows[0], here: false, url: `http://${result.here}` }, { ...rows[1], here: true }]);
+  // With the tabs each has open, which a pick of it on the line says: none here.
+  assert.deepEqual(result.fromMain, [rows[0], { ...rows[1], url: `http://${result.other}`, tabs: 0 }]);
+  assert.deepEqual(result.fromWorktree, [{ ...rows[0], here: false, url: `http://${result.here}`, tabs: 0 }, { ...rows[1], here: true }]);
 });
 
 // A quit in a worktree, against real servers and real git: the question

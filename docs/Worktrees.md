@@ -84,7 +84,8 @@ become, in every way that shows, a different prcoder. So a pick says where the o
 - one with a prcoder running gets a notice with its address. It is a link and not opened for you,
   because each browser tab on a prcoder is a coding agent session of its own, and a tab on that
   one is very likely open already. A page cannot bring another tab forward, so finding it is
-  yours; the tab's title names the pull request.
+  yours; the tab's title names the pull request. The list says how many tabs each has open, and
+  for one with none the notice says the link is the way back in.
 - one with none gets the command that starts it.
 - one whose directory was deleted without `git worktree remove` is still listed, since git still
   holds its branch as checked out; `git worktree prune` forgets it.
