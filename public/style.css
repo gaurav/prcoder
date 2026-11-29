@@ -675,7 +675,7 @@ a { color: var(--accent); }
 .ms-aside .age { font-size: 11px; color: var(--dim); white-space: nowrap; }
 .ms-row .pr-merge.ready { color: var(--add); }
 /* `stacked (N)`, the `ready` of a pull request built on others: the accent,
-   as on the Pull requests tab, since it cannot land yet. */
+   as on the PRs tab, since it cannot land yet. */
 .ms-row .pr-merge.stacked { color: var(--accent); }
 .ms-row .pr-merge.conflicts { color: var(--fail); }
 .ms-row .pr-merge.checks-not-passing { color: var(--fail); background: #4d1f24; padding: 0 6px; border-radius: 9px; }

@@ -294,7 +294,7 @@ const aside = (act, iso, now) => h('span', { className: 'ms-aside' }, act, moved
  * from its size where none is recorded (`~M`), and its other labels. The word
  * is `wordOf`'s, which is pullWord in items.js over what the pane knows of the
  * stack: GitHub's `ready` on a pull request built on others is `stacked (N)`,
- * as the queue's Pull requests tab has it, since it is ready to merge into the
+ * as the queue's PRs tab has it, since it is ready to merge into the
  * one under it and not into the default branch.
  */
 function pullItem({ row: p, ...item }, { pr, blocked, now, wordOf = (q) => ({ word: q.merge, cls: '' }) }, { onSwitch }) {

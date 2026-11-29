@@ -1070,7 +1070,7 @@ test('a move to another pull request closes the viewer onto its description', { 
 
 // GitHub's `ready` is ready to merge into the base, which for a pull request
 // built on another is that one and not the default branch. The viewer says so
-// as the Pull requests tab does, from the list the Stack tab reads.
+// as the PRs tab does, from the list the Stack tab reads.
 test('a pull request built on others reads stacked in the viewer, not ready', { skip }, async () => {
   const listed = (number, base) => ({ number, title: `#${number}`, url: `${REPO}/pull/${number}`, isDraft: false, isCrossRepository: false,
     headRefName: `branch-${number}`, baseRefName: base });

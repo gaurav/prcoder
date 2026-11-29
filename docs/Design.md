@@ -152,7 +152,7 @@ already said which milestone the pull request is on opens the viewer where the t
 and any tab closes it. The viewer draws into whatever it is given (`milestoneView`), so moving it
 to a sidebar, if the pane proves too narrow, is a change of layout and not of the viewer.
 
-**Why this is not the table that was moved out.** The Pull requests tab replaced a table of the
+**Why this is not the table that was moved out.** The PRs tab replaced a table of the
 repository's pull requests in this same column ([#151](https://github.com/gaurav/prcoder/pull/151)),
 which was too narrow to scan and had put its slow call on the switcher's path. The viewer's rows
 are cards of two lines, which is what the board draws in a column about this wide, not a table's
