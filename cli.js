@@ -37,9 +37,12 @@ const OPTIONS = {
 
 export function usage() {
   return `usage: prcoder [<pr> | choose | --worktree <branch|pr>] [--port <n>] [--no-open] [--no-history] [--queue <file>] [-v] [--agent <name>] [-- <agent args>]
+       prcoder cleanup
 
   <pr>             check out this pull request (number, URL or branch) and start on it
   choose           list the open pull requests, and pick the one to check out
+  cleanup          list the worktrees prcoder made that no prcoder is in, from any
+                   directory, and remove the ones you say
   -w, --worktree <branch|pr>
                    start in a git worktree on this branch, or this pull request (number
                    or URL), made if there is none; this working copy stays as it is.
@@ -88,9 +91,10 @@ export function parseCli(argv) {
   if (positionals.length > 1) {
     throw new Error(`unexpected argument ${positionals[1]}; one pull request at most, and flags for the agent go after --`);
   }
-  // The one word that is a subcommand and not a pull request. A branch called
-  // `choose` is still reachable by its pull request's number or URL.
+  // The two words that are subcommands and not pull requests. A branch called
+  // `choose` or `cleanup` is still reachable by its pull request's number or URL.
   const choose = positionals[0] === 'choose';
+  const cleanup = positionals[0] === 'cleanup';
   if (!AGENTS.includes(values.agent)) throw new Error(`unknown agent ${values.agent}; supported: ${AGENTS.join(', ')}`);
   const port = values.port === undefined ? undefined : Number(values.port);
   if (port !== undefined && !(Number.isInteger(port) && port > 0 && port < 65536)) {
@@ -109,8 +113,9 @@ export function parseCli(argv) {
     throw new Error(`--worktree ${values.worktree} already says what to start on; ${positionals[0]} is one too many`);
   }
   return {
-    target: choose ? undefined : positionals[0],
+    target: choose || cleanup ? undefined : positionals[0],
     choose,
+    cleanup,
     agent: values.agent,
     agentArgs,
     port,
@@ -367,9 +372,16 @@ export function worktreeLosses({ changed = 0, untracked = 0, ignored = [], queue
  * end of a list.
  */
 export function leaveQuestion(risk, wt) {
-  const about = wt.lose.length ? `removing it deletes ${wt.lose.join(', ')}` : 'it has nothing git lacks';
-  return `quit, and [r]emove worktree ${wt.name} or [k]eep it? [N]  ${[...risk, about, ...onlyHere(wt)].join('; ')} `;
+  return `quit, and [r]emove worktree ${wt.name} or [k]eep it? [N]  ${[...risk, ...removalClauses(wt)].join('; ')} `;
 }
+
+/**
+ * What removing worktree `wt` (`{ lose, unpushed }`) deletes and what it
+ * leaves, as clauses: the quit's question says them after its risks, and
+ * `prcoder cleanup` (worktrees.js) after each worktree it lists and asks about.
+ */
+export const removalClauses = (wt) => [
+  wt.lose.length ? `removing it deletes ${wt.lose.join(', ')}` : 'it has nothing git lacks', ...onlyHere(wt)];
 
 /**
  * The clause for a worktree's `unpushed` commits (commitsOnlyHere in git.js),

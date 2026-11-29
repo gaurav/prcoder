@@ -91,6 +91,12 @@ who they are, so the line tells you whether the window you are looking for is an
 this repo, another worktree, or nothing to do with prcoder at all.
 [Ports.md](Ports.md) says how the port is chosen.
 
+## Worktrees left behind
+
+Once it is up, prcoder counts the worktrees of this repository that `--worktree` made and no
+prcoder is in, and if there are any it says so in one line, pointing at `prcoder cleanup`
+([Worktrees.md](Worktrees.md#cleaning-up)). It removes nothing itself.
+
 ## Choosing a pull request
 
 `prcoder choose` is for when the next pull request is not the one on the branch you are on. It

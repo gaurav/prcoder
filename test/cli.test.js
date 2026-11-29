@@ -36,6 +36,17 @@ test('prcoder choose is a subcommand, not a pull request target', () => {
   assert.ok(usage().includes('choose'));
 });
 
+// `cleanup` is the other: not a pull request, not a start, and with
+// --worktree or a second positional one target too many.
+test('prcoder cleanup is a subcommand, not a pull request target', () => {
+  assert.equal(parseCli(['42']).cleanup, false);
+  const c = parseCli(['cleanup']);
+  assert.deepEqual([c.cleanup, c.choose, c.target], [true, false, undefined]);
+  assert.throws(() => parseCli(['cleanup', '42']), /unexpected argument 42/);
+  assert.throws(() => parseCli(['-w', 'topic', 'cleanup']), /already says what to start on; cleanup is one too many/);
+  assert.match(usage(), /^ {7}prcoder cleanup$/m);
+});
+
 // --worktree says what to start on, in place of the positional: a pull
 // request by number or URL, or a branch by name, with or without one. Its
 // value reaches git and gh, so nothing that could be a flag of theirs is one.
@@ -937,4 +948,54 @@ test('the quit question in a worktree says what removing it would delete', () =>
     'quit, and [r]emove worktree topic or [k]eep it? [N]  1 unpushed commit; removing it deletes 1 untracked file, 1 queue item ');
   // The keys are inside the first of an 80-column line, whatever follows.
   assert.equal(leaveQuestion([], { name: 'topic', lose: [] }), 'quit, and [r]emove worktree topic or [k]eep it? [N]  it has nothing git lacks ');
+});
+
+// `prcoder cleanup` for real, from a directory that is no checkout at all
+// (it is about every repository's worktrees, so it runs before that refusal),
+// with nobody to answer; and a start in a repository with a worktree prcoder
+// made and nobody is in, which says so in a line once it is up.
+test('cleanup runs from anywhere, and a start counts its repository\'s idle worktrees', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const { markMade } = await import('../store.js');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-idle-')));
+  const main = path.join(dir, 'main');
+  const root = path.join(dir, 'worktrees');
+  const git = (args) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd: main, env: gitless(), encoding: 'utf8' }).trim();
+  const server = new URL('../server.js', import.meta.url).pathname;
+  try {
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m x');
+    const wt = worktreeDir(root, main, 'left');
+    git(`worktree add -q -b left ${wt}`);
+    await markMade(wt);
+
+    const nowhere = path.join(dir, 'nowhere');
+    await fs.mkdir(nowhere);
+    const c = spawn('node', [server, 'cleanup'], { cwd: nowhere, env: { ...gitless(), PRCODER_WORKTREES: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let said = '';
+    c.stdout.on('data', (b) => { said += b; });
+    const [code] = await once(c, 'exit');
+    assert.equal(code, 0);
+    assert.match(said, new RegExp(`clean +${wt} \\(left\\): nothing git lacks`));
+    assert.ok(await fs.access(wt).then(() => true, () => false), 'no answer, so not removed');
+
+    const s = spawn('node', [server, '--no-open'], { cwd: main, env: { ...gitless(), PRCODER_PORT: '0', PRCODER_AGENT_BIN: '/bin/cat', PRCODER_WORKTREES: root },
+      stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    s.stdout.on('data', (b) => { out += b; });
+    try {
+      for (let i = 0; i < 100 && !out.includes('is idle'); i++) await new Promise((r) => setTimeout(r, 100));
+      assert.match(out, /^1 worktree prcoder made for this repository is idle; `prcoder cleanup` lists them and removes what you say$/m);
+    } finally {
+      s.kill();
+    }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

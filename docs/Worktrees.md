@@ -137,7 +137,33 @@ The agent goes on working while the question waits, so the answer to remove is h
 question: the worktree is looked at again when it is given, and if removing it would now delete
 anything the question did not name -- a file written since, a change made since -- nothing is
 removed, and the question is asked again with the new list. Otherwise nothing is removed without that answer. A quit by a signal -- the terminal closed, a `kill` -- asks
-nothing and removes nothing, and neither does a second Ctrl-C, at the question or before it is up. The offer is not
+nothing and removes nothing, and neither does a second Ctrl-C, at the question or before it is up;
+`prcoder cleanup` finds what those leave ([below](#cleaning-up)). The offer is not
 made in the repository's main working copy, in a worktree another prcoder is also running in, or
 in one that has been locked with `git worktree lock`. If git refuses the removal after all, its
 words are printed with the command that would do it, and the worktree is left as it was.
+
+## Cleaning up
+
+A quit is the only time a worktree is offered for removal, so one is left behind whenever prcoder
+ends some other way -- the terminal closed, a `kill`, a crash, a second Ctrl-C -- or is told to
+keep it. git still shows it (`git worktree list`, and `git branch` marks its branch with `+`), but
+nothing says it was forgotten, and a clean one is too small ever to be noticed for its size.
+
+So two things find them. A prcoder that starts says in one line how many worktrees of its
+repository `--worktree` made that no prcoder is in. And `prcoder cleanup`, run from any
+directory, lists every worktree prcoder made under `~/.prcoder/worktrees` (or `PRCODER_WORKTREES`),
+in every repository:
+
+- **in use**: a prcoder running or starting there. Left alone.
+- **clean**: nothing git lacks and no commit on this machine alone. Removed together on one `y`.
+- **holds**: something removing it would delete, or commits on no remote, named as the quit names
+  them. Each is asked about on its own: `y`, or anything else for no.
+- **orphan**: its repository is gone, so git has none of it. Never removed for you; the line has
+  the `rm -rf` that would.
+
+A directory there that prcoder did not make is counted and left alone. Every removal reads the
+worktree again first, and one that has gained something since it was listed is asked about again
+rather than removed, as at a quit; one a prcoder has started in since is left. The branch stays.
+A `<repository>-<hash>` directory left empty, which a quit's removal leaves too, goes as well. With
+no one to answer -- the input at its end -- nothing is removed.

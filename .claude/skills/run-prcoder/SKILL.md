@@ -16,7 +16,9 @@ another pull request, use `onPullRequest` in `tools/driver.mjs`, which
 answers a worktree under `data/` on its branch; start `server.js` from this
 tree with that as `cwd`, and no argument. `node server.js --worktree <n>` moves nothing here, but it is not
 the drivers' way: it leaves a worktree under `~/.prcoder/worktrees` (set `PRCODER_WORKTREES` to a
-directory under `data/` if you do try it), and a branch, behind it. Test against this repo's own PRs; another repo only when its owner
+directory under `data/` if you do try it), and a branch, behind it. The same goes for
+`node server.js cleanup`: unset, it lists and offers to remove the owner's real worktrees in
+every repository, so run it only with `PRCODER_WORKTREES` under `data/`. Test against this repo's own PRs; another repo only when its owner
 has said so (CLAUDE.md).
 
 ## Launch

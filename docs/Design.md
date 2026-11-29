@@ -149,7 +149,8 @@ the repository's working copies and where each one's prcoder is, and a quit in a
 to remove it ([Worktrees.md](Worktrees.md)). Everything else stays as it was, because a prcoder
 started in a worktree was already a whole one: its directory decides its agent, its pane, its
 queue and its port. prcoder does not move a running session to another working copy, start one
-from the page, or remove any worktree but the one it is quitting in. `prcoder -- --worktree x` is
+from the page, or remove a worktree unasked: the one it is quitting in goes on an answer to its
+question, and the ones it made and left behind on an answer to `prcoder cleanup`'s. `prcoder -- --worktree x` is
 not this: it hands the flag to the agent, which moves itself after prcoder has started, and the
 pane cannot follow it.
 
@@ -182,11 +183,12 @@ in [`cli.js`](../cli.js)); everything after it goes to the agent verbatim. So th
 Claude's flags to keep in step, and an agent flag written before `--` is an error that says where it
 goes, not a session started with the wrong pull request. The one positional is the pull request
 to check out and start on (its number, URL or branch, which gh tells apart; one that names none is
-refused), and `choose` is the one subcommand. [#99](https://github.com/gaurav/prcoder/pull/99) tried `prcoder open`,
+refused), and `choose` and `cleanup` are the two subcommands. [#99](https://github.com/gaurav/prcoder/pull/99) tried `prcoder open`,
 `new` and `gh`, and they were dropped. The running prcoder's keys (`o`, `g`) do the same job in
 fewer keystrokes, and a command word in front of the target clashes with a branch of that name, so
 the PR had to move behind a verb, which broke the CLI. `choose` settles the clash by taking the word
-from the branch: a branch called `choose` is still reachable by its pull request's number or URL.
+from the branch: a branch called `choose` is still reachable by its pull request's number or URL,
+and `cleanup` takes its word the same way.
 `prcoder queue` (#95) or `status` (#96) would have to do the same. `--worktree <branch|pr>` is a
 flag for that reason, where `prcoder worktree <branch>` was the first thought: its value is the
 target, so it takes the positional's place and is refused beside one. It tells a pull request

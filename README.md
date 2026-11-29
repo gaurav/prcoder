@@ -17,6 +17,7 @@ prcoder choose             # pick one of the repo's open PRs to check out and st
 prcoder --worktree 123     # PR 123 in a git worktree of its own; this checkout stays put
 prcoder -w some-branch     # ...or a branch, made from the default branch if it is new
 prcoder -- --model opus    # ...with flags for the Claude session, after --
+prcoder cleanup            # list the worktrees prcoder made and left, and remove the ones you say
 prcoder --help             # prcoder's own flags
 ```
 
@@ -67,7 +68,9 @@ grouping, and what every control does.
 The first argument, if it isn't a flag, is prcoder's: the PR to check out and start on, by its
 number, its URL or its branch, or `choose`, which lists the repository's open pull requests by stack
 and asks which to check out and start on
-([docs/Terminal.md](docs/Terminal.md#choosing-a-pull-request)). Everything after `--` is handed to
+([docs/Terminal.md](docs/Terminal.md#choosing-a-pull-request)). `prcoder cleanup` starts nothing: from
+any directory, it lists the worktrees `--worktree` made that no prcoder is in, in every repository,
+and removes the ones you say ([docs/Worktrees.md](docs/Worktrees.md#cleaning-up)). Everything after `--` is handed to
 `claude` untouched, so `prcoder 123 -- --effort high --model opus` opens PR 123 with that session.
 prcoder only ever shows the checked-out branch's PR, so it stops with the reason, rather than start,
 when the argument names no pull request (a typo, a branch with none, an issue's URL), when the PR is

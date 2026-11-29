@@ -6,7 +6,6 @@ import http from 'node:http';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { text as readBody } from 'node:stream/consumers';
@@ -20,6 +19,7 @@ import { readQueue, writeQueue, quote } from './queue.js';
 import { readHistory } from './history.js';
 import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
+import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
 import { toggleTask, refs, wholeRef, resolveRef } from './public/tasks.js';
 import { grammars } from './public/diff.js';
@@ -1140,31 +1140,6 @@ async function whoHasPort(wanted) {
 }
 
 /**
- * What answers `GET /api/whoami` on localhost:`port`, parsed, or a throw when
- * nothing answers in time or the answer is not JSON. The one probe of another
- * port, for whoHasPort and runningHere.
- */
-async function whoami(port) {
-  const res = await fetch(`http://localhost:${port}/api/whoami`, { signal: AbortSignal.timeout(2000) });
-  return res.json();
-}
-
-/**
- * Where the prcoder running in the working copy at `where` is, as a URL, or
- * null when none answers there. From that working copy's own running records,
- * each asked who it is: a pid can be reused and a port taken by something
- * else, and only `whoami` saying it is a prcoder in that working copy counts.
- * A record whose process has gone is passed over and left, since it is that
- * working copy's to drop (runningHere).
- */
-async function prcoderIn(where) {
-  const live = (await readRunning(where)).filter(({ pid, port }) => port && pid !== process.pid && alive(pid));
-  const answers = await Promise.all(live.map(({ port }) => whoami(port).then((other) => ({ port, other }), () => null)));
-  const found = answers.find((a) => a?.other?.prcoder && (a.other.top ?? a.other.repo) === where);
-  return found ? `http://localhost:${found.port}` : null;
-}
-
-/**
  * The repository's working copies, for the pane's worktree line: the main one
  * and each `git worktree add` made, as git lists them, with the branch each is
  * on, which one this prcoder is in (`here`), and the URL of the prcoder
@@ -1289,6 +1264,13 @@ async function ready() {
   // it is showing, and a forgotten PRCODER_QUEUE reads as a lost queue.
   if (movedQueue()) console.log(`queue: ${movedQueue()}`);
   if (!noOpen) openBrowser();
+  // The worktrees of this repository that prcoder made and no prcoder is in:
+  // left by a prcoder that went without its quit question, or kept at it, and
+  // otherwise never mentioned again. Counted after the rest, since each one
+  // in use is a probe of its port, and said in one line; cleanup is the
+  // command's, not this.
+  idleIn(repo, { except: top }).then((idle) => idleLine(idle) && console.log(idleLine(idle)))
+    .catch((e) => term.debug(`idle worktrees not counted: ${e.message}`));
 }
 
 // ponytail: the platform's own opener, not a dependency. --no-open (or
@@ -1597,21 +1579,6 @@ async function removeHere({ path: where, force }) {
  */
 const tidy = (risk, wt) => Boolean(wt?.made && !wt.lose.length && !wt.unpushed && !risk.length);
 
-/**
- * Whether removing worktree `now` deletes nothing that the question about
- * `shown` did not name, and is told `--force` only if that one would have
- * been. The agent goes on writing while the question waits, so what `r`
- * agreed to is checked against the worktree as it is when `r` is pressed:
- * deciding from the copy read when the question went up once force-removed
- * twenty files that only one had been named among.
- */
-//
-// `lose` alone is compared: `force` is whether it names uncommitted changes or
-// untracked files (leaving), so the same list is the same `force`. That is
-// what lets the page, which is never told `force`, hold its `r` to the list
-// it showed (POST /api/quit).
-const sameLoss = (shown, now) => Boolean(now) && JSON.stringify(now.lose) === JSON.stringify(shown);
-
 // One question at a time: leaving() takes a moment, and a second q inside it
 // would ask twice.
 //
@@ -1682,7 +1649,7 @@ async function startInWorktree(target) {
       term.debug(`repository not read from GitHub, so the default branch is git's: ${e.message}`);
       return null;
     });
-    const base = process.env.PRCODER_WORKTREES ? path.resolve(process.env.PRCODER_WORKTREES) : path.join(os.homedir(), '.prcoder', 'worktrees');
+    const base = worktreesRoot();
     const dirFor = (main, name) => worktreeDir(base, main, name);
     const p = target.pr ? await pullRequestFor(repo, target.pr, facts.repos) : null;
     // Case-blind, as the repositories are everywhere else: gh's spelling and a remote URL's can differ.
@@ -1713,6 +1680,9 @@ if (import.meta.main) {
   }
   if (cli.help) { console.log(usage()); process.exit(0); }
   if (cli.version) { console.log(VERSION); process.exit(0); }
+  // From any directory, so before the refusal outside a checkout: it is about
+  // every repository's worktrees under the root, not this one's (worktrees.js).
+  if (cli.cleanup) process.exit(await cleanup());
   // Renamed, and refused rather than read: ignored, a leftover CLAUDE_BIN -- a
   // driver's stub, a scratch script's /bin/cat -- would quietly spawn the real
   // `claude` in its place, one session per tab, left running.
