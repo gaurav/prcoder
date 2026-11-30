@@ -1364,10 +1364,14 @@ async function createPr(btn) {
   creating = true;
   btn.disabled = true;
   try {
-    const { url, pushed } = await api('/api/pr/create');
+    const { url, pushed, base } = await api('/api/pr/create');
     if (win) win.location = url;
     else notice('Popup blocked — the compare page is at', { bad: true, link: { href: url, text: url }, kind: 'popup' });
-    if (pushed) toast('Pushed this branch to origin first.');
+    // The base is said when it is not the default branch, which is what a
+    // compare page used to be against and what a reader expects of one.
+    const said = [pushed && 'Pushed this branch to origin first.',
+      base && base !== last?.defaultBranch && `Comparing against ${base}, the branch this is built on.`].filter(Boolean);
+    if (said.length) toast(said.join(' '));
   } catch (e) {
     win?.close();
     toast(e.message, true);

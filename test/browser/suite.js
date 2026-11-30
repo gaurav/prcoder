@@ -6514,6 +6514,22 @@ test('Create PR stays disabled through a poll while the first click is pushing',
   await p.close();
 });
 
+// Create PR on a branch stacked on another opens a compare page against that
+// branch (compareBase in server.js), and says so, since a compare page used
+// to be against the default branch. Against the default branch, nothing is said.
+test('Create PR says when it compares against the branch below, not the default branch', { skip }, async () => {
+  const p = await newPage({ st: { ...status, branch: 'impl', pr: null }, ready: '#pr-head .pr-branch-name' });
+  let answer = { url: 'about:blank', pushed: true, base: 'idea' };
+  await p.route('**/api/pr/create', (r) => r.fulfill({ json: answer }));
+  const button = p.locator('#pr-head .pr-links button.primary');
+  await button.click();
+  await p.locator('#toast:not([hidden])', { hasText: 'Pushed this branch to origin first. Comparing against idea, the branch this is built on.' }).waitFor();
+  answer = { url: 'about:blank', pushed: true, base: status.defaultBranch };
+  await p.locator('#pr-head .pr-links button.primary:not([disabled])').click();
+  await p.locator('#toast:not([hidden])', { hasText: /^Pushed this branch to origin first\.$/ }).waitFor();
+  await p.close();
+});
+
 // A setting sessionArgs will not take closes the socket before any spawn, so the
 // terminal has to say that rather than that an agent exited.
 test('a refused start says why', { skip }, async () => {
