@@ -425,6 +425,29 @@ test('a milestone read for the viewer is kept until a fresh one is asked for or 
   assert.deepEqual([out.first.repo, out.first.number, out.first.milestone.title, typeof out.first.read], ['o/kept', 4, 'Needed soon', 'number']);
 });
 
+// A read under way when a move forgets the repository's milestones may have
+// been read before the move: it answers the ask it was for, but is not kept,
+// or every look for the next few minutes would be from before the move.
+test('a milestone read that a move overtakes is answered but not kept', { skip: unix }, async () => {
+  const n = (totalCount) => ({ totalCount });
+  const answer = { data: { repository: { milestone: { number: 4, title: 'Needed soon', dueOn: null, description: '', state: 'OPEN',
+    openPulls: n(0), mergedPulls: n(0), closedPulls: n(0), openIssues: n(0), closedIssues: n(0),
+    issues: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+    pullRequests: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } } };
+  const { out, calls } = await ghCalls(`cat <<'JSON'\n${JSON.stringify(answer)}\nJSON`, async () => {
+    const reading = milestoneView('o', 'overtaken', 4, true);
+    forgetMilestoneViews('o', 'overtaken');
+    const before = await reading;
+    const after = await milestoneView('o', 'overtaken', 4, false);
+    const kept = await milestoneView('o', 'overtaken', 4, false);
+    return { before, after, kept };
+  });
+  assert.equal(out.before.milestone.title, 'Needed soon', 'the read still answers');
+  assert.notEqual(out.after, out.before, 'the look after the move is a read of its own');
+  assert.equal(out.kept, out.after, 'which is kept, as it began after the move');
+  assert.equal(calls.length, 2);
+});
+
 test('a choice is refused unless the last poll listed it for the branch', async () => {
   const res = await fetch(`${base}/api/pr/choose`, {
     method: 'POST', headers: { 'content-type': 'application/json' },

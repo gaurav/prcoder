@@ -409,19 +409,26 @@ async function pickerList(owner, name, fresh) {
 // one milestone to the next and back is not a GitHub call each time; the
 // viewer asks for a fresh one when it opens, and a move drops the repository's
 // (forgetMilestoneViews). Both are exported for test/api.test.js.
+//
+// `milestoneForgets` counts each repository's forgets, so that a read under
+// way across a move is answered but not kept: it may have been read before the
+// move, and kept it would be every non-fresh answer for the next few minutes.
 const milestoneViews = new Map();
+const milestoneForgets = new Map();
 
 export async function milestoneView(owner, name, number, fresh) {
   const key = `${owner}/${name}#${number ?? 'none'}`;
   const held = milestoneViews.get(key);
   if (!fresh && held && Date.now() - held.at < PICKER_LIST_FOR) return held.view;
+  const forgets = milestoneForgets.get(`${owner}/${name}`) ?? 0;
   const view = { repo: `${owner}/${name}`, number, read: Date.now(), ...await milestoneItems(repo, owner, name, number) };
-  milestoneViews.set(key, { at: view.read, view });
+  if ((milestoneForgets.get(`${owner}/${name}`) ?? 0) === forgets) milestoneViews.set(key, { at: view.read, view });
   return view;
 }
 
 /** A move changes two of a repository's milestones by one each, so what was read of any of them goes. */
 export function forgetMilestoneViews(owner, name) {
+  milestoneForgets.set(`${owner}/${name}`, (milestoneForgets.get(`${owner}/${name}`) ?? 0) + 1);
   for (const key of milestoneViews.keys()) if (key.startsWith(`${owner}/${name}#`)) milestoneViews.delete(key);
 }
 

@@ -924,7 +924,15 @@ function pickWorktree(where) {
 // move. An answer is filed under its own milestone, so one that lands late
 // is kept rather than dropped, and only the last ask says what is loading. A
 // failed read keeps what was shown and says so in the viewer.
+//
+// But not one older than what is filed: a non-fresh ask can be answered from
+// the server's memory after a fresh one has landed, and its `read` (when the
+// server's read began) says so. Nor one asked before the last forgetViews --
+// a move or another repository -- which may have been read before the move,
+// and would put the list back to one without the pull request just moved.
 const views = new Map();
+let viewsEpoch = 0;
+const forgetViews = () => { views.clear(); viewsEpoch += 1; };
 let viewPicked;
 let viewPickedFor = null;
 let viewLast;
@@ -941,9 +949,12 @@ function loadMilestone(why, number, { fresh = false } = {}) {
   const n = ++viewAsks;
   viewLoading = key;
   viewError = null;
+  const epoch = viewsEpoch;
   debug('fetching a milestone:', why, key, fresh ? 'from GitHub' : '');
   api('/api/milestone', { number, fresh }).then((v) => {
-    views.set(viewKey(v.repo, v.number), v);
+    const k = viewKey(v.repo, v.number);
+    if (epoch !== viewsEpoch) return debug('milestone dropped: asked before a move', k);
+    if ((views.get(k)?.read ?? 0) <= v.read) views.set(k, v);
   }, (e) => {
     debug('milestone failed:', why, key, e.message);
     if (n === viewAsks) viewError = { key, message: e.message };
@@ -1005,9 +1016,11 @@ async function pickMilestone(url, number) {
     const { milestone } = await api('/api/pr/milestone', { url, number });
     if (last?.pr?.url === url) last.pr.milestone = milestone;
     // Where it was and where it is have each changed by one: the viewer's
-    // lists, if it has read any, and the counts the line's pie is drawn from.
-    const looked = views.size > 0;
-    views.clear();
+    // lists, if it has read any or is reading one -- an answer to that is
+    // dropped now, as it may be from before the move -- and the counts the
+    // line's pie is drawn from.
+    const looked = views.size > 0 || viewLoading != null;
+    forgetViews();
     if (looked && last?.pr?.url === url) loadMilestone('moved', viewing(last.pr), { fresh: true });
     loadMilestones('moved', true, { written: true });
   } catch (e) {
@@ -1196,7 +1209,7 @@ function paint(status) {
       milestonesFor = prRepo(status.pr);
       milestones = null;
       // Another repository's milestones: nothing looked at there is here.
-      views.clear();
+      forgetViews();
       viewLast = undefined;
       viewPicked = undefined;
       loadMilestones(`now on ${milestonesFor}`);

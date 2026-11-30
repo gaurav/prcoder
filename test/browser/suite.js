@@ -1248,6 +1248,39 @@ test('a move reads the milestones again after a read that was under way as it wa
   await p.close();
 });
 
+// A read of a milestone sent before a move and answered after the move's own
+// read has landed is from before the move: it is dropped, not filed over the
+// newer list, which would take the pull request just moved back out of it.
+test('a read of a milestone sent before a move does not put the list back when it lands after', { skip }, async () => {
+  const p = await newPage();
+  await p.waitForSelector(`${ML}[data-listed]`);
+  await openViewer(p);
+  await p.waitForSelector('#pr-body .ms-row');
+  let release;
+  const held = new Promise((r) => { release = r; });
+  let asks = 0;
+  await p.route('**/api/milestone', async (r) => {
+    asks += 1;
+    const v = viewOf(r.request().postDataJSON().number);
+    if (asks > 1) return r.fulfill({ json: v });
+    await held;
+    return r.fulfill({ json: { ...v, pulls: v.pulls.filter((x) => x.number !== 12) } });
+  });
+  const slow = p.waitForRequest('**/api/milestone');
+  await pickRow(p, 'milestone', '4');
+  await slow;
+  await p.locator('#pr-body .ms-move').click();
+  await p.waitForSelector('#pr-body .ms-row[data-number="12"]');
+  const late = p.waitForResponse('**/api/milestone');
+  release();
+  await late;
+  // The answer's then and the repaint after it run once the response is in.
+  await p.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+  assert.ok((await viewerRows(p)).includes(12), 'the list read after the move stays');
+  assert.equal(asks, 2);
+  await p.close();
+});
+
 // A pull request on another milestone with a date says the date in the status
 // line, since that is what the move would be weighed against.
 test('the status line says when the pull request\'s own milestone is due', { skip }, async () => {
