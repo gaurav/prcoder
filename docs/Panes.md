@@ -387,7 +387,7 @@ is open on none, then the repository's open milestones in the order the queue's 
 them, each dated one with when it is due after it, at the row's end, in the colour of how near that
 is -- red once past, orange within a week, yellow within two, green further off -- and the pull
 request's own even when that one is closed. Choosing one moves nothing. The viewer opens on the pull request's own milestone; on a pull
-request with none it opens on the milestone last looked at in this page, or on *No milestone* --
+request with none it opens on the open milestone last looked at in this page, or on *No milestone* --
 most pull requests in some repositories never get a milestone, and they are still somewhere to look
 for the next thing from. What was picked is kept while that pull request is on screen. The word
 *milestone* in front links to the milestone on GitHub.

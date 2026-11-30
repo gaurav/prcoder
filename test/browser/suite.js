@@ -1281,6 +1281,35 @@ test('a read of a milestone sent before a move does not put the list back when i
   await p.close();
 });
 
+/** The pane moved to `next` by the poll, as a checkout in the terminal would: the page needs `clock: true`. */
+const pollTo = async (p, next) => {
+  await p.route('**/api/status', (r) => r.fulfill({ json: { ...status, pr: next } }));
+  const polled = p.waitForResponse('**/api/status');
+  await p.clock.fastForward(61_000);
+  await polled;
+  await p.waitForSelector(`${ML}[data-pr="${next.url}"]`);
+};
+const OTHER_PR = { ...pr, url: pr.url.replace(/\d+$/, '13'), number: 13, milestone: null };
+
+// A pull request on none opens on the last milestone looked at, but only one
+// the picker lists open: the server shows it no other, and the last pick can be
+// another pull request's own closed milestone, which opened on an error.
+test('a pull request on no milestone does not open the viewer on another\'s closed milestone', { skip }, async () => {
+  const mine = { ...pr, milestone: { number: 9, title: 'Long gone', dueOn: null } };
+  const p = await newPage({ st: { ...status, pr: mine }, clock: true });
+  await p.waitForSelector(`${ML}[data-listed]`);
+  await openViewer(p);
+  await pickRow(p, 'milestone', '4');
+  await p.waitForSelector(`${VP}[data-on="4"]`);
+  await pickRow(p, 'milestone', '9');
+  await p.waitForSelector(`${VP}[data-on="9"]`);
+  await pollTo(p, OTHER_PR);
+  await openViewer(p);
+  assert.equal(await milestoneOn(p), '');
+  assert.deepEqual(p.milestoneAsks.at(-1), { number: null, fresh: true });
+  await p.close();
+});
+
 // A pull request on another milestone with a date says the date in the status
 // line, since that is what the move would be weighed against.
 test('the status line says when the pull request\'s own milestone is due', { skip }, async () => {

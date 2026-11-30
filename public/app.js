@@ -916,7 +916,8 @@ function pickWorktree(where) {
 // milestone), as POST /api/milestone answered. Which one it shows is
 // viewingFor's: `viewPicked` is what its picker was set to for the pull
 // request on screen (`viewPickedFor`), and `viewLast` the last milestone
-// picked at all, which a pull request on none opens on. `viewKinds` is which
+// picked at all, which a pull request on none opens on while it is open
+// (lastListed). `viewKinds` is which
 // of pull requests and issues it lists, remembered the way Wrap is.
 //
 // Read as the viewer opens, from GitHub, since that is when it is looked at;
@@ -941,7 +942,12 @@ let viewLoading = null;
 let viewError = null;
 let viewKinds = kindsFrom(pref(KINDS_KEY));
 const viewKey = (repo, number) => `${repo}#${number ?? 'none'}`;
-const viewing = (pr) => viewingFor(pr, viewPickedFor === pr.url ? viewPicked : undefined, viewLast);
+// The last pick opens a pull request on none only while the picker lists it
+// open: the server shows a pull request on none nothing else (pickerMove), and
+// the last pick can be another pull request's own closed milestone, or one
+// closed since, which opened the viewer on an error.
+const lastListed = () => (milestones?.list.some((m) => m.number === viewLast) ? viewLast : undefined);
+const viewing = (pr) => viewingFor(pr, viewPickedFor === pr.url ? viewPicked : undefined, lastListed());
 function loadMilestone(why, number, { fresh = false } = {}) {
   const repo = milestonesFor;
   if (!repo) return;
