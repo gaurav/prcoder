@@ -69,6 +69,20 @@ test('--worktree takes a branch or a pull request, and stands in for the positio
   assert.equal(parseCli(['--', '--worktree', 'abc']).worktree, undefined);
 });
 
+// --base says what a new branch is made from, so it goes with --worktree
+// <branch> and nothing else; its value reaches git too.
+test('--base goes with --worktree <branch>, and is refused anywhere it would be ignored', () => {
+  assert.deepEqual(parseCli(['-w', 'child', '--base', 'parent']).worktree, { branch: 'child', base: 'parent' });
+  assert.deepEqual(parseCli(['--base=v1.2', '--worktree', 'child']).worktree, { branch: 'child', base: 'v1.2' });
+  for (const args of [['--base', 'main'], ['42', '--base', 'main'], ['choose', '--base', 'main']]) {
+    assert.throws(() => parseCli(args), { message: '--base is for a new branch: prcoder --worktree <branch> --base <ref>' }, args.join(' '));
+  }
+  assert.throws(() => parseCli(['-w', '12', '--base', 'main']), { message: '--base is for a new branch, and pull request 12 has a base already' });
+  for (const bad of [['--base'], ['--base', '-x'], ['--base=--force'], ['--base='], ['--base', 'a b']]) {
+    assert.throws(() => parseCli(['-w', 'child', ...bad]), { message: '--base wants a branch, tag or commit' }, bad.join(' '));
+  }
+});
+
 // The mistake --worktree exists because of: the flag after --, where it is
 // the agent's and the pane cannot follow. Said at startup; still passed on.
 test('--worktree among the agent\'s arguments is passed on, and said to be the agent\'s', () => {
@@ -138,7 +152,7 @@ test('bad input is an error that names the problem', () => {
 test('the help names every flag, env var and agent', () => {
   const text = usage();
   for (const s of ['--port', '--no-open', '--no-history', '--verbose', '--agent', '--help', '--version', '-- ',
-    '--queue', 'PRCODER_QUEUE', '--worktree', 'PRCODER_WORKTREES', 'PRCODER_PORT', 'PRCODER_NO_OPEN', 'PRCODER_NO_HISTORY', 'PRCODER_VERBOSE', 'PRCODER_BROWSER', 'PRCODER_AGENT_BIN', ...AGENTS,
+    '--queue', 'PRCODER_QUEUE', '--worktree', '--base', 'PRCODER_WORKTREES', 'PRCODER_PORT', 'PRCODER_NO_OPEN', 'PRCODER_NO_HISTORY', 'PRCODER_VERBOSE', 'PRCODER_BROWSER', 'PRCODER_AGENT_BIN', ...AGENTS,
     ...Object.values(OPEN_REPO_VARS)]) {
     assert.ok(text.includes(s), `help mentions ${s}`);
   }
@@ -666,14 +680,18 @@ test('--worktree starts on a branch when gh cannot be asked anything', { skip: p
     await fs.mkdir(main);
     git('init -q -b main');
     git('commit -q --allow-empty -m x');
-    git('branch topic');
+    git('checkout -q -b topic');
+    git('commit -q --allow-empty -m "on topic"');
+    git('checkout -q main');
     await withGh(() => 'echo "error connecting to api.github.com" >&2; exit 1', async () => {
-      for (const branch of ['topic', 'brand-new']) {
+      // And --base reaches worktreeFor: the stacked branch is made from topic.
+      for (const [branch, ...more] of [['topic'], ['brand-new'], ['stacked', '--base', 'topic']]) {
         const wt = worktreeDir(base, main, branch);
-        const s = await serve(main, { agent: '/usr/bin/false', args: ['--worktree', branch], env: { PRCODER_WORKTREES: base } });
+        const s = await serve(main, { agent: '/usr/bin/false', args: ['--worktree', branch, ...more], env: { PRCODER_WORKTREES: base } });
         try {
           assert.equal((await fetch(`http://${s.base}/api/whoami`).then((r) => r.json())).top, wt);
           assert.equal(git('symbolic-ref --short HEAD', wt), branch);
+          assert.equal(git('rev-parse HEAD', wt), git(`rev-parse ${branch === 'brand-new' ? 'main' : 'topic'}`));
         } finally {
           s.server.kill();
           await s.exited;
