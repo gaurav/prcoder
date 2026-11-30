@@ -203,15 +203,22 @@ test('removing a worktree deletes its ignored files without asking, and its bran
     await fs.writeFile(path.join(wt, 'node_modules', 'x.js'), '');
     await fs.writeFile(path.join(wt, '.env'), 'SECRET=1\n');
     await fs.writeFile(path.join(wt, 'new one.txt'), '');
+    // An untracked directory is each of its files, not the one line the
+    // status gives it: the question said "1 untracked file" over fifty.
+    await fs.mkdir(path.join(wt, 'scratch', 'deeper'), { recursive: true });
+    for (const f of ['one', 'two', 'deeper/three']) await fs.writeFile(path.join(wt, 'scratch', f), '');
     await fs.writeFile(path.join(wt, 'a.txt'), 'changed\n');
     // A rename is two records, a deletion and an addition, not one and a half.
     await testGit(wt, 'mv', 'b.txt', 'c.txt');
-    assert.deepEqual(await worktreeLoss(wt), { changed: 3, untracked: 1, ignored: ['.env', 'node_modules/'] });
+    assert.deepEqual(await worktreeLoss(wt), { changed: 3, untracked: 4, ignored: ['.env', 'node_modules/'] });
+    // The same from a subdirectory: the whole working copy, as the removal is.
+    assert.deepEqual(await worktreeLoss(path.join(wt, 'scratch')), { changed: 3, untracked: 4, ignored: ['.env', 'node_modules/'] });
     await assert.rejects(removeWorktree(common, wt), /contains modified or untracked files, use --force to delete it/);
     assert.ok(await exists(wt));
     // With only ignored files in it, nothing is refused and nothing is said.
     await testGit(wt, 'reset', '-q', '--hard');
     await fs.rm(path.join(wt, 'new one.txt'));
+    await fs.rm(path.join(wt, 'scratch'), { recursive: true });
     assert.deepEqual(await worktreeLoss(wt), { changed: 0, untracked: 0, ignored: ['.env', 'node_modules/'] });
     assert.equal(await removeWorktree(common, wt), '');
     assert.equal(await exists(wt), false, '.env, node_modules and .prcoder/queue.json went with it');
@@ -261,6 +268,29 @@ test('commits only this working copy shows are counted: unpushed on a branch, or
     assert.deepEqual(await commitsOnlyHere(work), { unpushed: 0, orphaned: 1 });
     await run('tag', 'kept');
     assert.deepEqual(await commitsOnlyHere(work), { unpushed: 0, orphaned: 0 }, 'a tag names it');
+
+    // A fork's pull request, as gh checks it out: fetched from
+    // refs/pull/<n>/head straight into a branch, with no remote-tracking ref,
+    // and the branch's merge set to that ref. Its commits are GitHub's.
+    // Counted against --remotes alone, both were "on no remote".
+    await run('checkout', '-q', 'main');
+    await run('checkout', '-q', '-b', 'scratch');
+    await commit('fork one');
+    await commit('fork two');
+    const head = (await run('rev-parse', 'HEAD')).stdout.trim();
+    await run('push', '-q', 'origin', 'HEAD:refs/pull/5/head');
+    await run('checkout', '-q', 'main');
+    await run('branch', '-q', '-D', 'scratch');
+    await run('fetch', '-q', 'origin', 'refs/pull/5/head:fork-pr');
+    await run('config', 'branch.fork-pr.remote', 'origin');
+    await run('config', 'branch.fork-pr.merge', 'refs/pull/5/head');
+    await run('checkout', '-q', 'fork-pr');
+    assert.deepEqual(await commitsOnlyHere(work, { onGitHub: [head] }), { unpushed: 0, orphaned: 0 }, 'the pull request\'s head is on GitHub');
+    assert.deepEqual(await commitsOnlyHere(work), { unpushed: 0, orphaned: 0 }, 'with no head to go by, a pull request\'s commits are its');
+    await commit('made here');
+    assert.deepEqual(await commitsOnlyHere(work, { onGitHub: [head] }), { unpushed: 1, orphaned: 0 }, 'one made since is counted');
+    // A head this clone has not fetched -- GitHub has moved on -- is no help, and no error.
+    assert.deepEqual(await commitsOnlyHere(work, { onGitHub: ['f'.repeat(40)] }), { unpushed: 0, orphaned: 0 });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -322,6 +352,11 @@ test('a worktree for a branch is the one it is checked out in, or a new one on i
       // One whose directory was deleted still holds its branch, and is not pruned from here.
       await fs.rm(at('mine'), { recursive: true });
       await assert.rejects(worktreeFor(work, 'mine', opts), /^Error: mine is checked out in a worktree whose directory is gone, .*`git worktree prune` forgets it/);
+      // And one at the directory a branch would get, on another branch whose
+      // name comes out the same there (worktreeDir), is said, not git's words.
+      await run('worktree', 'add', '-q', '-b', 'mine.again', at('mine-again'));
+      await fs.rm(at('mine-again'), { recursive: true });
+      await assert.rejects(worktreeFor(work, 'mine-again', opts), { message: `git still lists a worktree at ${at('mine-again')}, whose directory is gone; \`git worktree prune\` forgets it, and then this can make one there` });
       // Not a branch's name, or not the plain name of one.
       for (const bad of ['@{-1}', 'a..b', 'with space', 'HEAD~1']) {
         await assert.rejects(worktreeFor(work, bad, opts), { message: `${bad} is not a name a branch can have` });
@@ -330,6 +365,33 @@ test('a worktree for a branch is the one it is checked out in, or a new one on i
       await run('remote', 'set-url', 'origin', path.join(dir, 'nowhere.git'));
       assert.match((await worktreeFor(work, 'offline', opts)).said, /a new branch from origin's main as last fetched$/);
       assert.equal(await out(at('offline'), 'rev-parse', 'HEAD'), theirs);
+      // With no word from gh, the default branch is git's memory of origin's
+      // HEAD; with none of that either, the commit this working copy is on.
+      const gitsOwn = { ...opts, defaultBranch: undefined };
+      await run('remote', 'set-head', 'origin', 'main');
+      assert.match((await worktreeFor(work, 'no-gh', gitsOwn)).said, /a new branch from origin's main as last fetched$/);
+      assert.equal(await out(at('no-gh'), 'rev-parse', 'HEAD'), theirs);
+      await run('remote', 'set-head', 'origin', '--delete');
+      assert.match((await worktreeFor(work, 'no-gh-or-head', gitsOwn)).said, /a new branch from the commit this working copy is on$/);
+      assert.equal(await out(at('no-gh-or-head'), 'rev-parse', 'HEAD'), await out(work, 'rev-parse', 'HEAD'));
+      // In a clone of a fork, origin is the fork and its main can be far
+      // behind: a new branch comes from the base repository's remote, here
+      // upstream, which has a commit origin's main lacks.
+      const upstream = path.join(dir, 'upstream.git');
+      await git('git', ['clone', '-q', '--bare', hub, upstream]);
+      await testGit(elsewhere, 'commit', '-q', '--allow-empty', '-m', 'three, only upstream has it');
+      await testGit(elsewhere, 'push', '-q', upstream, 'main');
+      const upstreams = await out(elsewhere, 'rev-parse', 'HEAD');
+      await run('remote', 'add', 'upstream', upstream);
+      assert.deepEqual(await worktreeFor(work, 'from-upstream', { ...opts, baseRemote: 'upstream' }), { path: at('from-upstream'), made: true,
+        said: `made a worktree in ${at('from-upstream')} on from-upstream, a new branch from upstream's main` });
+      assert.equal(await out(at('from-upstream'), 'rev-parse', 'HEAD'), upstreams);
+      // A branch only the base repository has is a teammate's, and tracked
+      // from there: asked of origin alone, it was a new branch off main.
+      await testGit(elsewhere, 'push', '-q', upstream, 'main:teammate');
+      assert.deepEqual(await worktreeFor(work, 'teammate', { ...opts, baseRemote: 'upstream' }), { path: at('teammate'), made: true,
+        said: `made a worktree for teammate in ${at('teammate')}, from upstream's teammate` });
+      assert.equal(await out(at('teammate'), 'rev-parse', '--abbrev-ref', '@{upstream}'), 'upstream/teammate');
     });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
@@ -375,9 +437,30 @@ test('a worktree for a pull request is the one on its branch, or one made at its
       // One whose directory was deleted still holds the branch: said, not pruned.
       await fs.rm(made, { recursive: true });
       await assert.rejects(worktreeForPr(work, own, opts), /^Error: #7's branch, topic, is checked out in a worktree whose directory is gone, .*`git worktree prune` forgets it/);
+      // Through a symlink, as a home or PRCODER_WORKTREES can be: git lists
+      // the resolved path, and the worktree is still found as the one made
+      // before rather than refused as in the way.
+      await fs.symlink(path.join(dir, 'made'), path.join(dir, 'linked'));
+      const viaLink = { ...opts, dirFor: (main, name) => path.join(dir, 'linked', name) };
+      const ten = { ...own, url: 'https://github.com/o/r/pull/10', number: 10, headRefName: 'ten' };
+      const linked = path.join(dir, 'linked', 'ten');
+      assert.equal((await worktreeForPr(work, ten, viaLink)).made, true);
+      assert.deepEqual(await worktreeForPr(work, ten, viaLink), { path: linked, made: false, said: `starting in the worktree at ${linked}` });
       // Something else at the directory is left alone.
       await fs.mkdir(path.join(dir, 'made', 'other'));
       await assert.rejects(worktreeForPr(work, { ...own, number: 8, headRefName: 'other' }, opts), /is in the way of a worktree for #8/);
+      // A fork's left on no branch by a failed checkout, then deleted by hand:
+      // git still lists it, and would refuse the add as "a missing but
+      // already registered worktree". The prune is said instead. Through the
+      // symlink too, where the directory to resolve is the one that is gone.
+      const eleven = { ...fork, url: 'https://github.com/o/r/pull/11', number: 11 };
+      for (const how of [opts, viaLink]) {
+        const at = how.dirFor(work, 'pr-11');
+        await worktreeForPr(work, eleven, how);
+        await fs.rm(at, { recursive: true });
+        await assert.rejects(worktreeForPr(work, eleven, how), { message: `git still lists a worktree at ${at}, whose directory is gone; \`git worktree prune\` forgets it, and then this can make one there` });
+        await run('worktree', 'prune');
+      }
     });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });

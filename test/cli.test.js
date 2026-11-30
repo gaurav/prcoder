@@ -36,6 +36,17 @@ test('prcoder choose is a subcommand, not a pull request target', () => {
   assert.ok(usage().includes('choose'));
 });
 
+// `cleanup` is the other: not a pull request, not a start, and with
+// --worktree or a second positional one target too many.
+test('prcoder cleanup is a subcommand, not a pull request target', () => {
+  assert.equal(parseCli(['42']).cleanup, false);
+  const c = parseCli(['cleanup']);
+  assert.deepEqual([c.cleanup, c.choose, c.target], [true, false, undefined]);
+  assert.throws(() => parseCli(['cleanup', '42']), /unexpected argument 42/);
+  assert.throws(() => parseCli(['-w', 'topic', 'cleanup']), /already says what to start on; cleanup is one too many/);
+  assert.match(usage(), /^ {7}prcoder cleanup$/m);
+});
+
 // --worktree says what to start on, in place of the positional: a pull
 // request by number or URL, or a branch by name, with or without one. Its
 // value reaches git and gh, so nothing that could be a flag of theirs is one.
@@ -45,10 +56,13 @@ test('--worktree takes a branch or a pull request, and stands in for the positio
   assert.deepEqual(parseCli(['-w', '12', '--', '--model', 'opus']).worktree, { pr: '12' });
   assert.deepEqual(parseCli(['--worktree=https://github.com/o/r/pull/3']).worktree, { pr: 'https://github.com/o/r/pull/3' });
   assert.deepEqual(worktreeTarget('12a'), { branch: '12a' });
+  // As GitHub writes it; git would take it as a new branch's name.
+  assert.deepEqual(parseCli(['-w', '#12']).worktree, { pr: '12' });
+  assert.deepEqual(worktreeTarget('#12a'), { branch: '#12a' });
   assert.equal(parseCli(['-w', 'topic']).target, undefined);
   assert.throws(() => parseCli(['--worktree', 'topic', '7']), /--worktree topic already says what to start on; 7 is one too many/);
   assert.throws(() => parseCli(['choose', '--worktree', 'topic']), /already says what to start on; choose is one too many/);
-  for (const bad of [['--worktree='], ['--worktree=--force'], ['--worktree', '--no-open'], ['-w', '-x'], ['-w', 'a b']]) {
+  for (const bad of [['--worktree='], ['--worktree=--force'], ['--worktree', '--no-open'], ['-w', '-x'], ['-w', 'a b'], ['-w'], ['--worktree']]) {
     assert.throws(() => parseCli(bad), { message: "--worktree wants a branch, or a pull request's number or URL" }, bad.join(' '));
   }
   // After --, it is the agent's own flag, and not this one.
@@ -504,9 +518,16 @@ test('a quit in a worktree removes it or keeps it as told, and never the main wo
         assert.deepEqual(await quit(s.base, { force: true, worktree: 'sideways' }), { error: 'worktree: remove or keep' });
         // One somebody locked is not offered, and not removed when asked.
         git(`worktree lock ../${answer}`);
-        assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove' }), { error: 'this working copy is not a worktree prcoder can remove' });
+        assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove', lose: [] }), { error: 'this working copy is not a worktree prcoder can remove' });
         git(`worktree unlock ../${answer}`);
-        assert.deepEqual(await quit(s.base, { force: true, worktree: answer }), { quit: true, ...(answer === 'remove' && { removed: wt }) });
+        // A remove says what it was shown would be lost, and is refused
+        // without it. Shown less than is there now -- the agent wrote more
+        // while the question was up -- it is asked again, not done.
+        const lose = ['1 untracked file', 'ignored node_modules/'];
+        assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove' }), { error: 'lose: what the question said removing the worktree deletes' });
+        assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove', lose: ['ignored node_modules/'] }),
+          { risk: [], worktree: { name: answer, path: wt, lose, unpushed: 0 } });
+        assert.deepEqual(await quit(s.base, { force: true, worktree: answer, lose }), { quit: true, ...(answer === 'remove' && { removed: wt }) });
         assert.equal((await s.exited)[0], 0);
       } finally {
         s.server.kill();
@@ -519,7 +540,7 @@ test('a quit in a worktree removes it or keeps it as told, and never the main wo
     // risk there is no question, and a request to remove it is refused.
     const s = await serve(main, { agent: '/usr/bin/false' });
     try {
-      assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove' }), { error: 'this working copy is not a worktree prcoder can remove' });
+      assert.deepEqual(await quit(s.base, { force: true, worktree: 'remove', lose: [] }), { error: 'this working copy is not a worktree prcoder can remove' });
       assert.deepEqual(await quit(s.base, {}), { quit: true });
       await s.exited;
     } finally {
@@ -573,6 +594,15 @@ test('--worktree starts in a worktree it makes, on the branch or pull request, a
         assert.equal(git('symbolic-ref --short HEAD'), 'main', 'the working copy it was started in has not moved');
         assert.equal(typeof JSON.parse(await fs.readFile(path.join(wt, '.prcoder', 'worktree.json'), 'utf8')).made, 'string');
         assert.deepEqual((await ask(s.base, '/api/worktrees')).map((w) => [w.name, w.branch, w.here]), [['main', 'main', false], ['topic', 'topic', true]]);
+        // A queue item is something git lacks, though no status poll has
+        // worked here to report it (gh fails them all): the quit reads the
+        // file, and asks. Before, it counted the last poll's copy, found
+        // nothing, and removed the worktree with the item in it.
+        const queue = (items) => fetch(`http://${s.base}/api/queue`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }) })
+          .then((r) => assert.ok(r.ok, `queue write: ${r.status}`));
+        await queue([{ text: 'still to do' }]);
+        assert.deepEqual(await ask(s.base, '/api/quit', {}), { risk: [], worktree: { name: 'topic', path: wt, lose: ['1 queue item'], unpushed: 0 } });
+        await queue([]);
         // prcoder's own, and nothing in it git lacks: gone with the quit, unasked.
         assert.deepEqual(await ask(s.base, '/api/quit', {}), { quit: true, removed: wt });
         assert.equal((await s.exited)[0], 0);
@@ -613,6 +643,98 @@ test('--worktree starts in a worktree it makes, on the branch or pull request, a
         third.server.kill();
         await third.exited;
       }
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// `--worktree <branch>` with gh failing at everything, as offline: a branch
+// needs nothing from GitHub, so the start goes ahead where a plain `prcoder`
+// would. Before, the failed `gh repo view` ended the run with exit 2.
+test('--worktree starts on a branch when gh cannot be asked anything', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { withGh } = await import('./stub-gh.js');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-wtoffline-')));
+  const main = path.join(dir, 'main');
+  const base = path.join(dir, 'worktrees');
+  const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd, env: gitless(), encoding: 'utf8' }).trim();
+  try {
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m x');
+    git('branch topic');
+    await withGh(() => 'echo "error connecting to api.github.com" >&2; exit 1', async () => {
+      for (const branch of ['topic', 'brand-new']) {
+        const wt = worktreeDir(base, main, branch);
+        const s = await serve(main, { agent: '/usr/bin/false', args: ['--worktree', branch], env: { PRCODER_WORKTREES: base } });
+        try {
+          assert.equal((await fetch(`http://${s.base}/api/whoami`).then((r) => r.json())).top, wt);
+          assert.equal(git('symbolic-ref --short HEAD', wt), branch);
+        } finally {
+          s.server.kill();
+          await s.exited;
+        }
+      }
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A quit that removes a worktree waits for the agent to be gone first. This
+// agent, told to stop, writes a scratch directory, takes a second, and
+// cleans it up, as a real one tidying its own files does. It waits with
+// `wait`, which a trapped signal interrupts at once; a foreground `sleep`
+// held the trap back until the removal was done, and the test passed without
+// the fix. Removed while it
+// was still at it, the unforced removal of a clean worktree was refused over
+// the scratch file, and the worktree that should have gone stayed.
+test('a quit removes its worktree only once the agent has exited', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { withGh } = await import('./stub-gh.js');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-wtwait-')));
+  const main = path.join(dir, 'main');
+  const base = path.join(dir, 'worktrees');
+  const agent = path.join(dir, 'agent.sh');
+  const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd, env: gitless(), encoding: 'utf8' }).trim();
+  const exists = (p) => fs.access(p).then(() => true, () => false);
+  const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  try {
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m x');
+    await fs.writeFile(agent, '#!/bin/sh\ntrap \'kill $! 2>/dev/null; mkdir -p scratch; touch scratch/x; sleep 1; rm -rf scratch; exit 0\' HUP TERM\necho ready\nwhile :; do sleep 100 & wait $!; done\n', { mode: 0o755 });
+    await withGh(gh, async () => {
+      const wt = worktreeDir(base, main, 'topic');
+      const s = await serve(main, { agent, args: ['--worktree', 'topic'], env: { PRCODER_WORKTREES: base } });
+      try {
+        // A tab, so that there is an agent, and its first output, so that its trap is set.
+        await new Promise((resolve, reject) => {
+          const ws = new WebSocket(`ws://${s.base}/pty`);
+          ws.onmessage = (e) => String(e.data).includes('ready') && resolve();
+          ws.onerror = reject;
+        });
+        // And whoami counts it, which is what `prcoder cleanup` lists.
+        assert.equal((await fetch(`http://${s.base}/api/whoami`).then((r) => r.json())).tabs, 1);
+        // Asked, since the tab is a risk; the answer is remove, and the
+        // removal is the unforced one, as the worktree was clean when asked.
+        const r = await fetch(`http://${s.base}/api/quit`, { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ force: true, worktree: 'remove', lose: [] }) });
+        assert.deepEqual(await r.json(), { quit: true, removed: wt });
+        assert.equal((await s.exited)[0], 0);
+      } finally {
+        s.server.kill();
+      }
+      assert.equal(await exists(wt), false, 'removed, once the agent had cleaned up and gone');
     });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
@@ -828,4 +950,54 @@ test('the quit question in a worktree says what removing it would delete', () =>
     'quit, and [r]emove worktree topic or [k]eep it? [N]  1 unpushed commit; removing it deletes 1 untracked file, 1 queue item ');
   // The keys are inside the first of an 80-column line, whatever follows.
   assert.equal(leaveQuestion([], { name: 'topic', lose: [] }), 'quit, and [r]emove worktree topic or [k]eep it? [N]  it has nothing git lacks ');
+});
+
+// `prcoder cleanup` for real, from a directory that is no checkout at all
+// (it is about every repository's worktrees, so it runs before that refusal),
+// with nobody to answer; and a start in a repository with a worktree prcoder
+// made and nobody is in, which says so in a line once it is up.
+test('cleanup runs from anywhere, and a start counts its repository\'s idle worktrees', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  const { markMade } = await import('../store.js');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-idle-')));
+  const main = path.join(dir, 'main');
+  const root = path.join(dir, 'worktrees');
+  const git = (args) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd: main, env: gitless(), encoding: 'utf8' }).trim();
+  const server = new URL('../server.js', import.meta.url).pathname;
+  try {
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m x');
+    const wt = worktreeDir(root, main, 'left');
+    git(`worktree add -q -b left ${wt}`);
+    await markMade(wt);
+
+    const nowhere = path.join(dir, 'nowhere');
+    await fs.mkdir(nowhere);
+    const c = spawn('node', [server, 'cleanup'], { cwd: nowhere, env: { ...gitless(), PRCODER_WORKTREES: root }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let said = '';
+    c.stdout.on('data', (b) => { said += b; });
+    const [code] = await once(c, 'exit');
+    assert.equal(code, 0);
+    assert.match(said, new RegExp(`clean +${wt} \\(left\\): nothing git lacks`));
+    assert.ok(await fs.access(wt).then(() => true, () => false), 'no answer, so not removed');
+
+    const s = spawn('node', [server, '--no-open'], { cwd: main, env: { ...gitless(), PRCODER_PORT: '0', PRCODER_AGENT_BIN: '/bin/cat', PRCODER_WORKTREES: root },
+      stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    s.stdout.on('data', (b) => { out += b; });
+    try {
+      for (let i = 0; i < 100 && !out.includes('is idle'); i++) await new Promise((r) => setTimeout(r, 100));
+      assert.match(out, /^1 worktree prcoder made for this repository is idle; `prcoder cleanup` lists them and removes what you say$/m);
+    } finally {
+      s.kill();
+    }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

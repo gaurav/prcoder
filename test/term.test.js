@@ -129,7 +129,7 @@ test('a question with several answers is asked in the block, as a confirm is', (
 test('a key at a question is that letter\'s answer or a no, and the question is asked once', () => {
   fake(true);
   const did = [];
-  const handlers = { quit: () => did.push('quit'), key: (ch) => did.push(`key ${ch}`) };
+  const handlers = { quit: ({ ctrlC }) => did.push(ctrlC ? 'ctrl-c' : 'quit'), key: (ch) => did.push(`key ${ch}`) };
   const question = () => ask('quit, and [r]emove or [k]eep? [N] ', { r: () => did.push('remove'), k: () => did.push('keep') });
   const type = (text) => { for (const ch of text) press(ch.charCodeAt(0), handlers); };
   question();
@@ -143,15 +143,17 @@ test('a key at a question is that letter\'s answer or a no, and the question is 
     type(other);
   }
   assert.deepEqual(did, ['remove', 'keep']);
-  // With no question up, r and k are ordinary keys, and q asks to quit.
-  type('rkq');
-  assert.deepEqual(did, ['remove', 'keep', 'key r', 'key k', 'quit']);
+  // With no question up, r and k are ordinary keys, and q asks to quit;
+  // Ctrl-C does too, saying it is one, since a second while the question is
+  // still being put together is the escape hatch (server.js).
+  type('rkq\x03');
+  assert.deepEqual(did, ['remove', 'keep', 'key r', 'key k', 'quit', 'ctrl-c']);
   // A confirm is the same with y alone.
   confirm('quit? [y/N] ', () => did.push('yes'));
   type('r');
   confirm('quit? [y/N] ', () => did.push('yes'));
   type('Y');
-  assert.deepEqual(did.slice(5), ['yes']);
+  assert.deepEqual(did.slice(6), ['yes']);
 });
 
 // The timer that keeps the age honest repaints every 30s. If an unchanged block
