@@ -877,7 +877,14 @@ test('a pull request on no milestone has no line where the repository has none o
   const p = await newPage();
   await p.waitForSelector(`${ML}[data-listed]`);
   await p.route('**/api/milestones', (r) => r.fulfill({ json: { ...MILESTONES, milestones: [] } }));
+  // The head drawn, and the empty listing answered, before the line is
+  // waited out: on a fresh page it is "detached" before anything is drawn,
+  // and the head can then draw it, untriaged, before the listing takes it
+  // away. CI caught the assertion in between, once, in Firefox (752a503).
+  const listed = p.waitForResponse('**/api/milestones');
   await p.reload();
+  await listed;
+  await p.waitForSelector('#pr-head .meta.pr-state');
   await p.waitForSelector(ML, { state: 'detached', timeout: 5_000 });
   const rows = await p.$$eval('#pr-head > *', (rs) => rs.map((r) => r.className));
   assert.ok(!rows.some((r) => r.includes('pr-milestone')), rows.join(' | '));
