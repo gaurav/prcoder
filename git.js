@@ -298,13 +298,15 @@ export const compareUrl = (nameWithOwner, base, branch, owner) =>
  * nothing to compare, so the repo itself. An unpushed branch is refused rather
  * than pushed -- Create pushes, this only looks -- because its compare page
  * says only "nothing to compare". `pushed` is trackingHead's answer, so a push
- * from another machine needs a fetch before it counts.
+ * from another machine needs a fetch before it counts. `base` is what the
+ * compare page compares against -- the branch this one is built on, as Create
+ * finds it (compareBase in server.js) -- and the default branch unless given.
  */
-export function githubUrl({ prUrl, nameWithOwner, defaultBranch, branch, pushed, owner }) {
+export function githubUrl({ prUrl, nameWithOwner, defaultBranch, branch, pushed, owner, base = defaultBranch }) {
   if (prUrl) return prUrl;
   if (!branch || branch === defaultBranch) return `https://github.com/${nameWithOwner}`;
   if (!pushed) throw new Error(`no pull request, and ${branch} is not on GitHub yet: push it, or use Create in the pane`);
-  return compareUrl(nameWithOwner, defaultBranch, branch, owner);
+  return compareUrl(nameWithOwner, base, branch, owner);
 }
 
 /**

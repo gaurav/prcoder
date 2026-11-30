@@ -103,6 +103,10 @@ test('the g key opens the PR, the compare page, or the repo', () => {
   assert.equal(githubUrl({ ...at, branch: 'main' }), 'https://github.com/o/r');
   assert.equal(githubUrl({ ...at, branch: null }), 'https://github.com/o/r');
   assert.throws(() => githubUrl({ ...at, pushed: false }), /feat is not on GitHub yet/);
+  // A branch stacked on another compares against it; the default branch still
+  // decides that there is nothing to compare.
+  assert.equal(githubUrl({ ...at, base: 'idea' }), 'https://github.com/o/r/compare/idea...me:feat?expand=1');
+  assert.equal(githubUrl({ ...at, branch: 'main', base: 'idea' }), 'https://github.com/o/r');
 });
 
 // What server.js refuses to start in. The tmpdir is outside any repo; a
