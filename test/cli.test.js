@@ -703,6 +703,61 @@ test('--worktree starts on a branch when gh cannot be asked anything', { skip: p
   }
 });
 
+// Create PR on a branch stacked on another compares against that branch,
+// as the Stack tab finds it, not the default branch: a pull request from
+// `--worktree impl --base idea` would otherwise carry idea's commits too. A
+// bare repo at .../o/r.git is origin, so its owner is the base repository's;
+// one at .../fork/r.git is a fork's, whose branches the base repository's
+// compare page cannot name.
+test('Create PR compares a stacked branch against the branch it is built on', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { withGh } = await import('./stub-gh.js');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-cmpbase-')));
+  const main = path.join(dir, 'main');
+  const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd, env: gitless(), encoding: 'utf8' }).trim();
+  const create = (at) => fetch(`http://${at}/api/pr/create`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.json());
+  const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  try {
+    await fs.mkdir(path.join(dir, 'o'));
+    git(`init -q --bare -b main ${path.join(dir, 'o', 'r.git')}`, dir);
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m one');
+    git(`remote add origin ${path.join(dir, 'o', 'r.git')}`);
+    git('push -q origin main');
+    git('checkout -q -b idea');
+    git('commit -q --allow-empty -m idea');
+    git('push -q origin idea');
+    git('checkout -q -b impl');
+    git('commit -q --allow-empty -m "impl, not pushed"');
+    await withGh(gh, async () => {
+      const s = await serve(main, { agent: '/usr/bin/false' });
+      try {
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/idea...o:impl?expand=1', pushed: true, base: 'idea' });
+        // One cut from the default branch compares against it, as before.
+        git('checkout -q -b solo main');
+        git('commit -q --allow-empty -m solo');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...o:solo?expand=1', pushed: true, base: 'main' });
+        // In a clone of a fork, the default branch, whatever git can tell.
+        git(`clone -q --bare ${path.join(dir, 'o', 'r.git')} ${path.join(dir, 'fork', 'r.git')}`, dir);
+        git(`remote set-url origin ${path.join(dir, 'fork', 'r.git')}`);
+        git('checkout -q impl');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...fork:impl?expand=1', pushed: false, base: 'main' });
+      } finally {
+        s.server.kill();
+        await s.exited;
+      }
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 // A quit that removes a worktree waits for the agent to be gone first. This
 // agent, told to stop, writes a scratch directory, takes a second, and
 // cleans it up, as a real one tidying its own files does. It waits with

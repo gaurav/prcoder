@@ -45,9 +45,9 @@ says `checked 7m ago` next to that count, rather than presenting them as current
   is the only way to see startup itself.
 - `o` reopens prcoder in the browser.
 - `g` opens the pull request on GitHub, in the same browser (`PRCODER_BROWSER` applies), searching
-  for it afresh as `r` does. With no
-  pull request it opens the compare page that Create would, but only for a branch that has been
-  pushed, since for any other the page shows nothing; it never pushes. On the default branch or a
+  for it afresh as `r` does. With no pull request it opens the compare page that Create would,
+  against the same base, but only for a branch that has been pushed, since for any other the page
+  shows nothing; it never pushes. On the default branch or a
   detached HEAD there is nothing to compare, so it opens the repo.
 - `t` opens a new terminal window in the repo, for whatever is awkward to run through a coding
   agent: several commands in a row, moving between directories, commands piped together, or trying
