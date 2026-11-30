@@ -1597,6 +1597,10 @@ test('milestones read as the list opens are added to it in place', { skip }, asy
   const p = await newPage({ clock: true, st: onFour });
   await p.waitForSelector(`${ML}[data-listed]`);
   await openViewer(p);
+  // Off the line first, as above: a late reach of it once the clock has moved
+  // on is the read this test waits for, sent before the list opens, and the
+  // list's own open then falls inside its ten seconds and reads nothing.
+  await p.mouse.move(0, 0);
   await p.route('**/api/milestones', (r) => r.fulfill({ json: { ...MILESTONES, milestones: [
     { number: 4, title: 'Needed soon', dueOn: null }, { number: 1, title: 'v1.0', dueOn: '2026-11-01T00:00:00Z' },
     { number: 6, title: 'Made since', dueOn: null }] } }));
