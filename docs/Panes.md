@@ -263,7 +263,11 @@ the same row: the issues, pulls and milestones, and the repository at the end of
 does not scroll, so those are on screen however long the list below it runs. Where the pull
 request's button would be, **Create PR** opens GitHub's compare page, pushing the branch first if
 GitHub has not seen it; on the default branch or a detached HEAD there is nothing to create, and
-the button is left out. The editing controls are disabled.
+the button is left out. The page compares against the branch this one is built on, as the Stack
+tab finds it, so a branch stacked on another (`--worktree <b> --base <ref>`) does not open a pull
+request carrying the commits below it; the toast says so when that is not the default branch. Cut
+from the default branch, when git cannot tell, or in a clone of a fork (whose branches the base
+repository's compare page cannot name), it is the default branch. The editing controls are disabled.
 
 It also lists the open pull requests that merge *into* the branch you are on, which on `main` is
 the question that branch is interesting for, with each one's stack nested under it. A row's `#N`
