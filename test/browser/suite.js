@@ -1213,6 +1213,41 @@ test('choosing a milestone to look at moves nothing, and the status line\'s butt
   await p.close();
 });
 
+// A move's read of the milestones, for the line's pie, has to begin after the
+// move: one already under way as the move is made -- the fresh read the picker
+// starts as it opens -- may have been sent before it, so the move waits for it
+// and reads again rather than taking its answer.
+test('a move reads the milestones again after a read that was under way as it was made', { skip }, async () => {
+  const p = await newPage({ clock: true });
+  await p.waitForSelector(`${ML}[data-listed]`);
+  const log = [];
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await p.route('**/api/milestones', async (r) => {
+    log.push('milestones');
+    if (log.filter((x) => x === 'milestones').length === 1) await held;
+    return r.fulfill({ json: MILESTONES });
+  });
+  await p.route('**/api/pr/milestone', (r) => {
+    log.push('move');
+    return r.fulfill({ json: { milestone: MILESTONES.milestones.find((m) => m.number === 4) } });
+  });
+  await p.clock.fastForward(11_000);
+  const reading = p.waitForRequest('**/api/milestones');
+  await openViewer(p);
+  await pickRow(p, 'milestone', '4');
+  await reading;
+  await p.locator('#pr-body .ms-move').click();
+  await p.waitForSelector('#pr-body .ms-standing.on');
+  assert.deepEqual(log, ['milestones', 'move']);
+  // The response, not the request: the request is seen before the route logs it.
+  const again = p.waitForResponse((r) => r.url().endsWith('/api/milestones') && log.length === 3);
+  release();
+  await again;
+  assert.deepEqual(log, ['milestones', 'move', 'milestones']);
+  await p.close();
+});
+
 // A pull request on another milestone with a date says the date in the status
 // line, since that is what the move would be weighed against.
 test('the status line says when the pull request\'s own milestone is due', { skip }, async () => {

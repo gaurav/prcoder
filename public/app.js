@@ -819,12 +819,22 @@ switcher.addEventListener('focus', () => reachSwitcher('switcher focused'));
 // none; reaching for it tries again. There is one read at a time, so the pane
 // moving to another repository during one waits for it to end, whatever its
 // answer, and then asks about that one.
+//
+// `written` is a read asked for after a write to GitHub -- a move -- which a
+// read already under way does not answer: it may have been sent before the
+// write, and then has the counts from before it. So it waits for that one and
+// reads again, as the PRs tab's `pullsStale` does. Only a write sets it: a
+// reach during a read is answered by that read.
 let milestones = null;
 let milestonesFor = null;
 let milestonesAsking = null;
+let milestonesAgain = null;
 let milestonesAt = 0;
-const loadMilestones = (why, fresh = false) => {
-  if (milestonesAsking) return milestonesAsking;
+const loadMilestones = (why, fresh = false, { written = false } = {}) => {
+  if (milestonesAsking) {
+    if (written) milestonesAgain = why;
+    return milestonesAsking;
+  }
   const asked = milestonesFor;
   debug('fetching the milestones:', why, fresh ? 'from GitHub' : '');
   milestonesAsking = api('/api/milestones', { fresh }).then((m) => {
@@ -835,7 +845,11 @@ const loadMilestones = (why, fresh = false) => {
   }, (e) => debug('milestones failed:', why, e.message))
     .finally(() => {
       milestonesAsking = null;
+      const again = milestonesAgain;
+      milestonesAgain = null;
+      // On another repository by now, whose counts the move did not change.
       if (milestonesFor !== asked) loadMilestones(`now on ${milestonesFor}`);
+      else if (again) loadMilestones(again, true);
     });
   return milestonesAsking;
 };
@@ -995,7 +1009,7 @@ async function pickMilestone(url, number) {
     const looked = views.size > 0;
     views.clear();
     if (looked && last?.pr?.url === url) loadMilestone('moved', viewing(last.pr), { fresh: true });
-    loadMilestones('moved', true);
+    loadMilestones('moved', true, { written: true });
   } catch (e) {
     toast(e.message, true);
   }
