@@ -26,9 +26,11 @@ const term = new Terminal({
   linkHandler: {
     activate(_e, uri, { start, end }) {
       // The range is 1-based and inclusive, one line of it: a link that wraps
-      // arrives a line at a time, and each part asks.
+      // arrives a line at a time, and each part asks, even one whose text is its
+      // own URL, since one line holds only part of that. So the question says
+      // what the text is and leaves the judging to whoever reads it.
       const shown = term.buffer.active.getLine(start.y - 1)?.translateToString(true, start.x - 1, end.x) ?? '';
-      if (opensUnasked(uri, shown) || confirm(`Open ${uri}?\n\nThe link is shown as "${shown}", which is not where it goes.`)) {
+      if (opensUnasked(uri, shown) || confirm(`Open ${uri}?\n\nThe terminal shows this link as "${shown}".`)) {
         window.open(uri, '_blank', 'noopener');
       }
     },
