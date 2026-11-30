@@ -1291,6 +1291,23 @@ const pollTo = async (p, next) => {
 };
 const OTHER_PR = { ...pr, url: pr.url.replace(/\d+$/, '13'), number: 13, milestone: null };
 
+// What was picked is kept while that pull request is on screen: one left and
+// come back to opens on its own milestone, not on what was picked before.
+test('a pull request come back to opens the viewer on its own milestone, not the one picked before', { skip }, async () => {
+  const mine = { ...pr, milestone: { number: 4, title: 'Needed soon', dueOn: null } };
+  const p = await newPage({ st: { ...status, pr: mine }, clock: true });
+  await p.waitForSelector(`${ML}[data-listed]`);
+  await openViewer(p);
+  assert.equal(await milestoneOn(p), '4');
+  await pickRow(p, 'milestone', '1');
+  await p.waitForSelector(`${VP}[data-on="1"]`);
+  await pollTo(p, OTHER_PR);
+  await pollTo(p, mine);
+  await openViewer(p);
+  assert.equal(await milestoneOn(p), '4');
+  await p.close();
+});
+
 // A pull request on none opens on the last milestone looked at, but only one
 // the picker lists open: the server shows it no other, and the last pick can be
 // another pull request's own closed milestone, which opened on an error.

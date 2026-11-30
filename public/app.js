@@ -915,10 +915,10 @@ function pickWorktree(where) {
 // the pull request's repository, by `owner/name#4` (`#none` for what is on no
 // milestone), as POST /api/milestone answered. Which one it shows is
 // viewingFor's: `viewPicked` is what its picker was set to for the pull
-// request on screen (`viewPickedFor`), and `viewLast` the last milestone
-// picked at all, which a pull request on none opens on while it is open
-// (lastListed). `viewKinds` is which
-// of pull requests and issues it lists, remembered the way Wrap is.
+// request on screen (`viewPickedFor`), forgotten as that one leaves the
+// screen (paint), and `viewLast` the last milestone picked at all, which a
+// pull request on none opens on while it is open (lastListed). `viewKinds`
+// is which of pull requests and issues it lists, remembered the way Wrap is.
 //
 // Read as the viewer opens, from GitHub, since that is when it is looked at;
 // as the picker changes, from the server's few minutes' memory; and after a
@@ -1185,6 +1185,12 @@ function paint(status) {
     || last.pr?.state !== status.pr?.state);
   const first = !last;
   last = status;
+  // A milestone picked in the viewer is kept while its pull request is on
+  // screen, and no longer: one come back to opens on its own milestone again.
+  if (viewPickedFor !== status.pr?.url) {
+    viewPicked = undefined;
+    viewPickedFor = null;
+  }
   // Named for the tab strip, not the page: which PR, in which repo. A poll
   // that fails leaves the last good name up rather than reverting to
   // "prcoder", which is why this is here and not in loadStatus's catch.

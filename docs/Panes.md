@@ -389,7 +389,8 @@ is -- red once past, orange within a week, yellow within two, green further off 
 request's own even when that one is closed. Choosing one moves nothing. The viewer opens on the pull request's own milestone; on a pull
 request with none it opens on the open milestone last looked at in this page, or on *No milestone* --
 most pull requests in some repositories never get a milestone, and they are still somewhere to look
-for the next thing from. What was picked is kept while that pull request is on screen. The word
+for the next thing from. What was picked is kept while that pull request is on screen, and a
+pull request left and come back to opens on its own milestone again. The word
 *milestone* in front links to the milestone on GitHub.
 
 Under it, a dot and a line say where the pull request is: green, *#198 is on this milestone*; red,
