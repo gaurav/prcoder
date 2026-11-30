@@ -546,5 +546,6 @@ test('a terminal link opens unasked when it shows its target or is a github.com 
   assert.equal(opensUnasked('https://github.com.evil.example/a/b/pull/1', 'a'), false);
   assert.equal(opensUnasked('https://github.com:8443/a/b/pull/1', 'a'), false);
   assert.equal(opensUnasked('https://u@github.com/a/b/pull/1', 'a'), false);
+  assert.equal(opensUnasked('https://:p@github.com/a/b/pull/1', 'a'), false);
   assert.equal(opensUnasked('not a url', 'x'), false);
 });

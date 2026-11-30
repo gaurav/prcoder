@@ -84,7 +84,7 @@ export function opensUnasked(uri, shown) {
   if (shown.trim() === uri) return true;
   try {
     const u = new URL(uri);
-    return u.protocol === 'https:' && u.host === 'github.com' && !u.username && !u.search
+    return u.protocol === 'https:' && u.host === 'github.com' && !u.username && !u.password && !u.search
       && GITHUB_PAGE.test(u.pathname);
   } catch { return false; }
 }
