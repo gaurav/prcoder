@@ -10,9 +10,8 @@ import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed
 import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
 import { historyStale, lastPrompt } from './history.js';
 import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
-import { opensUnasked } from './tasks.js';
+import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping } from './keys.js';
-import { printable } from './tasks.js';
 import { fold, folded, canFold } from './folds.js';
 import './panes.js';   // draggable pane gutters; nothing here calls into it
 
