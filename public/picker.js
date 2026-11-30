@@ -296,7 +296,7 @@ export function openPicker(id) {
 
 /**
  * Shut any open list whose button a redraw has taken off the page or hidden,
- * which would leave it anchored to nothing: the milestone line's, when the
+ * which would leave it anchored to nothing: the milestone viewer's, when the
  * pane turns to a branch with no pull request.
  */
 export function closeOrphans() {

@@ -5,6 +5,7 @@ import { renderPr, renderNoPr, renderHeader, pageTitle, prRepo, WORKTREES_DOC } 
 import { openPicker } from './picker.js';
 import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
+import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
 import { historyStale, lastPrompt } from './history.js';
@@ -806,24 +807,35 @@ switcher.addEventListener('pointerenter', () => reachSwitcher('pointer reached t
 switcher.addEventListener('focus', () => reachSwitcher('switcher focused'));
 
 // The open milestones of the repository the pull request on screen is in, for
-// the head's milestone picker: `{ repo, list }`, or null before one lands. Read
-// when that repository changes (`milestonesFor`), which the server answers from
-// its last read of it while that is a few minutes old, so a reload or a move
-// back is not a gh call; and read from GitHub as the pointer or the focus
-// reaches the picker or its list opens, not within ten seconds of the last one
+// the milestone viewer's picker and the counts the head's milestone line draws
+// its pie from: `{ repo, list }`, or null before one lands. Read when that
+// repository changes (`milestonesFor`), which the server answers from its last
+// read of it while that is a few minutes old, so a reload or a move back is not
+// a gh call; and read from GitHub as the pointer or the focus reaches the line
+// or the viewer's picker opens its list, not within ten seconds of the last one
 // that landed -- the switcher's rule, for the same reason: a milestone made on
 // GitHub since is there to pick. Not only on reach: a list opened faster than
-// that read would offer nothing but none and the pull request's own. A failed read keeps
-// what we had, and the picker still has the pull request's own milestone and
-// none; reaching for it tries again. There is one read at a time, so the pane
+// that read would offer nothing but none and the pull request's own. A failed
+// read keeps what we had, and the picker still has the pull request's own
+// milestone and none; reaching for it tries again. There is one read at a time, so the pane
 // moving to another repository during one waits for it to end, whatever its
 // answer, and then asks about that one.
+//
+// `written` is a read asked for after a write to GitHub -- a move -- which a
+// read already under way does not answer: it may have been sent before the
+// write, and then has the counts from before it. So it waits for that one and
+// reads again, as the PRs tab's `pullsStale` does. Only a write sets it: a
+// reach during a read is answered by that read.
 let milestones = null;
 let milestonesFor = null;
 let milestonesAsking = null;
+let milestonesAgain = null;
 let milestonesAt = 0;
-const loadMilestones = (why, fresh = false) => {
-  if (milestonesAsking) return milestonesAsking;
+const loadMilestones = (why, fresh = false, { written = false } = {}) => {
+  if (milestonesAsking) {
+    if (written) milestonesAgain = why;
+    return milestonesAsking;
+  }
   const asked = milestonesFor;
   debug('fetching the milestones:', why, fresh ? 'from GitHub' : '');
   milestonesAsking = api('/api/milestones', { fresh }).then((m) => {
@@ -834,7 +846,11 @@ const loadMilestones = (why, fresh = false) => {
   }, (e) => debug('milestones failed:', why, e.message))
     .finally(() => {
       milestonesAsking = null;
+      const again = milestonesAgain;
+      milestonesAgain = null;
+      // On another repository by now, whose counts the move did not change.
       if (milestonesFor !== asked) loadMilestones(`now on ${milestonesFor}`);
+      else if (again) loadMilestones(again, true);
     });
   return milestonesAsking;
 };
@@ -895,21 +911,124 @@ function pickWorktree(where) {
       { link: { href: WORKTREES_DOC, text: 'About worktrees' }, kind: 'worktree' });
   }
 }
+// The milestone viewer (milestoneView in milestone.js), which the head's
+// milestone line opens in the PR pane's body: what is open on one milestone of
+// the pull request's repository, by `owner/name#4` (`#none` for what is on no
+// milestone), as POST /api/milestone answered. Which one it shows is
+// viewingFor's: `viewPicked` is what its picker was set to for the pull
+// request on screen (`viewPickedFor`), forgotten as that one leaves the
+// screen (paint), and `viewLast` the last milestone picked at all, which a
+// pull request on none opens on while it is open (lastListed). `viewKinds`
+// is which of pull requests and issues it lists, remembered the way Wrap is.
+//
+// Read as the viewer opens, from GitHub, since that is when it is looked at;
+// as the picker changes, from the server's few minutes' memory; and after a
+// move. An answer is filed under its own milestone, so one that lands late
+// is kept rather than dropped, and only the last ask says what is loading. A
+// failed read keeps what was shown and says so in the viewer.
+//
+// But not one older than what is filed: a non-fresh ask can be answered from
+// the server's memory after a fresh one has landed, and its `read` (when the
+// server's read began) says so. Nor one asked before the last forgetViews --
+// a move or another repository -- which may have been read before the move,
+// and would put the list back to one without the pull request just moved.
+const views = new Map();
+let viewsEpoch = 0;
+const forgetViews = () => { views.clear(); viewsEpoch += 1; };
+let viewPicked;
+let viewPickedFor = null;
+let viewLast;
+let viewAsks = 0;
+let viewLoading = null;
+let viewError = null;
+let viewKinds = kindsFrom(pref(KINDS_KEY));
+const viewKey = (repo, number) => `${repo}#${number ?? 'none'}`;
+// The last pick opens a pull request on none only while the picker lists it
+// open: the server shows a pull request on none nothing else (pickerMove), and
+// the last pick can be another pull request's own closed milestone, or one
+// closed since, which opened the viewer on an error.
+const lastListed = () => (milestones?.list.some((m) => m.number === viewLast) ? viewLast : undefined);
+const viewing = (pr) => viewingFor(pr, viewPickedFor === pr.url ? viewPicked : undefined, lastListed());
+function loadMilestone(why, number, { fresh = false } = {}) {
+  const repo = milestonesFor;
+  if (!repo) return;
+  const key = viewKey(repo, number);
+  const n = ++viewAsks;
+  viewLoading = key;
+  viewError = null;
+  const epoch = viewsEpoch;
+  debug('fetching a milestone:', why, key, fresh ? 'from GitHub' : '');
+  api('/api/milestone', { number, fresh }).then((v) => {
+    const k = viewKey(v.repo, v.number);
+    if (epoch !== viewsEpoch) return debug('milestone dropped: asked before a move', k);
+    if ((views.get(k)?.read ?? 0) <= v.read) views.set(k, v);
+  }, (e) => {
+    debug('milestone failed:', why, key, e.message);
+    if (n === viewAsks) viewError = { key, message: e.message };
+  }).finally(() => {
+    if (n === viewAsks) viewLoading = null;
+    if (last) paint(last);
+  });
+}
+// What renderPr is handed as `milestone`: the viewer's state, and its asks.
+const milestoneHandlers = (pr) => {
+  const repo = prRepo(pr);
+  const number = viewing(pr);
+  const key = viewKey(repo, number);
+  return {
+    viewing: number, view: views.get(key) ?? null, loading: viewLoading === key,
+    error: viewError?.key === key ? viewError.message : null,
+    kinds: viewKinds, repo, home: last?.nameWithOwner,
+    // No repaint of its own: the press that opened the viewer is drawing it,
+    // and the answer repaints when it lands, as the Stack tab's list does.
+    onOpen: () => loadMilestone('viewer opened', viewing(pr), { fresh: true }),
+    onRefresh: () => { loadMilestone('asked again', viewing(pr), { fresh: true }); if (last) paint(last); },
+    onView: (picked) => {
+      viewPicked = picked;
+      viewPickedFor = pr.url;
+      if (picked != null) viewLast = picked;
+      loadMilestone('picked', picked);
+      if (last) paint(last);
+    },
+    onKinds: (kinds) => {
+      viewKinds = kinds;
+      setPref(KINDS_KEY, kindsText(kinds));
+      if (last) paint(last);
+    },
+    onType: (text) => { if (!sendToClaude(text, false)) toast('The coding agent is not connected — nothing was typed.', true); },
+  };
+};
+
 // What both views of the pane draw the line from.
 const worktreeHandlers = () => ({ worktrees, onWorktree: pickWorktree, onWorktreeReach: reachWorktrees });
 
 /**
- * The pull request moved to another milestone, or off them, from the head's
- * picker. The route answers with the milestone GitHub now has, which becomes
- * the pane's, as a ticked box's body does. A refusal is a toast, and the
- * picker is put back to where the pull request still is. `url` is the pull
- * request the picker was drawn for, not `last`'s: that is the one a poll has
- * moved the pane to, and sending it would pass the server's check that the
- * pick is about the pull request on screen, and move the wrong one.
+ * Something moved from one milestone to another: the pull request on screen,
+ * from the viewer, or a row of the queue's Issues or PRs tab. Where it was and
+ * where it is have each changed by one: the viewer's lists, read again if it
+ * has read any or is reading one -- an answer to that is dropped now, as it may
+ * be from before the move -- and the counts the line's pie is drawn from.
+ */
+function milestonesMoved(why) {
+  const looked = views.size > 0 || viewLoading != null;
+  forgetViews();
+  if (looked && last?.pr) loadMilestone(why, viewing(last.pr), { fresh: true });
+  loadMilestones(why, true, { written: true });
+}
+
+/**
+ * The pull request moved to another milestone, or off them, by the milestone
+ * viewer's button (Move it here, Add it here, Take it off). The route answers
+ * with the milestone GitHub now has, which becomes the pane's, as a ticked
+ * box's body does. A refusal is a toast, and the pull request stays where it
+ * was. `url` is the pull request the button was drawn for, not `last`'s: that
+ * is the one a poll has moved the pane to, and sending it would pass the
+ * server's check that the move is about the pull request on screen, and move
+ * the wrong one.
  *
- * `picking` is the pick on its way, here and in the draw key rather than a
- * `disabled` on its button, which the next repaint would replace with an
- * enabled picker on the old milestone, as if the pick had been undone.
+ * `picking` is the move on its way, here and in the draw key rather than a
+ * `disabled` on the button, which the next repaint would replace with an
+ * enabled one, as if the move had been undone.
  */
 let picking = null;
 async function pickMilestone(url, number) {
@@ -918,6 +1037,7 @@ async function pickMilestone(url, number) {
   try {
     const { milestone } = await api('/api/pr/milestone', { url, number });
     if (last?.pr?.url === url) last.pr.milestone = milestone;
+    milestonesMoved('moved');
   } catch (e) {
     toast(e.message, true);
   }
@@ -1067,6 +1187,12 @@ function paint(status) {
     || last.pr?.state !== status.pr?.state);
   const first = !last;
   last = status;
+  // A milestone picked in the viewer is kept while its pull request is on
+  // screen, and no longer: one come back to opens on its own milestone again.
+  if (viewPickedFor !== status.pr?.url) {
+    viewPicked = undefined;
+    viewPickedFor = null;
+  }
   // Named for the tab strip, not the page: which PR, in which repo. A poll
   // that fails leaves the last good name up rather than reverting to
   // "prcoder", which is why this is here and not in loadStatus's catch.
@@ -1103,9 +1229,15 @@ function paint(status) {
     if (milestonesFor !== prRepo(status.pr)) {
       milestonesFor = prRepo(status.pr);
       milestones = null;
+      // Another repository's milestones: nothing looked at there is here.
+      forgetViews();
+      viewLast = undefined;
+      viewPicked = undefined;
       loadMilestones(`now on ${milestonesFor}`);
     }
-    const key = JSON.stringify([status.pr, stack, blocked, [...below.values()], status.remotes, milestones, picking, worktrees, new Date().toDateString()]);
+    const looking = milestoneHandlers(status.pr);
+    const key = JSON.stringify([status.pr, stack, blocked, [...below.values()], status.remotes, milestones, picking, worktrees, new Date().toDateString(),
+      looking.viewing, looking.view, looking.loading, looking.error, looking.kinds, status.nameWithOwner]);
     if (key !== drawn) {
       drawn = key;
       renderPr(status.pr, {
@@ -1124,6 +1256,7 @@ function paint(status) {
         picking: picking?.url === status.pr.url ? picking : null,
         onMilestone: pickMilestone,
         onMilestoneReach: reachMilestones,
+        milestone: looking,
         ...worktreeHandlers(),
       });
     }
@@ -1350,5 +1483,6 @@ await initQueue({
   sendToClaude, onTask: toggleTask, home: () => last?.nameWithOwner,
   onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0,
   defaultBranch: () => last?.defaultBranch, below: () => [...below.values()], onBelow: loadBelow,
+  onMoved: () => milestonesMoved('moved in the queue'),
 });
 loadStatus();
