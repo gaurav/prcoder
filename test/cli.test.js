@@ -74,7 +74,7 @@ test('--worktree takes a branch or a pull request, and stands in for the positio
 test('--base goes with --worktree <branch>, and is refused anywhere it would be ignored', () => {
   assert.deepEqual(parseCli(['-w', 'child', '--base', 'parent']).worktree, { branch: 'child', base: 'parent' });
   assert.deepEqual(parseCli(['--base=v1.2', '--worktree', 'child']).worktree, { branch: 'child', base: 'v1.2' });
-  for (const args of [['--base', 'main'], ['42', '--base', 'main'], ['choose', '--base', 'main']]) {
+  for (const args of [['--base', 'main'], ['42', '--base', 'main'], ['choose', '--base', 'main'], ['cleanup', '--base', 'main']]) {
     assert.throws(() => parseCli(args), { message: '--base is for a new branch: prcoder --worktree <branch> --base <ref>' }, args.join(' '));
   }
   assert.throws(() => parseCli(['-w', '12', '--base', 'main']), { message: '--base is for a new branch, and pull request 12 has a base already' });

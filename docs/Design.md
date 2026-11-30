@@ -248,7 +248,11 @@ flag for that reason, where `prcoder worktree <branch>` was the first thought: i
 target, so it takes the positional's place and is refused beside one. It tells a pull request
 from a branch by its shape -- digits or a URL -- and does not ask gh, as the positional does,
 because a branch with no pull request is a fine thing to start a worktree on, and "gh found none"
-must not read the same as "gh could not be asked". `--port`, `--no-open`, `--no-history`, `--queue` and `-v`
+must not read the same as "gh could not be asked". `--base <ref>` qualifies `--worktree <branch>`
+and is refused without it, `cleanup` included: it says what a new branch is made from, and means
+nothing where no branch is made. A flag is named for what it means, so `--base` is only ever a
+base; a subcommand that acts on a branch or ref takes it as its positional (`prcoder cleanup
+[ref]`, were it to grow one), not as a `--branch` flag. `--port`, `--no-open`, `--no-history`, `--queue` and `-v`
 each have an environment variable of the same meaning, which the flag overrides; `--agent` has none
 yet, `--worktree` has none on purpose, since one left set in a shell would start every prcoder
 in a worktree, and `PRCODER_BROWSER`, `PRCODER_TERMINAL`, `PRCODER_FILE_MANAGER`,
