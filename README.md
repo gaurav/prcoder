@@ -18,6 +18,7 @@ prcoder list               # ...or just list them; --sort=effort, --group=milest
 prcoder --worktree 123     # PR 123 in a git worktree of its own; this checkout stays put
 prcoder -w some-branch     # ...or a branch, made from the default branch if it is new
 prcoder -- --model opus    # ...with flags for the Claude session, after --
+prcoder cleanup            # list the worktrees prcoder made and left, and remove the ones you say
 prcoder --help             # prcoder's own flags
 ```
 
@@ -47,7 +48,8 @@ is no token to configure.
   open issues by milestone, searchable, each one readable in place, typed into Claude with its
   link, and movable to another milestone; a PRs tab reads its open pull requests the same way, with each one's size,
   merge state, age, reviewer's pie and what it is stacked on in the row, to pick the next one to work on and switch to
-  it; with a pull request on screen a PR #N tab reads its description's checklist.
+  it; with a pull request on screen a PR #N tab holds what its description points at -- its
+  checklist, the issues and pull requests it mentions, and the issues it closes.
 
 prcoder follows the branch. It works out the pull request for whatever is checked out, and does
 it again every 60 seconds, so a `git checkout` in another terminal -- or by Claude in the middle
@@ -69,7 +71,9 @@ number, its URL or its branch, or `choose`, which lists the repository's open pu
 and asks which to check out and start on
 ([docs/Terminal.md](docs/Terminal.md#choosing-a-pull-request)), or `list`, which lists them and
 asks nothing ([docs/Terminal.md](docs/Terminal.md#listing-pull-requests)). Both take `--sort`,
-`--reverse`, `--group` and `--filter`, and `list` takes `--json`. Everything after `--` is handed to
+`--reverse`, `--group` and `--filter`, and `list` takes `--json`. `prcoder cleanup` starts nothing: from
+any directory, it lists the worktrees `--worktree` made that no prcoder is in, in every repository,
+and removes the ones you say ([docs/Worktrees.md](docs/Worktrees.md#cleaning-up)). Everything after `--` is handed to
 `claude` untouched, so `prcoder 123 -- --effort high --model opus` opens PR 123 with that session.
 prcoder only ever shows the checked-out branch's PR, so it stops with the reason, rather than start,
 when the argument names no pull request (a typo, a branch with none, an issue's URL), when the PR is
@@ -179,3 +183,13 @@ level adds, and what a busy port looks like.
   that close it.
 - [docs/Verifying.md](docs/Verifying.md) -- for working on prcoder: the tests, the browser and
   terminal drivers, and the Playwright browsers they need.
+
+## License
+
+Copyright (C) 2026 Gaurav Vaidya (Renaissance Computing Institute, UNC Chapel Hill)
+
+prcoder is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It is distributed in the hope that it will be
+useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. [LICENSE](LICENSE) has the full text of the license.

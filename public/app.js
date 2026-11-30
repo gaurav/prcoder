@@ -9,10 +9,9 @@ import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
 import { historyStale, lastPrompt } from './history.js';
-import { age, dayLabel, timeLabel } from './items.js';
-import { opensUnasked } from './tasks.js';
+import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
+import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping } from './keys.js';
-import { printable } from './tasks.js';
 import { fold, folded, canFold } from './folds.js';
 import './panes.js';   // draggable pane gutters; nothing here calls into it
 
@@ -27,13 +26,23 @@ const term = new Terminal({
   linkHandler: {
     activate(_e, uri, { start, end }) {
       // The range is 1-based and inclusive, one line of it: a link that wraps
-      // arrives a line at a time, and each part asks.
+      // arrives a line at a time, and each part asks, even one whose text is its
+      // own URL, since one line holds only part of that. So the question says
+      // what the text is and leaves the judging to whoever reads it.
       const shown = term.buffer.active.getLine(start.y - 1)?.translateToString(true, start.x - 1, end.x) ?? '';
-      if (opensUnasked(uri, shown) || confirm(`Open ${uri}?\n\nThe link is shown as "${shown}", which is not where it goes.`)) {
+      if (opensUnasked(uri, shown) || confirm(`Open ${uri}?\n\nThe terminal shows this link as "${shown}".`)) {
         window.open(uri, '_blank', 'noopener');
       }
     },
   },
+  // Claude Code's fullscreen view turns on mouse reporting (?1000h, ?1002h,
+  // ?1003h, ?1006h, read from 2.1.330's output on 2026-11-22, and
+  // tools/tui-probe.mjs notes whether it still does), and then a drag
+  // goes to the agent, not to xterm's selection. xterm forces a selection with
+  // Shift-drag, except on a Mac, where it is Option-drag and only with this
+  // set: without it nothing in the pane could be selected there, and the
+  // queue's ⤓ had nothing to take.
+  macOptionClickForcesSelection: true,
 });
 const fit = new FitAddon();
 term.loadAddon(fit);
@@ -74,13 +83,18 @@ term.open(document.getElementById('term-host'));
 // Ω and Polish ż. G over R for "go to the agent", which unfolding does. R
 // types the pull request's URL and copies it: the owner asked for P, Claude
 // Code's model switch, then U, a dead key, and took R, whose ® nobody types
-// into a prompt either. Period opens the switcher with the caret in its
+// into a prompt either. Q adds the terminal's selection to the queue: Q for
+// queue, free in every browser and in Claude Code, no dead key. Option+Q types
+// œ on a Mac, which French does type, but the key is the page's only while the
+// terminal has a selection, and typing into xterm clears one, so a prompt
+// being typed never loses it. Period opens the switcher with the caret in its
 // search field, so a pull request is Alt+. and a number and Enter away: no
-// letter is left that passes all of the above (A C L Q Z are the ones that
-// type something on a Mac), and Option+. types ≥, which a prompt can spare.
-// No browser, Claude Code or desktop takes Alt+. itself. It fires from the
-// terminal while the switcher is there to open, and the pick hands the focus
-// back to the terminal (picker.js).
+// letter is left that passes all of the above (Q is the queue's, and A C L Z
+// type something on a Mac, which a key that fires from the terminal whenever
+// the switcher is there would take from a prompt), and Option+. types ≥, which
+// a prompt can spare. No browser, Claude Code or desktop takes Alt+. itself.
+// It fires from the terminal while the switcher is there to open, and the
+// pick hands the focus back to the terminal (picker.js).
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. The
@@ -94,6 +108,7 @@ const KEYS = {
   'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, label: 'mention the open file to the coding agent' },
   'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
+  'Alt+KeyQ': { fn: stashSelection, terminal: () => term.hasSelection(), label: 'add the text selected in the coding agent pane to the queue' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, label: 'find a pull request by number or title, and switch to it' },
   'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), label: 'fold or unfold the coding agent pane' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
@@ -106,6 +121,9 @@ const PORTS_DOC = 'https://github.com/gaurav/prcoder/blob/main/docs/Ports.md#fin
 // Replaced, not reopened, by the exit panel's "Start coding agent": one
 // socket is one PTY.
 let ws;
+// Lines sent to the agent so far, for the last-prompt notice to tell whether
+// one went while it was reading (lastPromptNotice).
+let sends = 0;
 // `WebSocket.OPEN` is read off the global constructor, so a Playwright init
 // script that wraps `window.WebSocket` without copying its four state statics
 // makes it undefined. Every send then returns false, and the page silently
@@ -120,6 +138,7 @@ const send = (msg) => {
   if (msg.type === 'input' && msg.data.endsWith('\r')) {
     turn(true);
     historyStale();
+    sends++;
     dismissLastPrompt();
   }
   return true;
@@ -357,14 +376,19 @@ exitForm.onsubmit = (e) => {
 // the page that typed text the user could not see whole. A notice, since it
 // waits to be read; the next Enter in the terminal takes it down
 // (dismissLastPrompt), since by then it has been. From the History tab's own
-// listing (lastPrompt), not a read of its own. It goes up beside a reload's
-// notice, which it used to give way to when the two shared the toast's slot.
+// listing (lastPrompt), not a read of its own. It goes up beside whatever
+// ws.onopen said about the reconnect -- a reload's toast, or the notice a
+// restored or duplicated tab gets -- which it used to give way to when the two
+// shared the toast's slot. Not after a line has been sent while it read: that
+// Enter came before there was a notice to take down, and the notice would go
+// up over the session you had already moved on with, until the next one.
 async function lastPromptNotice() {
+  const before = sends;
   let on;
   try { ({ history: on } = await whoami); } catch { return; }
   if (!on) return;
   const p = await lastPrompt();
-  if (!p) return;
+  if (!p || sends !== before) return;
   const text = p.text.replace(/\s+/g, ' ').trim();
   const cut = text.length > 140 ? `${text.slice(0, 139)}…` : text;
   const when = `${age(new Date(p.at).toISOString())} (${dayLabel(p.at)} ${timeLabel(p.at)})`;
@@ -449,11 +473,15 @@ function askLeave({ risk = [], worktree }) {
 async function quitPrcoder() {
   try {
     let r = await api('/api/quit', {});
-    // The same question the terminal's q asks, put where you are.
+    // The same question the terminal's q asks, put where you are. Asked
+    // again when the server answers a Remove with it: what removing would
+    // delete has grown since it was shown (`lose`, POST /api/quit).
     if (r.worktree) {
-      const answer = await askLeave(r);
-      if (!answer) return;
-      r = await api('/api/quit', { force: true, worktree: answer });
+      while (r.worktree) {
+        const answer = await askLeave(r);
+        if (!answer) return;
+        r = await api('/api/quit', { force: true, worktree: answer, lose: r.worktree.lose });
+      }
     } else if (r.risk) {
       if (!confirm(`Quit prcoder? ${r.risk.join('; ')}.`)) return;
       r = await api('/api/quit', { force: true });
@@ -638,6 +666,58 @@ async function mentionPr() {
     : 'The browser refused the clipboard — the URL was not copied.', true);
 }
 
+// The queue header's ⤓ and Alt+Q: the text selected in the terminal, onto
+// Local, which is how a half-written prompt is parked while something else is
+// done in the session (another prompt, a /model). Claude Code writes its
+// history only on submit, so a draft is nowhere else prcoder could read it;
+// this reads the selection the user drew, through xterm's own API, and nothing
+// more of the screen (Design.md, "nothing parses the terminal"). addItem does
+// the rest as for a typed item: the ↓/↑ end, the reference tag, the refusal
+// toast, the flash of Local from another tab. Nothing is sent to the agent, so
+// the prompt is still in its box afterwards, to be cleared there by hand:
+// which key does that is Claude Code's to decide. Clearing the selection is
+// the sign it was taken, and it disables the button again; the focus goes
+// back to the terminal, where the next thing to do is that clearing.
+//
+// One at a time: addItem can wait a second on GitHub for a reference (`Fix
+// #93`), and a second click or Alt+Q meanwhile read the same selection and
+// added it twice, as Enter in the input would without its read-only guard.
+// The button is dimmed for the wait. And the selection is cleared only if it
+// is still the one taken, since the user may have drawn another meanwhile.
+let stashing = false;
+async function stashSelection() {
+  if (stashing) return;
+  const taken = term.getSelection();
+  const text = fromTerminal(taken);
+  if (!text) return;
+  stashing = true;
+  syncStash();
+  try {
+    if (!await addItem(text)) return;
+    if (term.getSelection() === taken) term.clearSelection();
+    term.focus();
+  } finally {
+    stashing = false;
+    syncStash();
+  }
+}
+const stashButton = document.getElementById('queue-selection');
+stashButton.onclick = stashSelection;
+function syncStash() { stashButton.disabled = stashing || !term.hasSelection(); }
+term.onSelectionChange(syncStash);
+// onSelectionChange alone is not enough. xterm's clearSelection() fires it
+// without recording that the selection is gone (its SelectionService keeps the
+// last range only in _fireOnSelectionChange, which clearSelection skips), so
+// the next selection of the *same* range -- ⤓, then another drag over the same
+// prompt -- compares equal to the last one and fires nothing, and the button
+// stayed dimmed over a live selection. Seen in @xterm/xterm 6.0.0. The mouse is
+// the only way to select in xterm -- with Option or Shift held, while the agent
+// has mouse reporting on (macOptionClickForcesSelection above) -- so its
+// release is the other moment to look, after xterm's own mouseup handler. That handler is on the window, because a
+// drag begun in the terminal can end anywhere -- over the queue, the diff --
+// and so is this one: on #term-host it missed every such drag.
+window.addEventListener('mouseup', () => setTimeout(syncStash));
+
 // The diff header's ⧉: the open file's path from the repository root, the way
 // the bar and GitHub name it, onto the clipboard, with a ✓ for a moment to say
 // it went. It is a button because the path itself cannot be selected off the
@@ -742,24 +822,35 @@ switcher.addEventListener('pointerenter', () => reachSwitcher('pointer reached t
 switcher.addEventListener('focus', () => reachSwitcher('switcher focused'));
 
 // The open milestones of the repository the pull request on screen is in, for
-// the head's milestone picker: `{ repo, list }`, or null before one lands. Read
-// when that repository changes (`milestonesFor`), which the server answers from
-// its last read of it while that is a few minutes old, so a reload or a move
-// back is not a gh call; and read from GitHub as the pointer or the focus
-// reaches the picker or its list opens, not within ten seconds of the last one
+// the milestone viewer's picker and the counts the head's milestone line draws
+// its pie from: `{ repo, list }`, or null before one lands. Read when that
+// repository changes (`milestonesFor`), which the server answers from its last
+// read of it while that is a few minutes old, so a reload or a move back is not
+// a gh call; and read from GitHub as the pointer or the focus reaches the line
+// or the viewer's picker opens its list, not within ten seconds of the last one
 // that landed -- the switcher's rule, for the same reason: a milestone made on
 // GitHub since is there to pick. Not only on reach: a list opened faster than
-// that read would offer nothing but none and the pull request's own. A failed read keeps
-// what we had, and the picker still has the pull request's own milestone and
-// none; reaching for it tries again. There is one read at a time, so the pane
+// that read would offer nothing but none and the pull request's own. A failed
+// read keeps what we had, and the picker still has the pull request's own
+// milestone and none; reaching for it tries again. There is one read at a time, so the pane
 // moving to another repository during one waits for it to end, whatever its
 // answer, and then asks about that one.
+//
+// `written` is a read asked for after a write to GitHub -- a move -- which a
+// read already under way does not answer: it may have been sent before the
+// write, and then has the counts from before it. So it waits for that one and
+// reads again, as the PRs tab's `pullsStale` does. Only a write sets it: a
+// reach during a read is answered by that read.
 let milestones = null;
 let milestonesFor = null;
 let milestonesAsking = null;
+let milestonesAgain = null;
 let milestonesAt = 0;
-const loadMilestones = (why, fresh = false) => {
-  if (milestonesAsking) return milestonesAsking;
+const loadMilestones = (why, fresh = false, { written = false } = {}) => {
+  if (milestonesAsking) {
+    if (written) milestonesAgain = why;
+    return milestonesAsking;
+  }
   const asked = milestonesFor;
   debug('fetching the milestones:', why, fresh ? 'from GitHub' : '');
   milestonesAsking = api('/api/milestones', { fresh }).then((m) => {
@@ -770,7 +861,11 @@ const loadMilestones = (why, fresh = false) => {
   }, (e) => debug('milestones failed:', why, e.message))
     .finally(() => {
       milestonesAsking = null;
+      const again = milestonesAgain;
+      milestonesAgain = null;
+      // On another repository by now, whose counts the move did not change.
       if (milestonesFor !== asked) loadMilestones(`now on ${milestonesFor}`);
+      else if (again) loadMilestones(again, true);
     });
   return milestonesAsking;
 };
@@ -836,16 +931,25 @@ function pickWorktree(where) {
 // the pull request's repository, by `owner/name#4` (`#none` for what is on no
 // milestone), as POST /api/milestone answered. Which one it shows is
 // viewingFor's: `viewPicked` is what its picker was set to for the pull
-// request on screen (`viewPickedFor`), and `viewLast` the last milestone
-// picked at all, which a pull request on none opens on. `viewKinds` is which
-// of pull requests and issues it lists, remembered the way Wrap is.
+// request on screen (`viewPickedFor`), forgotten as that one leaves the
+// screen (paint), and `viewLast` the last milestone picked at all, which a
+// pull request on none opens on while it is open (lastListed). `viewKinds`
+// is which of pull requests and issues it lists, remembered the way Wrap is.
 //
 // Read as the viewer opens, from GitHub, since that is when it is looked at;
 // as the picker changes, from the server's few minutes' memory; and after a
 // move. An answer is filed under its own milestone, so one that lands late
 // is kept rather than dropped, and only the last ask says what is loading. A
 // failed read keeps what was shown and says so in the viewer.
+//
+// But not one older than what is filed: a non-fresh ask can be answered from
+// the server's memory after a fresh one has landed, and its `read` (when the
+// server's read began) says so. Nor one asked before the last forgetViews --
+// a move or another repository -- which may have been read before the move,
+// and would put the list back to one without the pull request just moved.
 const views = new Map();
+let viewsEpoch = 0;
+const forgetViews = () => { views.clear(); viewsEpoch += 1; };
 let viewPicked;
 let viewPickedFor = null;
 let viewLast;
@@ -854,7 +958,12 @@ let viewLoading = null;
 let viewError = null;
 let viewKinds = kindsFrom(pref(KINDS_KEY));
 const viewKey = (repo, number) => `${repo}#${number ?? 'none'}`;
-const viewing = (pr) => viewingFor(pr, viewPickedFor === pr.url ? viewPicked : undefined, viewLast);
+// The last pick opens a pull request on none only while the picker lists it
+// open: the server shows a pull request on none nothing else (pickerMove), and
+// the last pick can be another pull request's own closed milestone, or one
+// closed since, which opened the viewer on an error.
+const lastListed = () => (milestones?.list.some((m) => m.number === viewLast) ? viewLast : undefined);
+const viewing = (pr) => viewingFor(pr, viewPickedFor === pr.url ? viewPicked : undefined, lastListed());
 function loadMilestone(why, number, { fresh = false } = {}) {
   const repo = milestonesFor;
   if (!repo) return;
@@ -862,9 +971,12 @@ function loadMilestone(why, number, { fresh = false } = {}) {
   const n = ++viewAsks;
   viewLoading = key;
   viewError = null;
+  const epoch = viewsEpoch;
   debug('fetching a milestone:', why, key, fresh ? 'from GitHub' : '');
   api('/api/milestone', { number, fresh }).then((v) => {
-    views.set(viewKey(v.repo, v.number), v);
+    const k = viewKey(v.repo, v.number);
+    if (epoch !== viewsEpoch) return debug('milestone dropped: asked before a move', k);
+    if ((views.get(k)?.read ?? 0) <= v.read) views.set(k, v);
   }, (e) => {
     debug('milestone failed:', why, key, e.message);
     if (n === viewAsks) viewError = { key, message: e.message };
@@ -906,17 +1018,32 @@ const milestoneHandlers = (pr) => {
 const worktreeHandlers = () => ({ worktrees, onWorktree: pickWorktree, onWorktreeReach: reachWorktrees });
 
 /**
- * The pull request moved to another milestone, or off them, from the head's
- * picker. The route answers with the milestone GitHub now has, which becomes
- * the pane's, as a ticked box's body does. A refusal is a toast, and the
- * picker is put back to where the pull request still is. `url` is the pull
- * request the picker was drawn for, not `last`'s: that is the one a poll has
- * moved the pane to, and sending it would pass the server's check that the
- * pick is about the pull request on screen, and move the wrong one.
+ * Something moved from one milestone to another: the pull request on screen,
+ * from the viewer, or a row of the queue's Issues or PRs tab. Where it was and
+ * where it is have each changed by one: the viewer's lists, read again if it
+ * has read any or is reading one -- an answer to that is dropped now, as it may
+ * be from before the move -- and the counts the line's pie is drawn from.
+ */
+function milestonesMoved(why) {
+  const looked = views.size > 0 || viewLoading != null;
+  forgetViews();
+  if (looked && last?.pr) loadMilestone(why, viewing(last.pr), { fresh: true });
+  loadMilestones(why, true, { written: true });
+}
+
+/**
+ * The pull request moved to another milestone, or off them, by the milestone
+ * viewer's button (Move it here, Add it here, Take it off). The route answers
+ * with the milestone GitHub now has, which becomes the pane's, as a ticked
+ * box's body does. A refusal is a toast, and the pull request stays where it
+ * was. `url` is the pull request the button was drawn for, not `last`'s: that
+ * is the one a poll has moved the pane to, and sending it would pass the
+ * server's check that the move is about the pull request on screen, and move
+ * the wrong one.
  *
- * `picking` is the pick on its way, here and in the draw key rather than a
- * `disabled` on its button, which the next repaint would replace with an
- * enabled picker on the old milestone, as if the pick had been undone.
+ * `picking` is the move on its way, here and in the draw key rather than a
+ * `disabled` on the button, which the next repaint would replace with an
+ * enabled one, as if the move had been undone.
  */
 let picking = null;
 async function pickMilestone(url, number) {
@@ -925,12 +1052,7 @@ async function pickMilestone(url, number) {
   try {
     const { milestone } = await api('/api/pr/milestone', { url, number });
     if (last?.pr?.url === url) last.pr.milestone = milestone;
-    // Where it was and where it is have each changed by one: the viewer's
-    // lists, if it has read any, and the counts the line's pie is drawn from.
-    const looked = views.size > 0;
-    views.clear();
-    if (looked && last?.pr?.url === url) loadMilestone('moved', viewing(last.pr), { fresh: true });
-    loadMilestones('moved', true);
+    milestonesMoved('moved');
   } catch (e) {
     toast(e.message, true);
   }
@@ -1080,10 +1202,26 @@ function paint(status) {
     || last.pr?.state !== status.pr?.state);
   const first = !last;
   last = status;
+  // A milestone picked in the viewer is kept while its pull request is on
+  // screen, and no longer: one come back to opens on its own milestone again.
+  if (viewPickedFor !== status.pr?.url) {
+    viewPicked = undefined;
+    viewPickedFor = null;
+  }
   // Named for the tab strip, not the page: which PR, in which repo. A poll
   // that fails leaves the last good name up rather than reverting to
   // "prcoder", which is why this is here and not in loadStatus's catch.
   document.title = pageTitle(status);
+  // What was under the old branch is not what is under this one. Cleared
+  // before anything is drawn, as the header and the panes below all draw from
+  // these answers: cleared after, the first paint on the new branch drew its
+  // stack mark from the old branch's, and an ask the old `asked` had already
+  // made was skipped. The asks this paint makes still carry the old branch's
+  // list; the fresh list loadPrs fetches below asks them all again.
+  if (switched) {
+    below.clear();
+    asked.clear();
+  }
   // `below` and `onBelow` for the switcher's stack mark, which draws the same
   // chain the Stack tab lists and so needs git's answers about the bare
   // branches in it, and the way to ask.
@@ -1107,7 +1245,7 @@ function paint(status) {
       milestonesFor = prRepo(status.pr);
       milestones = null;
       // Another repository's milestones: nothing looked at there is here.
-      views.clear();
+      forgetViews();
       viewLast = undefined;
       viewPicked = undefined;
       loadMilestones(`now on ${milestonesFor}`);
@@ -1141,10 +1279,7 @@ function paint(status) {
     drawn = null;
     renderNoPr(status, prs, { onCreate: createPr, onSwitch: switchPr, onBelow: loadBelow, below: [...below.values()], creating, ...worktreeHandlers() });
   }
-  // What was under the old branch is not what is under this one.
   if (switched) {
-    below.clear();
-    asked.clear();
     loadPrs('branch changed', { fresh: true });
   } else if (replaced) {
     loadPrs(status.pr ? `#${status.pr.number} is now ${status.pr.state}` : 'no PR on this branch now',
@@ -1311,8 +1446,11 @@ input.addEventListener('keydown', async (e) => {
   // bindings never fire while the input is being typed into -- and this one
   // only means anything there. It takes the textarea's own
   // extend-the-selection-by-a-paragraph on a Mac, which a queue item rarely
-  // has enough of to miss.
-  if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+  // has enough of to miss. Of keys.js's rules it keeps the one that matters
+  // here, leaving a key mid-composition to the IME; a held key repeats, which
+  // only sets the same end again. On Windows Alt+Shift also switches keyboard
+  // layout, which nobody has checked against this yet (#218).
+  if (!e.isComposing && e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
     e.preventDefault();
     setAddTo(e.key === 'ArrowUp' ? 'top' : 'bottom');
     return;
@@ -1360,5 +1498,6 @@ await initQueue({
   sendToClaude, onTask: toggleTask, home: () => last?.nameWithOwner,
   onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0,
   defaultBranch: () => last?.defaultBranch, below: () => [...below.values()], onBelow: loadBelow,
+  onMoved: () => milestonesMoved('moved in the queue'),
 });
 loadStatus();

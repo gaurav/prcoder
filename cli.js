@@ -50,6 +50,7 @@ const VIEW_FLAGS = ['sort', 'reverse', 'group', 'filter'];
 export function usage() {
   return `usage: prcoder [<pr> | choose | --worktree <branch|pr>] [--port <n>] [--no-open] [--no-history] [--queue <file>] [-v] [--agent <name>] [-- <agent args>]
        prcoder list [--json] [--sort <order>] [--reverse] [--group <how>] [--filter <key>=<value>]…
+       prcoder cleanup
 
   <pr>             check out this pull request (number, URL or branch) and start on it
   choose           list the open pull requests, and pick the one to check out
@@ -65,6 +66,8 @@ export function usage() {
                    milestone (title, number or none), label, author, state (ready,
                    stacked, draft, conflicts…), effort (XS to XL, or none), priority
                    (Urgent, High, Medium, Low, or none), size (XS to XXL)
+  cleanup          list the worktrees prcoder made that no prcoder is in, from any
+                   directory, and remove the ones you say
   -w, --worktree <branch|pr>
                    start in a git worktree on this branch, or this pull request (number
                    or URL), made if there is none; this working copy stays as it is.
@@ -100,8 +103,11 @@ export function parseCli(argv) {
       throw new Error(`unknown option ${flag}; flags for the agent go after --, as in: prcoder [pr] -- ${flag} …`);
     }
     // Node's own advice for a value it took for a flag is `--worktree=-XYZ`,
-    // which is the one spelling refused below.
-    if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && /'(--worktree|-w)[ ']/.test(e.message)) {
+    // which is the one spelling refused below. Its words name the flag as
+    // written for that (`'-w' argument is ambiguous`), and by both names for
+    // a value missing at the end (`'-w, --worktree <value>' argument
+    // missing`), which the pattern once missed.
+    if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && /'(-w, )?--worktree[ ']|'-w'/.test(e.message)) {
       throw new Error('--worktree wants a branch, or a pull request\'s number or URL');
     }
     if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') throw new Error(e.message);
@@ -110,10 +116,11 @@ export function parseCli(argv) {
   if (positionals.length > 1) {
     throw new Error(`unexpected argument ${positionals[1]}; one pull request at most, and flags for the agent go after --`);
   }
-  // The two words that are subcommands and not pull requests. A branch called
-  // `choose` or `list` is still reachable by its pull request's number or URL.
+  // The three words that are subcommands and not pull requests. A branch called
+  // `choose`, `list` or `cleanup` is still reachable by its pull request's number or URL.
   const choose = positionals[0] === 'choose';
   const list = positionals[0] === 'list';
+  const cleanup = positionals[0] === 'cleanup';
   const view = viewOf(values, choose || list);
   if (values.json && !list) throw new Error('--json is for prcoder list');
   // `list` starts nothing, so a flag for a start would be taken and ignored;
@@ -141,9 +148,10 @@ export function parseCli(argv) {
     throw new Error(`--worktree ${values.worktree} already says what to start on; ${positionals[0]} is one too many`);
   }
   return {
-    target: choose || list ? undefined : positionals[0],
+    target: choose || list || cleanup ? undefined : positionals[0],
     choose,
     list,
+    cleanup,
     json: !!values.json,
     view,
     agent,
@@ -188,8 +196,12 @@ function viewOf(values, listing) {
  * start a worktree on, and "gh found none" and "gh could not be asked" must
  * not both end as a new branch of that name. A branch named in digits is the
  * one this cannot reach; its pull request's URL does.
+ *
+ * `#12` is pull request 12, as GitHub writes it. git allows it as a branch's
+ * name, so it used to become a new branch called `#12` off the default branch.
  */
-export const worktreeTarget = (value) => (/^\d+$/.test(value) || /^https?:\/\//.test(value) ? { pr: value } : { branch: value });
+export const worktreeTarget = (value) => (/^#\d+$/.test(value) ? { pr: value.slice(1) }
+  : /^\d+$/.test(value) || /^https?:\/\//.test(value) ? { pr: value } : { branch: value });
 
 /**
  * What to say at startup when `--worktree` (or `-w`) is among the agent's
@@ -420,9 +432,16 @@ export function worktreeLosses({ changed = 0, untracked = 0, ignored = [], queue
  * end of a list.
  */
 export function leaveQuestion(risk, wt) {
-  const about = wt.lose.length ? `removing it deletes ${wt.lose.join(', ')}` : 'it has nothing git lacks';
-  return `quit, and [r]emove worktree ${wt.name} or [k]eep it? [N]  ${[...risk, about, ...onlyHere(wt)].join('; ')} `;
+  return `quit, and [r]emove worktree ${wt.name} or [k]eep it? [N]  ${[...risk, ...removalClauses(wt)].join('; ')} `;
 }
+
+/**
+ * What removing worktree `wt` (`{ lose, unpushed }`) deletes and what it
+ * leaves, as clauses: the quit's question says them after its risks, and
+ * `prcoder cleanup` (worktrees.js) after each worktree it lists and asks about.
+ */
+export const removalClauses = (wt) => [
+  wt.lose.length ? `removing it deletes ${wt.lose.join(', ')}` : 'it has nothing git lacks', ...onlyHere(wt)];
 
 /**
  * The clause for a worktree's `unpushed` commits (commitsOnlyHere in git.js),

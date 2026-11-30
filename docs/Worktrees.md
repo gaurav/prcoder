@@ -9,7 +9,7 @@ the first.
 
 ```
 prcoder --worktree topic      # a branch
-prcoder --worktree 123        # a pull request, by number or URL
+prcoder --worktree 123        # a pull request, by number (or #123) or URL
 ```
 
 Either starts a prcoder in a worktree on what was named, and leaves the working copy you ran it in
@@ -45,11 +45,18 @@ dashes (`feature/x` is `feature-x`), or `pr-<n>` for a fork's pull request. Outs
 on purpose: inside it, an agent started in the worktree would read the instruction files of every
 directory above it, the main working copy's among them, and anything walking the main working
 copy without reading `.gitignore` would find a second copy of the code. A directory already at
-that path which is not the worktree wanted is left alone, and prcoder stops and says so.
+that path which is not the worktree wanted is left alone, and prcoder stops and says so. So does
+a worktree git still lists at that path after its directory was deleted -- a fork's, left on no
+branch by a failed checkout, is the usual one: `git worktree prune` forgets it.
 
-**A branch** is checked out as this clone has it. One only origin has is fetched and tracked. One
-nobody has is made from origin's default branch, fetched first, tracking nothing; when origin
-cannot be reached, from what this clone last saw of it, and the line prcoder prints says which.
+**A branch** is checked out as this clone has it. One only origin has is fetched and tracked, and
+so is one only the repository pull requests go to has (below), as a teammate's is in a clone of a
+fork. One nobody has is made from the default branch of the repository pull requests go to, fetched first
+from the remote that names it, tracking nothing. That is gh's default repository, so in a clone of
+a fork with the original as `upstream`, it is upstream's, not the fork's. When that remote cannot
+be reached, the branch comes from what this clone last saw of it, and the line prcoder prints says
+which. None of this needs gh: offline, the default branch is the one git remembers for origin
+(`origin/HEAD`), and with none remembered, the commit you are standing on.
 It is not made from the commit you are standing on: a second session is usually for other work,
 and a branch quietly built on whatever happened to be checked out is found out at the pull
 request. For a branch stacked on another, make it first (`git branch child parent`); then it is
@@ -114,7 +121,9 @@ Commits on a branch are never among them. A worktree's branch stays when the wor
 every commit on it, pushed or not, and can be checked out again anywhere. Two things about commits
 are said all the same. Commits on the branch that no remote has are not lost, but they are on this
 machine alone and the worktree was what showed them as unfinished, so the question counts them
-after the rest, as staying. And a worktree on no branch -- a detached HEAD -- can hold commits
+after the rest, as staying. A pull request's commits are GitHub's, even from a fork, whose branch gh
+checks out with no remote to name it: they count from the pull request's head, and a branch
+checked out that way before prcoder has read the pull request counts none. And a worktree on no branch -- a detached HEAD -- can hold commits
 that nothing else names; those do go with it, and are listed first.
 
 One case is not asked about. A worktree that `--worktree` made, with nothing in it that git lacks,
@@ -124,8 +133,39 @@ say so: the directory is one this command made and can make again in a second. p
 own by `.prcoder/worktree.json`, written as it makes one. A worktree made by hand is always asked
 about, however clean.
 
-Otherwise nothing is removed without that answer. A quit by a signal -- the terminal closed, a `kill` -- asks
-nothing and removes nothing, and neither does a second Ctrl-C at the question. The offer is not
+The agent goes on working while the question waits, so the answer to remove is held to the
+question: the worktree is looked at again when it is given, and if removing it would now delete
+anything the question did not name -- a file written since, a change made since -- nothing is
+removed, and the question is asked again with the new list. Otherwise nothing is removed without that answer. A quit by a signal -- the terminal closed, a `kill` -- asks
+nothing and removes nothing, and neither does a second Ctrl-C, at the question or before it is up;
+`prcoder cleanup` finds what those leave ([below](#cleaning-up)). The offer is not
 made in the repository's main working copy, in a worktree another prcoder is also running in, or
 in one that has been locked with `git worktree lock`. If git refuses the removal after all, its
 words are printed with the command that would do it, and the worktree is left as it was.
+
+## Cleaning up
+
+A quit is the only time a worktree is offered for removal, so one is left behind whenever prcoder
+ends some other way -- the terminal closed, a `kill`, a crash, a second Ctrl-C -- or is told to
+keep it. git still shows it (`git worktree list`, and `git branch` marks its branch with `+`), but
+nothing says it was forgotten, and a clean one is too small ever to be noticed for its size.
+
+So two things find them. A prcoder that starts says in one line how many worktrees of its
+repository `--worktree` made that no prcoder is in. And `prcoder cleanup`, run from any
+directory, lists every worktree prcoder made under `~/.prcoder/worktrees` (or `PRCODER_WORKTREES`),
+in every repository:
+
+- **in use**: a prcoder running or starting there, with its address and how many tabs it has open.
+  Left alone, even with none open: its queue and working tree are still its own, and quitting it
+  is for its own question.
+- **clean**: nothing git lacks and no commit on this machine alone. Removed together on one `y`.
+- **holds**: something removing it would delete, or commits on no remote, named as the quit names
+  them. Each is asked about on its own: `y`, or anything else for no.
+- **orphan**: its repository is gone, so git has none of it. Never removed for you; the line has
+  the `rm -rf` that would.
+
+A directory there that prcoder did not make is counted and left alone. Every removal reads the
+worktree again first, and one that has gained something since it was listed is asked about again
+rather than removed, as at a quit; one a prcoder has started in since is left. The branch stays.
+A `<repository>-<hash>` directory left empty, which a quit's removal leaves too, goes as well. With
+no one to answer -- the input at its end -- nothing is removed.

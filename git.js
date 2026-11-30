@@ -6,7 +6,8 @@
 import { run, parsePrUrl, branchPrUrl } from './github.js';
 import { urlPath } from './public/tasks.js';
 import { debug } from './term.js';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import path from 'node:path';
 
 // Shorter than run()'s default: git here is local but for push and ls-remote,
 // and run() is also what turns a credential prompt into an error.
@@ -174,13 +175,23 @@ export async function linkedWorktree(cwd) {
  *
  * `--no-renames`, so a rename is a deletion and an addition, one record each:
  * with `-z` a rename's old name is a record of its own with no status on it.
+ *
+ * Untracked files are counted by `ls-files --others`, one each, not from the
+ * status: that names an untracked directory once (`scratch/`), and a
+ * directory of fifty new files was "1 untracked file" in the question. Not by
+ * `--untracked-files=all` either, which with `--ignored` lists every file
+ * inside an ignored directory too -- all of `node_modules`. `:/` is the whole
+ * working copy, as the status is, wherever in it `cwd` is.
  */
 export async function worktreeLoss(cwd) {
-  const out = await git(['status', '--porcelain', '-z', '--ignored', '--no-renames'], cwd);
+  const [out, others] = await Promise.all([
+    git(['status', '--porcelain', '-z', '--ignored', '--no-renames'], cwd),
+    git(['ls-files', '-z', '--others', '--exclude-standard', '--', ':/'], cwd),
+  ]);
   const entries = out.split('\0').filter(Boolean).map((e) => ({ status: e.slice(0, 2), path: e.slice(3) }));
   return {
     changed: entries.filter((e) => e.status !== '??' && e.status !== '!!').length,
-    untracked: entries.filter((e) => e.status === '??').length,
+    untracked: others.split('\0').filter(Boolean).length,
     ignored: entries.filter((e) => e.status === '!!' && e.path !== '.prcoder/').map((e) => e.path),
   };
 }
@@ -198,11 +209,28 @@ export async function worktreeLoss(cwd) {
  * `orphaned` is how many are on no branch, tag or remote, which only a
  * detached HEAD can have: those do go with the worktree, as nothing else
  * names them once its HEAD and reflog are deleted.
+ *
+ * `onGitHub` is commits GitHub is known to have -- the pull request's head,
+ * from the poll -- which count as pushed with everything below them. A
+ * branch checked out from `refs/pull/<n>/head` needs them: that is how gh
+ * checks out a fork's pull request, and checkoutGone a `pr-<n>`, and neither
+ * leaves a remote-tracking ref, so `--remotes` alone called every commit of
+ * the pull request "on no remote" and a clean worktree of one was asked
+ * about on every quit. When none of `onGitHub` is in this clone (no poll
+ * yet, or GitHub has moved on and nothing has fetched it), such a branch
+ * counts none: its commits came from GitHub, and the branch keeps any made
+ * since. A head not in the clone is left out, since `--not` refuses a
+ * commit it does not have.
  */
-export async function commitsOnlyHere(cwd) {
+export async function commitsOnlyHere(cwd, { onGitHub = [] } = {}) {
   const count = async (...not) => Number(await text(['rev-list', '--count', 'HEAD', '--not', ...not], cwd));
-  if (!await currentBranch(cwd)) return { unpushed: 0, orphaned: await count('--branches', '--tags', '--remotes') };
-  return { unpushed: await text(['remote'], cwd) ? await count('--remotes') : 0, orphaned: 0 };
+  const branch = await currentBranch(cwd);
+  if (!branch) return { unpushed: 0, orphaned: await count('--branches', '--tags', '--remotes') };
+  if (!await text(['remote'], cwd)) return { unpushed: 0, orphaned: 0 };
+  const known = [...await commitsKnown(onGitHub.filter(Boolean), cwd)];
+  const fromPull = /^refs\/pull\/\d+\/head$/.test(await answer(['config', '--get', `branch.${branch}.merge`], cwd) ?? '');
+  if (fromPull && !known.length) return { unpushed: 0, orphaned: 0 };
+  return { unpushed: await count('--remotes', ...known), orphaned: 0 };
 }
 
 /**
@@ -214,10 +242,12 @@ export async function commitsOnlyHere(cwd) {
  * `--force`, and whoever locked it meant something by that.
  *
  * The branch is not touched. Two minutes, as a checkout gets: a removal cut
- * short leaves half a directory that git no longer lists.
+ * short leaves half a directory that git no longer lists. The quit's hard
+ * stop is set from REMOVAL_TIMEOUT (server.js), so it cannot cut one short.
  */
+export const REMOVAL_TIMEOUT = 120_000;
 export const removeWorktree = (from, where, { force = false } = {}) =>
-  run('git', ['worktree', 'remove', ...(force ? ['--force'] : []), where], { cwd: from, timeout: 120_000 });
+  run('git', ['worktree', 'remove', ...(force ? ['--force'] : []), where], { cwd: from, timeout: REMOVAL_TIMEOUT });
 
 /** Empty on a detached HEAD, which happens mid-rebase and mid-bisect. */
 export const currentBranch = (cwd) =>
@@ -458,9 +488,9 @@ export async function snapshot(cwd, remoteHead, branch, has = (rev) => hasCommit
  * changes only when someone pushes (#19). Where the answer has to be origin's
  * -- the create route pushes on it -- remoteBranchHead below still asks.
  */
-export async function trackingHead(cwd, branch) {
+export async function trackingHead(cwd, branch, remote = 'origin') {
   if (!branch) return null;
-  return answer(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`], cwd);
+  return answer(['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${branch}`], cwd);
 }
 
 /**
@@ -469,7 +499,7 @@ export async function trackingHead(cwd, branch) {
  * has to be origin's answer rather than git's memory of it. A fork PR would
  * need headRefOid instead, since its branch is not on origin at all.
  */
-export async function remoteBranchHead(cwd, branch) {
+export async function remoteBranchHead(cwd, branch, remote = 'origin') {
   if (!branch) return null;
   // The full ref path, because ls-remote's argument is a pattern matched
   // against the *tail* of a ref on slash boundaries: a bare `topic` matches
@@ -479,7 +509,7 @@ export async function remoteBranchHead(cwd, branch) {
   // Not caught. A branch origin does not have is a successful call that prints
   // nothing; a failure is a network, auth or timeout problem, and answering null
   // for it said "not pushed" -- which the create route acts on by pushing.
-  const out = await git(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], cwd);
+  const out = await git(['ls-remote', '--heads', remote, `refs/heads/${branch}`], cwd);
   return out.trim().split(/\s/)[0] || null;
 }
 
@@ -703,6 +733,29 @@ export async function checkoutPr(cwd, url, opts = {}) {
 const gone = (w, what) => new Error(`${what} is checked out in a worktree whose directory is gone, ${w.path};` +
   ' `git worktree prune` forgets it, and then this can make one');
 
+/**
+ * `dir` is where a worktree is to be made, and git still lists one there
+ * whose directory is gone: `git worktree add` refuses it as "a missing but
+ * already registered worktree", which says nothing of what to do. One on no
+ * branch is how a failed checkout for a fork's pull request is left, deleted
+ * by hand; one on another branch, a name that comes out the same in a
+ * directory (worktreeDir). Not pruned from here, as for gone.
+ */
+const lost = (dir) => new Error(`git still lists a worktree at ${dir}, whose directory is gone;` +
+  ' `git worktree prune` forgets it, and then this can make one there');
+
+/**
+ * `p` as git lists it: with its symlinks resolved, as far up as it exists.
+ * A directory not made yet has none of its own, but the home or
+ * PRCODER_WORKTREES above it can be reached through one (macOS's /var is
+ * /private/var), and git lists the resolved path.
+ */
+function listedAs(p) {
+  if (existsSync(p)) return realpathSync(p);
+  const up = path.dirname(p);
+  return up === p ? p : path.join(listedAs(up), path.basename(p));
+}
+
 /** `dir` taken by something that is not the worktree asked for: left alone, and said. */
 const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for ${what}: remove it, or move it aside`);
 
@@ -712,11 +765,12 @@ const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for $
  * `dirFor(main, branch)` (worktreeDir in cli.js). Resolves `{ path, made,
  * said }`: where it is, whether this made it, and the line to print.
  *
- * A branch this clone has is checked out as it is; one only origin has
- * becomes a local branch tracking it, fetched first; one nobody has is made
- * from origin's default branch, fetched first too, tracking nothing -- or
- * from what this clone last saw of it when origin cannot be reached, which
- * the line says. Not from HEAD: a second session is usually for other work,
+ * A branch this clone has is checked out as it is; one only origin has, or
+ * failing that the base repository's remote (`baseRemote`), becomes a local
+ * branch tracking it, fetched first; one nobody has is made
+ * from the base repository's default branch, fetched first too, tracking
+ * nothing -- or from what this clone last saw of it when it cannot be
+ * reached, which the line says. Not from HEAD: a second session is usually for other work,
  * and a branch quietly built on whatever this working copy happened to be on
  * is found out at the pull request. A stacked branch is made by hand first
  * (`git branch child parent`), and then is one this clone has.
@@ -725,8 +779,15 @@ const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for $
  * passes `check-ref-format --branch` by turning into the branch it stands
  * for, which is not the one written. A directory already at the path is not
  * taken over, whatever it is.
+ *
+ * The base repository is the one pull requests go to, and `baseRemote` the
+ * remote that names it (repoInfo's `remotes`): not always origin, which in a
+ * clone of a fork is the fork, whose default branch can be far behind or
+ * absent. `defaultBranch` is gh's answer, and undefined when gh could not be
+ * asked; then it is git's memory of the remote's HEAD, and with none of that
+ * the commit this working copy is on, as for a remote with no such branch.
  */
-export async function worktreeFor(cwd, branch, { dirFor, defaultBranch }) {
+export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemote = 'origin' }) {
   if (await text(['check-ref-format', '--branch', branch], cwd).catch(() => null) !== branch) {
     throw new Error(`${branch} is not a name a branch can have`);
   }
@@ -735,28 +796,36 @@ export async function worktreeFor(cwd, branch, { dirFor, defaultBranch }) {
   if (on?.prunable) throw gone(on, branch);
   if (on) return { path: on.path, made: false, said: `${branch} is already checked out in ${on.path}, so starting there` };
   const dir = dirFor(list[0].path, branch);
+  if (list.some((w) => w.prunable && (w.path === dir || w.path === listedAs(dir)))) throw lost(dir);
   if (existsSync(dir)) throw taken(dir, branch);
   const add = (args) => run('git', ['worktree', 'add', '-q', ...args], { cwd, timeout: 120_000 });
   if (await hasCommit(`refs/heads/${branch}`, cwd)) {
     await add([dir, branch]);
     return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}` };
   }
-  // origin's own answer where it can be had, and git's memory of it where
-  // origin cannot be asked (undefined). One origin has is fetched, and a fetch
-  // that then fails ends the run: the alternative is a new branch of a name
-  // that is already somebody's.
-  const fetch = (name) => git(['fetch', '-q', 'origin', `+refs/heads/${name}:refs/remotes/origin/${name}`], cwd);
-  const there = await remoteBranchHead(cwd, branch).catch(() => undefined);
-  if (there) await fetch(branch);
-  if (there || (there === undefined && await trackingHead(cwd, branch).catch(() => null))) {
-    await add(['--track', '-b', branch, dir, `refs/remotes/origin/${branch}`]);
-    return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}, from origin's ${branch}${there ? '' : ' as last fetched'}` };
+  // Each remote's own answer where it can be had, and git's memory of it
+  // where it cannot be asked (undefined). origin first, then the base
+  // repository's remote: in a clone of a fork origin is the fork, and a
+  // teammate's branch is on the base repository alone -- asked of origin
+  // only, it was nobody's, and a new branch of its name came off the default
+  // branch. One a remote has is fetched, and a fetch that then fails ends
+  // the run: the alternative is a new branch of a name that is already
+  // somebody's.
+  for (const remote of new Set(['origin', baseRemote])) {
+    const there = await remoteBranchHead(cwd, branch, remote).catch(() => undefined);
+    if (there) await git(['fetch', '-q', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`], cwd);
+    if (there || (there === undefined && await trackingHead(cwd, branch, remote).catch(() => null))) {
+      await add(['--track', '-b', branch, dir, `refs/remotes/${remote}/${branch}`]);
+      return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}, from ${remote}'s ${branch}${there ? '' : ' as last fetched'}` };
+    }
   }
-  const fresh = await fetch(defaultBranch).then(() => true, () => false);
-  const base = await hasCommit(`refs/remotes/origin/${defaultBranch}`, cwd) ? `refs/remotes/origin/${defaultBranch}`
-    : await hasCommit(`refs/heads/${defaultBranch}`, cwd) ? `refs/heads/${defaultBranch}` : 'HEAD';
+  const def = defaultBranch ?? (await text(['symbolic-ref', '--quiet', '--short', `refs/remotes/${baseRemote}/HEAD`], cwd)
+    .catch(() => '')).slice(baseRemote.length + 1);
+  const theirs = `refs/remotes/${baseRemote}/${def}`;
+  const fresh = Boolean(def) && await git(['fetch', '-q', baseRemote, `+refs/heads/${def}:${theirs}`], cwd).then(() => true, () => false);
+  const base = !def ? 'HEAD' : await hasCommit(theirs, cwd) ? theirs : await hasCommit(`refs/heads/${def}`, cwd) ? `refs/heads/${def}` : 'HEAD';
   const from = base === 'HEAD' ? 'the commit this working copy is on'
-    : `${base.startsWith('refs/remotes/') ? "origin's " : ''}${defaultBranch}${fresh || !base.startsWith('refs/remotes/') ? '' : ' as last fetched'}`;
+    : `${base === theirs ? `${baseRemote}'s ` : ''}${def}${fresh || base !== theirs ? '' : ' as last fetched'}`;
   await add(['--no-track', '-b', branch, dir, base]);
   return { path: dir, made: true, said: `made a worktree in ${dir} on ${branch}, a new branch from ${from}` };
 }
@@ -791,7 +860,10 @@ async function worktreeOn(cwd, p, list, repos) {
  *
  * A worktree this makes is not removed when the checkout then fails. A
  * second start may already be in it, waiting on the first's lock; and the
- * next run finds it by its directory and tries again.
+ * next run finds it by its directory and tries again. By the directory with
+ * its symlinks resolved, too, since that is how git lists it: a home or a
+ * PRCODER_WORKTREES reached through one (macOS's /var is /private/var) missed
+ * its own worktree, and refused it as something in the way.
  */
 export async function worktreeForPr(cwd, p, { dirFor, repos }) {
   const list = await worktrees(cwd);
@@ -800,7 +872,10 @@ export async function worktreeForPr(cwd, p, { dirFor, repos }) {
   if (on?.prunable) throw gone(on, `${what}'s branch, ${on.branch},`);
   if (on) return { path: on.path, made: false, said: `${what} is already checked out in ${on.path}, so starting there` };
   const dir = dirFor(list[0].path, p.isCrossRepository ? `pr-${p.number}` : p.headRefName);
-  if (list.some((w) => w.path === dir && !w.prunable)) return { path: dir, made: false, said: `starting in the worktree at ${dir}` };
+  const real = listedAs(dir);
+  const at = list.find((w) => w.path === dir || w.path === real);
+  if (at?.prunable) throw lost(dir);
+  if (at) return { path: dir, made: false, said: `starting in the worktree at ${dir}` };
   if (existsSync(dir)) throw taken(dir, what);
   await run('git', ['worktree', 'add', '-q', '--detach', dir], { cwd, timeout: 120_000 });
   return { path: dir, made: true, said: `made a worktree for ${what} in ${dir}` };

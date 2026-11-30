@@ -31,14 +31,28 @@ after(() => new Promise((res) => server.close(res)));
 // What a second prcoder asks the holder of its port. Answering from cache is
 // the contract: a probe that waited on gh would time out and the busy-port note
 // would name the wrong thing.
+// The History tab's two switches are cleared first: either one exported in
+// the shell that runs the suite (CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
+// Code's documented privacy switch) would answer `history: false`.
 test('/api/whoami answers from cache, before any poll has run', async () => {
-  const res = await fetch(`${base}/api/whoami`);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('content-type'), 'application/json');
-  assert.deepEqual(await res.json(), {
-    prcoder: true, version: VERSION, repo: process.cwd(), top: process.cwd(), branch: null, nameWithOwner: null,
-    started: { model: '', effort: '' }, history: true,
-  });
+  const env = { ...process.env };
+  delete process.env.PRCODER_NO_HISTORY;
+  delete process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY;
+  try {
+    const res = await fetch(`${base}/api/whoami`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/json');
+    assert.deepEqual(await res.json(), {
+      prcoder: true, version: VERSION, repo: process.cwd(), top: process.cwd(), branch: null, nameWithOwner: null,
+      started: { model: '', effort: '' }, history: true, tabs: 0,
+    });
+    process.env.PRCODER_NO_HISTORY = '1';
+    assert.equal((await (await fetch(`${base}/api/whoami`)).json()).history, false, 'PRCODER_NO_HISTORY turns the tab off');
+  } finally {
+    for (const k of ['PRCODER_NO_HISTORY', 'CLAUDE_CODE_SKIP_PROMPT_HISTORY']) {
+      if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k];
+    }
+  }
 });
 
 // The one route that reads outside the repo: Claude Code's own history file,
@@ -55,6 +69,7 @@ test('/api/history reads Claude Code\'s file for this working copy, and says whe
   const env = { ...process.env };
   process.env.CLAUDE_CONFIG_DIR = cfg;
   delete process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY;
+  delete process.env.PRCODER_NO_HISTORY;
   try {
     const h = await post({});
     assert.equal(h.enabled, true);
@@ -72,8 +87,9 @@ test('/api/history reads Claude Code\'s file for this working copy, and says whe
   } finally {
     process.env.CLAUDE_CONFIG_DIR = env.CLAUDE_CONFIG_DIR;
     if (env.CLAUDE_CONFIG_DIR === undefined) delete process.env.CLAUDE_CONFIG_DIR;
-    delete process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY;
-    if (env.CLAUDE_CODE_SKIP_PROMPT_HISTORY !== undefined) process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY = env.CLAUDE_CODE_SKIP_PROMPT_HISTORY;
+    for (const k of ['PRCODER_NO_HISTORY', 'CLAUDE_CODE_SKIP_PROMPT_HISTORY']) {
+      if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k];
+    }
   }
 });
 
@@ -407,6 +423,29 @@ test('a milestone read for the viewer is kept until a fresh one is asked for or 
   assert.equal(out.stays, out.other, 'another repository\'s is not forgotten');
   assert.equal(calls.length, 4, 'four reads: one per repository, the fresh one, and the one after the move');
   assert.deepEqual([out.first.repo, out.first.number, out.first.milestone.title, typeof out.first.read], ['o/kept', 4, 'Needed soon', 'number']);
+});
+
+// A read under way when a move forgets the repository's milestones may have
+// been read before the move: it answers the ask it was for, but is not kept,
+// or every look for the next few minutes would be from before the move.
+test('a milestone read that a move overtakes is answered but not kept', { skip: unix }, async () => {
+  const n = (totalCount) => ({ totalCount });
+  const answer = { data: { repository: { milestone: { number: 4, title: 'Needed soon', dueOn: null, description: '', state: 'OPEN',
+    openPulls: n(0), mergedPulls: n(0), closedPulls: n(0), openIssues: n(0), closedIssues: n(0),
+    issues: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+    pullRequests: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } } };
+  const { out, calls } = await ghCalls(`cat <<'JSON'\n${JSON.stringify(answer)}\nJSON`, async () => {
+    const reading = milestoneView('o', 'overtaken', 4, true);
+    forgetMilestoneViews('o', 'overtaken');
+    const before = await reading;
+    const after = await milestoneView('o', 'overtaken', 4, false);
+    const kept = await milestoneView('o', 'overtaken', 4, false);
+    return { before, after, kept };
+  });
+  assert.equal(out.before.milestone.title, 'Needed soon', 'the read still answers');
+  assert.notEqual(out.after, out.before, 'the look after the move is a read of its own');
+  assert.equal(out.kept, out.after, 'which is kept, as it began after the move');
+  assert.equal(calls.length, 2);
 });
 
 test('a choice is refused unless the last poll listed it for the branch', async () => {
