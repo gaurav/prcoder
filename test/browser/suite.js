@@ -3683,6 +3683,24 @@ const dropRow = (page, sel, type, number) => page.evaluate(([sel, type, number])
 const ISSUE_DRAG = 'application/x-prcoder-issue';
 const PULL_DRAG = 'application/x-prcoder-pull';
 
+// A row moved in the queue changes what is on two milestones, as the viewer's
+// own move does: the viewer reads what it shows again from GitHub, and the
+// line's pie its counts, rather than showing the lists from before the move.
+test('a move in the Issues tab reads the milestone viewer\'s list and the milestones again', { skip }, async () => {
+  const { fresh } = await issuesPage();
+  await fresh.waitForSelector(`${ML}[data-listed]`);
+  await openViewer(fresh);
+  await fresh.waitForSelector('#pr-body .ms-row');
+  await fresh.route('**/api/issue/milestone', (r) => r.fulfill({ json: { ok: true } }));
+  const freshRead = (path) => (r) => r.url().endsWith(path) && r.postDataJSON()?.fresh === true;
+  const view = fresh.waitForRequest(freshRead('/api/milestone'), { timeout: 5000 });
+  const list = fresh.waitForRequest(freshRead('/api/milestones'), { timeout: 5000 });
+  assert.equal(await dropRow(fresh, '[data-group="m:3"] summary', ISSUE_DRAG, 58), true);
+  await Promise.all([view, list]);
+  assert.deepEqual(fresh.milestoneAsks.at(-1), { number: null, fresh: true }, 'what the viewer shows, read again');
+  await fresh.close();
+});
+
 // The one write the Issues tab makes: a row dragged onto a group, or its
 // milestone picked in the opened row. The route is mocked; the move is the POST
 // it gets and the listing being read again after.

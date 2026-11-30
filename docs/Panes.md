@@ -410,7 +410,8 @@ the thing to switch to. Pressing the last one off presses the other on. Which ar
 remembered the way the pane sizes are, so a repository where the issues are what gets worked
 through can leave them on. Beside them is when the list was read, and ⟳ reads it again: it is read
 from GitHub as the viewer opens, from the server's last read of that milestone, while that is a
-few minutes old, as the picker changes, and again after a move.
+few minutes old, as the picker changes, and again after a move, from its button or the queue's
+Issues or PRs tab.
 
 The rows are in groups, headed by priority and then effort -- *High · M* -- as the `Priority:` and
 `Effort:` labels on each issue and pull request say

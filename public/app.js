@@ -996,6 +996,20 @@ const milestoneHandlers = (pr) => {
 const worktreeHandlers = () => ({ worktrees, onWorktree: pickWorktree, onWorktreeReach: reachWorktrees });
 
 /**
+ * Something moved from one milestone to another: the pull request on screen,
+ * from the viewer, or a row of the queue's Issues or PRs tab. Where it was and
+ * where it is have each changed by one: the viewer's lists, read again if it
+ * has read any or is reading one -- an answer to that is dropped now, as it may
+ * be from before the move -- and the counts the line's pie is drawn from.
+ */
+function milestonesMoved(why) {
+  const looked = views.size > 0 || viewLoading != null;
+  forgetViews();
+  if (looked && last?.pr) loadMilestone(why, viewing(last.pr), { fresh: true });
+  loadMilestones(why, true, { written: true });
+}
+
+/**
  * The pull request moved to another milestone, or off them, from the head's
  * picker. The route answers with the milestone GitHub now has, which becomes
  * the pane's, as a ticked box's body does. A refusal is a toast, and the
@@ -1015,14 +1029,7 @@ async function pickMilestone(url, number) {
   try {
     const { milestone } = await api('/api/pr/milestone', { url, number });
     if (last?.pr?.url === url) last.pr.milestone = milestone;
-    // Where it was and where it is have each changed by one: the viewer's
-    // lists, if it has read any or is reading one -- an answer to that is
-    // dropped now, as it may be from before the move -- and the counts the
-    // line's pie is drawn from.
-    const looked = views.size > 0 || viewLoading != null;
-    forgetViews();
-    if (looked && last?.pr?.url === url) loadMilestone('moved', viewing(last.pr), { fresh: true });
-    loadMilestones('moved', true, { written: true });
+    milestonesMoved('moved');
   } catch (e) {
     toast(e.message, true);
   }
@@ -1462,5 +1469,6 @@ await initQueue({
   sendToClaude, onTask: toggleTask, home: () => last?.nameWithOwner,
   onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0,
   defaultBranch: () => last?.defaultBranch, below: () => [...below.values()], onBelow: loadBelow,
+  onMoved: () => milestonesMoved('moved in the queue'),
 });
 loadStatus();

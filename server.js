@@ -645,6 +645,8 @@ const routes = {
     const { number, milestone, title } = issueMove(listing, body);
     const [owner, name] = (await repoFacts()).nameWithOwner.split('/');
     await setIssueMilestone(repo, { owner, repo: name, number }, milestone);
+    // As the viewer's own move does: what it read of the two milestones is out of date.
+    forgetMilestoneViews(owner, name);
     term.verbose(`put #${number} on ${title ? `milestone ${quote(title)}` : 'no milestone'}`);
     return { ok: true };
   },
@@ -686,6 +688,7 @@ const routes = {
     const { number, milestone, title } = pullMove(shown, body);
     const [owner, name] = (await repoFacts()).nameWithOwner.split('/');
     await setIssueMilestone(repo, { owner, repo: name, number }, milestone);
+    forgetMilestoneViews(owner, name);
     term.verbose(`put pull request #${number} on ${title ? `milestone ${quote(title)}` : 'no milestone'}`);
     return { ok: true };
   },

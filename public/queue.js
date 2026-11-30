@@ -1162,6 +1162,8 @@ async function moveRow(name, number, milestone) {
   if ((kind.row(number)?.milestone ?? null) === target) return;
   try {
     await api(kind.route, { number, milestone });
+    // The milestone viewer and the line's pie count what is on each milestone too.
+    deps.onMoved?.();
   } catch (e) {
     toast(e.message, true);
     kind.paint();
