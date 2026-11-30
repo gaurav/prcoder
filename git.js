@@ -760,6 +760,28 @@ function listedAs(p) {
 const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for ${what}: remove it, or move it aside`);
 
 /**
+ * What `--base <ref>` names, as `{ rev, from }`: the commit to make a new
+ * branch from, and how the line prcoder prints says it. A branch this clone
+ * has, first -- what a stack sits on is usually your own work, perhaps not
+ * pushed -- then a branch one of `remotes` has, fetched first, or as last
+ * fetched when the remote cannot be asked; then anything git takes for a
+ * commit (a tag, an oid, `origin/topic`). Nothing of that is refused, not
+ * guessed at.
+ */
+async function baseCommit(cwd, ref, remotes) {
+  if (await hasCommit(`refs/heads/${ref}`, cwd)) return { rev: `refs/heads/${ref}`, from: ref };
+  for (const remote of remotes) {
+    const there = await remoteBranchHead(cwd, ref, remote).catch(() => undefined);
+    if (there) await git(['fetch', '-q', remote, `+refs/heads/${ref}:refs/remotes/${remote}/${ref}`], cwd);
+    if (there || (there === undefined && await trackingHead(cwd, ref, remote).catch(() => null))) {
+      return { rev: `refs/remotes/${remote}/${ref}`, from: `${remote}'s ${ref}${there ? '' : ' as last fetched'}` };
+    }
+  }
+  if (await hasCommit(ref, cwd)) return { rev: ref, from: ref };
+  throw new Error(`${ref} is not a branch, tag or commit here or on ${[...remotes].join(' or ')}`);
+}
+
+/**
  * The working copy for `prcoder --worktree <branch>`: the one `branch` is
  * already checked out in, the main one included, or a new worktree on it at
  * `dirFor(main, branch)` (worktreeDir in cli.js). Resolves `{ path, made,
@@ -772,8 +794,12 @@ const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for $
  * nothing -- or from what this clone last saw of it when it cannot be
  * reached, which the line says. Not from HEAD: a second session is usually for other work,
  * and a branch quietly built on whatever this working copy happened to be on
- * is found out at the pull request. A stacked branch is made by hand first
- * (`git branch child parent`), and then is one this clone has.
+ * is found out at the pull request. A stacked branch names what it is
+ * stacked on as `base` (`--base`), resolved by baseCommit and made from it
+ * instead, tracking nothing. A branch that is there already is used only if
+ * `base` is in its history, so the same command run twice starts in the
+ * same worktree; one built on something else is refused, since --base would
+ * otherwise be taken and ignored.
  *
  * The name is held to git's own rule, and to being a plain name: `@{-1}`
  * passes `check-ref-format --branch` by turning into the branch it stands
@@ -787,19 +813,28 @@ const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for $
  * asked; then it is git's memory of the remote's HEAD, and with none of that
  * the commit this working copy is on, as for a remote with no such branch.
  */
-export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemote = 'origin' }) {
+export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemote = 'origin', base }) {
   if (await text(['check-ref-format', '--branch', branch], cwd).catch(() => null) !== branch) {
     throw new Error(`${branch} is not a name a branch can have`);
   }
+  const stacked = base === undefined ? null : await baseCommit(cwd, base, new Set(['origin', baseRemote]));
+  // 1 is "no"; both commits are known here, so 128 would be a real failure.
+  const builtOn = async (rev) => {
+    if (stacked && !await asks(['merge-base', '--is-ancestor', stacked.rev, rev], cwd)) {
+      throw new Error(`${branch} already exists, and is not built on ${base}; --base is for a new branch`);
+    }
+  };
   const list = await worktrees(cwd);
   const on = list.find((w) => w.branch === branch);
   if (on?.prunable) throw gone(on, branch);
+  if (on) await builtOn(`refs/heads/${branch}`);
   if (on) return { path: on.path, made: false, said: `${branch} is already checked out in ${on.path}, so starting there` };
   const dir = dirFor(list[0].path, branch);
   if (list.some((w) => w.prunable && (w.path === dir || w.path === listedAs(dir)))) throw lost(dir);
   if (existsSync(dir)) throw taken(dir, branch);
   const add = (args) => run('git', ['worktree', 'add', '-q', ...args], { cwd, timeout: 120_000 });
   if (await hasCommit(`refs/heads/${branch}`, cwd)) {
+    await builtOn(`refs/heads/${branch}`);
     await add([dir, branch]);
     return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}` };
   }
@@ -815,18 +850,23 @@ export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemo
     const there = await remoteBranchHead(cwd, branch, remote).catch(() => undefined);
     if (there) await git(['fetch', '-q', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`], cwd);
     if (there || (there === undefined && await trackingHead(cwd, branch, remote).catch(() => null))) {
+      await builtOn(`refs/remotes/${remote}/${branch}`);
       await add(['--track', '-b', branch, dir, `refs/remotes/${remote}/${branch}`]);
       return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}, from ${remote}'s ${branch}${there ? '' : ' as last fetched'}` };
     }
+  }
+  if (stacked) {
+    await add(['--no-track', '-b', branch, dir, stacked.rev]);
+    return { path: dir, made: true, said: `made a worktree in ${dir} on ${branch}, a new branch from ${stacked.from}` };
   }
   const def = defaultBranch ?? (await text(['symbolic-ref', '--quiet', '--short', `refs/remotes/${baseRemote}/HEAD`], cwd)
     .catch(() => '')).slice(baseRemote.length + 1);
   const theirs = `refs/remotes/${baseRemote}/${def}`;
   const fresh = Boolean(def) && await git(['fetch', '-q', baseRemote, `+refs/heads/${def}:${theirs}`], cwd).then(() => true, () => false);
-  const base = !def ? 'HEAD' : await hasCommit(theirs, cwd) ? theirs : await hasCommit(`refs/heads/${def}`, cwd) ? `refs/heads/${def}` : 'HEAD';
-  const from = base === 'HEAD' ? 'the commit this working copy is on'
-    : `${base === theirs ? `${baseRemote}'s ` : ''}${def}${fresh || base !== theirs ? '' : ' as last fetched'}`;
-  await add(['--no-track', '-b', branch, dir, base]);
+  const start = !def ? 'HEAD' : await hasCommit(theirs, cwd) ? theirs : await hasCommit(`refs/heads/${def}`, cwd) ? `refs/heads/${def}` : 'HEAD';
+  const from = start === 'HEAD' ? 'the commit this working copy is on'
+    : `${start === theirs ? `${baseRemote}'s ` : ''}${def}${fresh || start !== theirs ? '' : ' as last fetched'}`;
+  await add(['--no-track', '-b', branch, dir, start]);
   return { path: dir, made: true, said: `made a worktree in ${dir} on ${branch}, a new branch from ${from}` };
 }
 

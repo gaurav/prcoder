@@ -401,6 +401,71 @@ test('a worktree for a branch is the one it is checked out in, or a new one on i
 // `prcoder --worktree <pr>` up to the checkout, which is startOnPr's in the
 // directory this answers: the working copy already on the pull request, by
 // its branch's name or its config, or a worktree at its directory.
+// `prcoder --worktree <branch> --base <ref>`: a new branch made from the
+// base -- a local branch first, then one origin has, then any commit -- and
+// an existing branch used only when the base is already in its history.
+test('a worktree for a new branch with a base is made from that base', { skip: unix }, async () => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-wtbase-')));
+  const work = path.join(dir, 'work');
+  const hub = path.join(dir, 'hub.git');
+  const run = (...args) => testGit(work, ...args);
+  const out = async (cwd, ...args) => (await testGit(cwd, ...args)).stdout.trim();
+  const dirFor = (main, name) => path.join(dir, 'made', name.replace(/\W+/g, '-'));
+  const opts = (base) => ({ dirFor, defaultBranch: 'main', base });
+  const at = (name) => dirFor(work, name);
+  const noUpstream = (cwd) => assert.rejects(testGit(cwd, 'rev-parse', '--abbrev-ref', '@{upstream}'), /no upstream/);
+  try {
+    await git('git', ['init', '-q', '--bare', '-b', 'main', hub]);
+    await git('git', ['init', '-q', '-b', 'main', work]);
+    await run('commit', '-q', '--allow-empty', '-m', 'one');
+    await run('remote', 'add', 'origin', hub);
+    await run('push', '-q', 'origin', 'main');
+    // A parent with a commit no remote has, and one only origin has.
+    await run('checkout', '-q', '-b', 'parent');
+    await run('commit', '-q', '--allow-empty', '-m', 'parent, unpushed');
+    const parent = await out(work, 'rev-parse', 'HEAD');
+    await run('push', '-q', 'origin', 'HEAD:theirs');
+    await run('commit', '-q', '--allow-empty', '-m', 'on theirs only');
+    await run('push', '-q', 'origin', 'HEAD:theirs');
+    const theirs = await out(work, 'rev-parse', 'HEAD');
+    await run('reset', '-q', '--hard', parent);
+    await run('update-ref', '-d', 'refs/remotes/origin/theirs');
+    await run('tag', 'v1', 'main');
+    await run('checkout', '-q', 'main');
+    await withGh(() => 'exit 9', async () => {
+      // A local branch, unpushed commit and all, tracking nothing.
+      assert.deepEqual(await worktreeFor(work, 'child', opts('parent')),
+        { path: at('child'), made: true, said: `made a worktree in ${at('child')} on child, a new branch from parent` });
+      assert.equal(await out(at('child'), 'rev-parse', 'HEAD'), parent);
+      await noUpstream(at('child'));
+      // The same command again: the base is in its history, so it starts there.
+      assert.equal((await worktreeFor(work, 'child', opts('parent'))).made, false);
+      // A branch only origin has: fetched, and made from as origin has it.
+      assert.equal((await worktreeFor(work, 'on-theirs', opts('theirs'))).said,
+        `made a worktree in ${at('on-theirs')} on on-theirs, a new branch from origin's theirs`);
+      assert.equal(await out(at('on-theirs'), 'rev-parse', 'HEAD'), theirs);
+      await noUpstream(at('on-theirs'));
+      // A tag, and a commit by its oid.
+      assert.match((await worktreeFor(work, 'from-tag', opts('v1'))).said, /a new branch from v1$/);
+      assert.equal(await out(at('from-tag'), 'rev-parse', 'HEAD'), await out(work, 'rev-parse', 'main'));
+      await worktreeFor(work, 'from-oid', opts(theirs));
+      assert.equal(await out(at('from-oid'), 'rev-parse', 'HEAD'), theirs);
+      // Nothing of that name: refused, and nothing made.
+      await assert.rejects(worktreeFor(work, 'nowhere', opts('no-such')), { message: 'no-such is not a branch, tag or commit here or on origin' });
+      await assert.rejects(fs.access(at('nowhere')), { code: 'ENOENT' });
+      // A branch that is there already and not built on the base, local or checked out.
+      await run('branch', 'old', 'main');
+      for (const name of ['old', 'main']) {
+        await assert.rejects(worktreeFor(work, name, opts('parent')), { message: `${name} already exists, and is not built on parent; --base is for a new branch` });
+      }
+      // One built on it is fine.
+      assert.equal((await worktreeFor(work, 'old', opts('v1'))).made, true);
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('a worktree for a pull request is the one on its branch, or one made at its directory', { skip: unix }, async () => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-wtpr-')));
   const work = path.join(dir, 'work');
