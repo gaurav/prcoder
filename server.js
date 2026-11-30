@@ -386,12 +386,13 @@ let listing = null;
 let pulls = null;
 let pullsFromGitHub = null;
 
-// What the PR pane's milestone picker was last offered, by repository
+// What the milestone viewer's picker was last offered, by repository
 // (`owner/name`): `{ at, list }`, with `at` when it was read from GitHub. A
 // page load or a move to another repository is answered from here while it is
 // younger than PICKER_LIST_FOR, so each one is not a gh call of its own; the
-// picker asks for a fresh read as the pointer or the focus reaches it. And a
-// pick is held to it (pickerMove), as the tabs' moves are to their listings.
+// page asks for a fresh read as the pointer or the focus reaches the milestone
+// line, or the picker opens. And a move is held to it (pickerMove), as the
+// tabs' moves are to their listings.
 const pickerLists = new Map();
 const PICKER_LIST_FOR = 5 * 60_000;
 
@@ -804,10 +805,10 @@ const routes = {
 
   /**
    * The open milestones of the repository the pull request on screen is in,
-   * for the PR pane's milestone picker, with that repository as `repo` so the
-   * page can tell an answer about a pull request it has since left. The pull
-   * request's repository, not the clone's: a fork's pull request into its
-   * parent is on the parent's milestones. The list this process last read for
+   * for the milestone viewer's picker and the milestone line's pie, with that
+   * repository as `repo` so the page can tell an answer about a pull request
+   * it has since left. The pull request's repository, not the clone's: a
+   * fork's pull request into its parent is on the parent's milestones. The list this process last read for
    * that repository while it is fresh enough (pickerList), and GitHub's now
    * with `fresh`. Unlocked (UNLOCKED), as the Issues tab's listing is.
    */

@@ -807,16 +807,17 @@ switcher.addEventListener('pointerenter', () => reachSwitcher('pointer reached t
 switcher.addEventListener('focus', () => reachSwitcher('switcher focused'));
 
 // The open milestones of the repository the pull request on screen is in, for
-// the head's milestone picker: `{ repo, list }`, or null before one lands. Read
-// when that repository changes (`milestonesFor`), which the server answers from
-// its last read of it while that is a few minutes old, so a reload or a move
-// back is not a gh call; and read from GitHub as the pointer or the focus
-// reaches the picker or its list opens, not within ten seconds of the last one
+// the milestone viewer's picker and the counts the head's milestone line draws
+// its pie from: `{ repo, list }`, or null before one lands. Read when that
+// repository changes (`milestonesFor`), which the server answers from its last
+// read of it while that is a few minutes old, so a reload or a move back is not
+// a gh call; and read from GitHub as the pointer or the focus reaches the line
+// or the viewer's picker opens its list, not within ten seconds of the last one
 // that landed -- the switcher's rule, for the same reason: a milestone made on
 // GitHub since is there to pick. Not only on reach: a list opened faster than
-// that read would offer nothing but none and the pull request's own. A failed read keeps
-// what we had, and the picker still has the pull request's own milestone and
-// none; reaching for it tries again. There is one read at a time, so the pane
+// that read would offer nothing but none and the pull request's own. A failed
+// read keeps what we had, and the picker still has the pull request's own
+// milestone and none; reaching for it tries again. There is one read at a time, so the pane
 // moving to another repository during one waits for it to end, whatever its
 // answer, and then asks about that one.
 //
@@ -1016,17 +1017,18 @@ function milestonesMoved(why) {
 }
 
 /**
- * The pull request moved to another milestone, or off them, from the head's
- * picker. The route answers with the milestone GitHub now has, which becomes
- * the pane's, as a ticked box's body does. A refusal is a toast, and the
- * picker is put back to where the pull request still is. `url` is the pull
- * request the picker was drawn for, not `last`'s: that is the one a poll has
- * moved the pane to, and sending it would pass the server's check that the
- * pick is about the pull request on screen, and move the wrong one.
+ * The pull request moved to another milestone, or off them, by the milestone
+ * viewer's button (Move it here, Add it here, Take it off). The route answers
+ * with the milestone GitHub now has, which becomes the pane's, as a ticked
+ * box's body does. A refusal is a toast, and the pull request stays where it
+ * was. `url` is the pull request the button was drawn for, not `last`'s: that
+ * is the one a poll has moved the pane to, and sending it would pass the
+ * server's check that the move is about the pull request on screen, and move
+ * the wrong one.
  *
- * `picking` is the pick on its way, here and in the draw key rather than a
- * `disabled` on its button, which the next repaint would replace with an
- * enabled picker on the old milestone, as if the pick had been undone.
+ * `picking` is the move on its way, here and in the draw key rather than a
+ * `disabled` on the button, which the next repaint would replace with an
+ * enabled one, as if the move had been undone.
  */
 let picking = null;
 async function pickMilestone(url, number) {
