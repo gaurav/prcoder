@@ -753,7 +753,10 @@ const routes = {
     // rather than trusting a sync verdict computed without a remote head.
     const pushed = !(await remoteBranchHead(repo, branch));
     if (pushed) await pushBranch(repo);
-    return { url: compareUrl(facts.nameWithOwner, facts.defaultBranch, branch, await originOwner(repo)), pushed };
+    // After the push, so a branch pushed just now is on origin for the walk.
+    const owner = await originOwner(repo);
+    const base = await compareBase(branch, facts, owner);
+    return { url: compareUrl(facts.nameWithOwner, base, branch, owner), pushed, base };
   },
 
   /**
@@ -1384,10 +1387,43 @@ async function openGithub() {
   const choice = await choiceFor(branch, repos);
   const found = await serial(() => findPrs(branch, facts, { has: (oids) => commitsKnown(oids, repo), checks: false, chosen: choice, fresh: true }));
   const url = pickPr(found, { head, chosen: choice, shown: pr?.url, repos })?.url;
+  const owner = await originOwner(repo);
   openBrowser(githubUrl({
     prUrl: url, nameWithOwner, defaultBranch, branch,
-    pushed: Boolean(await trackingHead(repo, branch)), owner: await originOwner(repo),
+    pushed: Boolean(await trackingHead(repo, branch)), owner,
+    base: url || !branch || branch === defaultBranch ? defaultBranch : await compareBase(branch, facts, owner),
   }));
+}
+
+/**
+ * What a new pull request from `branch` is compared against: the branch it is
+ * built on, as the Stack tab and the branch-only pane find it (branchesBelow,
+ * walking from HEAD), and the default branch when it was cut from that or git
+ * cannot say. Without it, a branch stacked on another (`--worktree <b> --base
+ * <ref>`) opened a pull request against the default branch, carrying every
+ * commit of the branch below.
+ *
+ * The open pull requests break the walk's ties, as they do for /api/below:
+ * the PRs tab's listing, or `.prcoder/pulls.json` of any age, since a head
+ * and base change rarely; none is git alone. A walk that fails is the default
+ * branch, which is what a compare page was before.
+ *
+ * ponytail: origin only. The walk reads `refs/remotes/origin`, and the compare
+ * page is the base repository's, so in a clone of a fork (`owner` not the base
+ * repository's) a branch of the fork's would be a base GitHub cannot find:
+ * the default branch there, until #143.
+ */
+async function compareBase(branch, { nameWithOwner, defaultBranch }, owner) {
+  if (owner?.toLowerCase() !== nameWithOwner.split('/')[0].toLowerCase()) return defaultBranch;
+  try {
+    const listed = pulls ?? await readPulls(repo, nameWithOwner).catch(() => null);
+    const prs = (listed?.pulls ?? []).filter((p) => !p.isCrossRepository)
+      .map(({ headRefName, baseRefName }) => ({ headRefName, baseRefName }));
+    return (await branchesBelow(repo, branch, defaultBranch, { current: true, prs })).names[0] ?? defaultBranch;
+  } catch (e) {
+    term.debug(`compared against ${defaultBranch}, not the branch below ${branch}: ${e.message}`);
+    return defaultBranch;
+  }
 }
 
 // `t` and `f`: a terminal, or the file manager, on the repo. Detached like the
