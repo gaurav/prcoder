@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  toggleTask, taskLines, refs, wholeRef, resolveRef, printable, fences, TASK, HEADING, blocks, sectionize,
+  toggleTask, taskLines, refs, wholeRef, resolveRef, printable, fences, TASK, HEADING, blocks, sectionize, opensUnasked,
 } from '../public/tasks.js';
 
 // --- checkboxes in the description ---
@@ -520,4 +520,32 @@ test('the short form is only this repo, once the repo is known', () => {
 test('printable makes every run of control characters one space', () => {
   assert.equal(printable('a\r\nb\u001b[2Jc\u009bd\u007fe'), 'a b [2Jc d e');
   assert.equal(printable('plain — text'), 'plain — text');
+});
+
+// --- terminal hyperlinks ---
+
+test('a terminal link opens unasked when it shows its target or is a github.com PR, issue or commit without a query', () => {
+  const pr = 'https://github.com/NCATSTranslator/Babel/pull/1161';
+  assert.equal(opensUnasked(pr, '#1161'), true);
+  assert.equal(opensUnasked(`${pr}#issuecomment-1`, 'a comment'), true);
+  assert.equal(opensUnasked(`${pr}/files`, 'files'), true);
+  assert.equal(opensUnasked(`${pr}.diff`, 'diff'), true);
+  assert.equal(opensUnasked('https://github.com/a/b/issues/7', '#7'), true);
+  assert.equal(opensUnasked('https://github.com/a/b/commit/0123abc', '0123abc'), true);
+  // Asks: a github.com path that downloads, or anything else that isn't one of those pages.
+  for (const path of ['a/x/releases/download/v1/setup.pkg', 'a/x/archive/refs/heads/main.zip',
+    'a/x/raw/main/setup.sh', 'user-attachments/files/1/setup.zip', 'a/x/actions/runs/1/artifacts/2',
+    'a/x', 'a/x/pull/1/../../releases/download/v1/setup.pkg', 'a/x/pull/1/%2e%2e/%2e%2e/archive/main.zip']) {
+    assert.equal(opensUnasked(`https://github.com/${path}`, '#1161'), false, path);
+  }
+  assert.equal(opensUnasked('https://example.com/x', 'https://example.com/x '), true);
+  // Asks: another host behind other text, a query, http, a lookalike host, userinfo.
+  assert.equal(opensUnasked('https://example.com/x', '#1161'), false);
+  assert.equal(opensUnasked('https://github.com/login/oauth/authorize?client_id=x', 'docs'), false);
+  assert.equal(opensUnasked('http://github.com/a/b/pull/1', 'b'), false);
+  assert.equal(opensUnasked('https://github.com.evil.example/a/b/pull/1', 'a'), false);
+  assert.equal(opensUnasked('https://github.com:8443/a/b/pull/1', 'a'), false);
+  assert.equal(opensUnasked('https://u@github.com/a/b/pull/1', 'a'), false);
+  assert.equal(opensUnasked('https://:p@github.com/a/b/pull/1', 'a'), false);
+  assert.equal(opensUnasked('not a url', 'x'), false);
 });

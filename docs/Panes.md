@@ -509,7 +509,13 @@ showing what you were looking at after the next push.
 
 The real `claude` binary in a PTY, so Escape still interrupts, slash commands still work,
 permission prompts still appear, and typing while Claude is mid-turn queues the message the way it
-always has. Links Claude prints are clickable. The tab's favicon is a red octagon while Claude is
+always has. Links Claude prints are clickable. A bare URL opens on a click, and so does a link
+drawn as other text (an OSC 8 hyperlink, which is how Claude Code prints a pull request's `#N`)
+when it goes to a pull request, issue or commit on github.com; any other such link asks first,
+naming where it goes and what the terminal shows it as. A link that wraps onto a second line can
+ask even when its text is its own URL, since each line of it is checked on its own; why the rest
+of github.com asks is in [Security.md](Security.md#links-in-the-coding-agents-pane).
+The tab's favicon is a red octagon while Claude is
 working and a green square when it is idle, read from the timing of the PTY's output (Design.md says why only the
 timing). A tab the browser unloaded comes back with a new session, since the old one died with the
 socket; the tab says so in a notice that links to Ports.md, where keeping tab unloaders off prcoder

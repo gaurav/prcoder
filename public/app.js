@@ -10,8 +10,8 @@ import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed
 import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
 import { historyStale, lastPrompt } from './history.js';
 import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
+import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping } from './keys.js';
-import { printable } from './tasks.js';
 import { fold, folded, canFold } from './folds.js';
 import './panes.js';   // draggable pane gutters; nothing here calls into it
 
@@ -20,6 +20,21 @@ const term = new Terminal({
   fontSize: 14,   // one step up from the default, matching the panes' 14px body
   cursorBlink: true,
   theme: { background: '#1c1f26', foreground: '#d5d9e0' },
+  // OSC 8 hyperlinks, which Claude Code prints its PR links as. Without this
+  // xterm confirm()s every one; opensUnasked in tasks.js says which skip that.
+  // xterm drops non-http(s) targets before they get here.
+  linkHandler: {
+    activate(_e, uri, { start, end }) {
+      // The range is 1-based and inclusive, one line of it: a link that wraps
+      // arrives a line at a time, and each part asks, even one whose text is its
+      // own URL, since one line holds only part of that. So the question says
+      // what the text is and leaves the judging to whoever reads it.
+      const shown = term.buffer.active.getLine(start.y - 1)?.translateToString(true, start.x - 1, end.x) ?? '';
+      if (opensUnasked(uri, shown) || confirm(`Open ${uri}?\n\nThe terminal shows this link as "${shown}".`)) {
+        window.open(uri, '_blank', 'noopener');
+      }
+    },
+  },
   // Claude Code's fullscreen view turns on mouse reporting (?1000h, ?1002h,
   // ?1003h, ?1006h, read from 2.1.330's output on 2026-11-22, and
   // tools/tui-probe.mjs notes whether it still does), and then a drag
