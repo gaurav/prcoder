@@ -408,6 +408,22 @@ test('prcoder list puts the heading on stderr and the rows on stdout, cuts nothi
     });
     assert.deepEqual(got.find((r) => r.number === 170).builtOn, ['#163', '#159', 'main']);
     assert.equal(got.find((r) => r.number === 170).state, 'stacked');
+    // By milestone, the sections' headings and the blank line between them
+    // are for a reader too: before, they went to stdout among the rows, so
+    // fzf offered a heading and `wc -l` counted it.
+    await writePulls(dir, 'gaurav/prcoder', { total: pulls.length, milestones: [{ number: 7, title: 'Release', dueOn: null }],
+      pulls: pulls.map((p) => ({ ...p, milestone: p.number === 173 ? 7 : null })) });
+    const [byOut, byErr] = [stream(false), stream(false)];
+    await printPulls(dir, facts, { view: { group: 'milestone' }, output: byOut, errors: byErr });
+    assert.ok(byOut.text.trimEnd().split('\n').every((l) => /^[ ›] #\d+ /.test(l)), byOut.text);
+    assert.equal(byOut.text.trimEnd().split('\n').length, 6);
+    assert.match(byErr.text, /\nNo milestone {2}\(5\)\n\nRelease {2}\(1\)\n$/);
+    // Nothing open is nothing on stdout, as --json is [].
+    await writePulls(dir, 'gaurav/prcoder', { total: 0, milestones: [], pulls: [] });
+    const [noneOut, noneErr] = [stream(false), stream(false)];
+    await printPulls(dir, facts, { output: noneOut, errors: noneErr });
+    assert.equal(noneOut.text, '');
+    assert.match(noneErr.text, /\nnone\n$/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

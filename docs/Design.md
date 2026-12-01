@@ -254,7 +254,8 @@ are checked when the flags are parsed, so a misspelt effort is refused before gh
 than answered with an empty list. For anything the filters do not reach, `--json` is the interface
 to pipe from, not the text: the columns change as the list gets better (effort and priority come
 and go by whether anything is labelled), and a script reading them would break with it. The text
-still pipes cleanly for a person's grep or fzf, since the heading goes to stderr.
+still pipes cleanly for a person's grep or fzf, since everything but the rows -- the heading,
+a milestone's heading -- goes to stderr.
 
 The PRs tab need not keep up with them. `list` and `choose` are for picking and piping at the
 command line, and the tab for working through the pull requests beside a session; the tab lacks

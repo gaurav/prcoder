@@ -215,8 +215,8 @@ function record(p, depth, under, milestones, here) {
 
 /**
  * What `prcoder list` prints, and `prcoder choose` prints and offers, from a
- * listing as readPulls or repoPulls has it: `{ lines, head, rows, records,
- * pick, why }`.
+ * listing as readPulls or repoPulls has it: `{ lines, rowLines, rows,
+ * records, pick, why }`.
  * `lines` are term.js lines (styled() renders them); `rows` is stackOrder
  * over the pull requests with its stacks in their roots' order (rootsInOrder,
  * as the tab's by-stack view puts them), in `view.sort`'s order (sortFor;
@@ -230,8 +230,10 @@ function record(p, depth, under, milestones, here) {
  * does not match them, before the walk: a pull request whose base is left out
  * is a root, and says what it is built on as any root does.
  *
- * `head` is how many of `lines` come before the first row, and `records` is
- * each row as `list --json` gives it (record).
+ * `rowLines` is the indices in `lines` that are rows, and `records` is each
+ * row as `list --json` gives it (record). Everything else -- the heading, its
+ * notes, the column names, a milestone's heading and the blank line before
+ * it, `none` -- is for a reader, and `list` sends it to stderr.
  *
  * `pick` is the row Enter takes, and `why` says why. In the default order it
  * is the deepest one and the most recently updated of those, since the
@@ -276,11 +278,9 @@ export function listLines(listing, { nameWithOwner, branch, tracked = null, defa
     filters.length > 0 && `${shown.length} of ${all.length} with ${filters.map((f) => `${f.key}=${f.values.map((v) => v.replaceAll(',', '\\,')).join(',')}`).join(' ')}.`,
     '',
   ].filter((l) => l !== false);
-  // Where the rows start, after the heading, its notes and the column names:
-  // `list` sends what is above to stderr, so a pipe gets the rows alone.
-  let head = lines.length;
+  const rowLines = new Set();
   const records = rows.map(({ pr: p, depth }) => record(p, depth, unders.get(p.number), byNumber, here(p)));
-  if (!rows.length) return { lines: [...lines, 'none'], head, rows, records, pick: null, why: '' };
+  if (!rows.length) return { lines: [...lines, 'none'], rowLines, rows, records, pick: null, why: '' };
   // The columns before the title, each `[label, cell(row) -> { text, style }]`.
   // Effort and priority are there only when some row has one recorded, so a
   // repository that does not label them pays no columns for it; an older
@@ -312,7 +312,6 @@ export function listLines(listing, { nameWithOwner, branch, tracked = null, defa
   const widths = columns.map(([name], i) => Math.max(named ? name.length : 0, ...rows.map((r) => span(cells.get(r)[i].text))));
   const pad = (text, i) => text + ' '.repeat(widths[i] - span(text));
   if (named) lines.push({ text: `  ${columns.map(([name], i) => `${pad(name, i)}  `).join('')}title`, style: 'dim' });
-  head = lines.length;
   const row = (r) => {
     const { pr: p, depth } = r;
     const base = builtOn(unders.get(p.number), depth);
@@ -326,12 +325,12 @@ export function listLines(listing, { nameWithOwner, branch, tracked = null, defa
   };
   parts.forEach((part, i) => {
     if (part.milestone !== undefined) lines.push(...(i ? [''] : []), sectionHead(part, now));
-    lines.push(...part.rows.map(row));
+    for (const r of part.rows) rowLines.add(lines.push(row(r)) - 1);
   });
   const newer = (a, b) => Date.parse(a.pr.updatedAt) > Date.parse(b.pr.updatedAt);
   const pick = ordered ? rows[0] : rows.reduce((best, r) => (r.depth > best.depth || (r.depth === best.depth && newer(r, best)) ? r : best), rows[0]);
   const why = ordered ? 'the first listed' : pick.depth ? 'the deepest' : 'the most recently updated';
-  return { lines, head, rows, records, pick, why };
+  return { lines, rowLines, rows, records, pick, why };
 }
 
 /**
@@ -376,9 +375,11 @@ async function bareBases(repo, pulls, defaultBranch) {
 }
 
 /**
- * `prcoder list`: the list choosePr asks from, and no question. The heading
- * and its notes go to `errors` and the rows to `output`, so `prcoder list |
- * fzf` or `| wc -l` is given rows alone; on a terminal the two read as one.
+ * `prcoder list`: the list choosePr asks from, and no question. The rows go
+ * to `output` and every other line -- the heading and its notes, the column
+ * names, a milestone's heading, `none` -- to `errors` (listLines's rowLines),
+ * so `prcoder list | fzf` or `| wc -l` is given rows alone, by milestone too,
+ * and nothing at all with nothing open; on a terminal the two read as one.
  * Piped, the titles are not cut, since nothing wraps there and a grep wants
  * the whole of one; colour goes as it does for every line (term.js). `json`
  * prints the rows as listLines's records instead, in the order listed, which
@@ -400,7 +401,7 @@ export async function printPulls(repo, facts, { view = {}, json = false, output 
   // styled() colours by whether stdout is a terminal; each stream here is
   // asked for itself, so a heading sent to a file gets no escapes.
   got.lines.forEach((l, i) => {
-    const to = i < got.head ? errors : output;
+    const to = got.rowLines.has(i) ? output : errors;
     to.write(`${styled(to.isTTY ? l : plain(l), width)}\n`);
   });
   return got;

@@ -199,8 +199,10 @@ PRCoder v0.2  (5)
   #182  M     S       Medium    conflicts    4 days ago   Park a half-written prompt on the queue: ⤓ and Alt+Q add…
 ```
 
-`prcoder list` writes the heading, its notes and the column names to stderr and the rows to
-stdout, so `prcoder list | fzf` or `| wc -l` sees rows alone; on a terminal the two read as one.
+`prcoder list` writes the rows to stdout and everything else to stderr -- the heading, its notes,
+the column names, each milestone's heading and the blank line before it, and `none` -- so
+`prcoder list | fzf` or `| wc -l` sees rows alone, whatever the grouping, and nothing at all when
+nothing is open; on a terminal the two read as one.
 Piped, a title is not cut to a width, and neither stream is coloured unless it is a terminal
 itself. For a script, **`--json`** prints the rows as a JSON array in the order listed, each with
 the fields `--filter` names and the rest a script would act on (`url`, `headRefName`, `here`,

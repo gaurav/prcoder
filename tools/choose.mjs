@@ -64,6 +64,11 @@ const piped = await run('node', ['server.js', 'list'], { cwd: repo, env });
 console.log('rows only:   ', !piped.stdout.includes('Open pull requests') && piped.stderr.includes('Open pull requests'));
 console.log('no escapes:  ', !piped.stdout.includes('\x1b'));
 console.log('widest row:  ', Math.max(...piped.stdout.split('\n').map((l) => l.length)), 'columns (uncut)');
+// By milestone too: the sections' headings go to stderr with the rest.
+const grouped = await run('node', ['server.js', 'list', '--group=milestone'], { cwd: repo, env });
+console.log('grouped rows:', grouped.stdout.split('\n').filter(Boolean).every((l) => /^[ ›] +#\d+ /.test(l)) ? 'rows only' : '(WRONG: a heading on stdout)');
+// A row a line, and none with nothing open: '' splits to one empty line.
 const json = JSON.parse((await run('node', ['server.js', 'list', '--json'], { cwd: repo, env })).stdout);
-console.log('json rows:   ', json.length, json.length === piped.stdout.trimEnd().split('\n').length ? '(one per row)' : '(WRONG: not one per row)');
+const rowCount = piped.stdout.split('\n').filter(Boolean).length;
+console.log('json rows:   ', json.length, json.length === rowCount ? '(one per row)' : '(WRONG: not one per row)');
 process.exit(0);

@@ -123,7 +123,8 @@ checkout` of your working copy; a pick is seen through by hand, in a clone under
 is not the branch you are on. Its `prompt shown` reads false with uncommitted work on a branch no
 pull request is open for, since the question then offers nothing in brackets. It then runs `prcoder
 list`, which checks nothing out and is safe here: by effort and milestone in the PTY, then piped,
-checking that stdout has rows alone, uncut and uncoloured, and that `--json` gives one record a row.
+checking that stdout has rows alone, uncut and uncoloured, grouped by milestone as well, and that
+`--json` gives one record a row.
 
 **`node tools/firefox-runner/probe.mjs`** is not a driver and boots no server. It asks only whether
 anything on this machine can start Firefox, with and without the workaround, and is worth running
