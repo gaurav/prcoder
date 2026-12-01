@@ -1772,6 +1772,16 @@ if (import.meta.main) {
     // lines to stderr, as stdout is the rows.
     term.logTo(process.stderr);
     if (cli.verbose) term.setVerbosity(cli.verbose);
+    // A reader that stops early -- `| head`, an fzf picked from -- closes the
+    // pipe, and the next write fails with EPIPE. With no listener that was an
+    // uncaught error and a stack trace; it is the reader saying it has enough,
+    // so the list ends there, as a success. Anything else is still a failure.
+    for (const s of [process.stdout, process.stderr]) {
+      s.on('error', (e) => {
+        if (e.code === 'EPIPE') process.exit(0);
+        throw e;
+      });
+    }
     const drained = (s) => new Promise((resolve) => s.write('', resolve));
     try {
       await printPulls(repo, await repoFacts(), { view: cli.view, json: cli.json });

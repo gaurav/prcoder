@@ -1095,3 +1095,21 @@ test('prcoder list -vv narrates on stderr and keeps stdout to the rows', { skip:
   assert.match(out.stderr, /gh repo view .* ok \d+ms/);
   assert.deepEqual(out.stdout.trimEnd().split('\n').map((l) => l.match(/^ +#(\d+) /)?.[1]), ['1', '2', '3']);
 });
+
+// `prcoder list | head` used to end in an uncaught `write EPIPE` and its
+// stack trace: head closes the pipe after its lines, and the next write had
+// nothing listening for the error. Enough rows to fill the pipe's buffer, so
+// there are writes after the reader has gone.
+test('prcoder list exits quietly when its reader stops early', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const got = await withListing(3000, (dir, env) => new Promise((resolve) => {
+    const child = spawn('node', [fileURLToPath(SERVER), 'list'], { cwd: dir, env });
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.stdout.once('data', () => child.stdout.destroy());
+    child.on('close', (code, signal) => resolve({ code, signal, stderr }));
+  }));
+  assert.doesNotMatch(got.stderr, /EPIPE|Error/);
+  assert.equal(got.code, 0, got.stderr);
+});

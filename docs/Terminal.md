@@ -203,6 +203,7 @@ PRCoder v0.2  (5)
 the column names, each milestone's heading and the blank line before it, and `none` -- so
 `prcoder list | fzf` or `| wc -l` sees rows alone, whatever the grouping, and nothing at all when
 nothing is open; on a terminal the two read as one. `-v` and `-vv` narrate on stderr as well.
+A reader that stops early, as `| head` does, ends the list quietly, with exit status 0.
 Piped, a title is not cut to a width, and neither stream is coloured unless it is a terminal
 itself. For a script, **`--json`** prints the rows as a JSON array in the order listed, each with
 the fields `--filter` names and the rest a script would act on (`url`, `headRefName`, `here`,
