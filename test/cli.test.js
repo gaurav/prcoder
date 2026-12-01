@@ -1056,3 +1056,42 @@ test('cleanup runs from anywhere, and a start counts its repository\'s idle work
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+// `prcoder list` end to end, in a throwaway repo with its listing fresh in
+// .prcoder/ so the one gh call is repoInfo's, answered by a stub. `pulls` is
+// how many to list; `fn` gets the repo and an env with the stub on PATH.
+async function withListing(pulls, fn) {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { writePulls } = await import('../store.js');
+  const { withGh } = await import('./stub-gh.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-list-cli-'));
+  try {
+    execSync('git init -q -b topic', { cwd: dir, env: gitless() });
+    await writePulls(dir, 'o/r', { total: pulls, milestones: [], pulls: Array.from({ length: pulls }, (_, i) => ({
+      number: i + 1, title: `Pull request ${i + 1}, with a title long enough to fill a pipe's buffer before long`,
+      url: `https://github.com/o/r/pull/${i + 1}`, headRefName: `b${i + 1}`, baseRefName: 'main',
+      isCrossRepository: false, lines: 10, merge: 'ready', updatedAt: new Date(Date.now() - i * 60_000).toISOString(),
+    })) });
+    const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  *) exit 9;; esac`;
+    return await withGh(gh, () => fn(dir, { ...gitless(), PATH: process.env.PATH, PRCODER_AGENT_BIN: '/usr/bin/false' }));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+const SERVER = new URL('../server.js', import.meta.url);
+
+// -v used to be taken and ignored: the start set the verbosity, after `list`
+// had exited. Its lines go to stderr, where they cannot be read as rows.
+test('prcoder list -vv narrates on stderr and keeps stdout to the rows', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { fileURLToPath } = await import('node:url');
+  const out = await withListing(3, (dir, env) => promisify(execFile)('node', [fileURLToPath(SERVER), 'list', '-vv'],
+    { cwd: dir, env, timeout: 15_000 }));
+  assert.match(out.stderr, /gh repo view .* ok \d+ms/);
+  assert.deepEqual(out.stdout.trimEnd().split('\n').map((l) => l.match(/^ +#(\d+) /)?.[1]), ['1', '2', '3']);
+});

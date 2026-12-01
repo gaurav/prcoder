@@ -202,7 +202,7 @@ PRCoder v0.2  (5)
 `prcoder list` writes the rows to stdout and everything else to stderr -- the heading, its notes,
 the column names, each milestone's heading and the blank line before it, and `none` -- so
 `prcoder list | fzf` or `| wc -l` sees rows alone, whatever the grouping, and nothing at all when
-nothing is open; on a terminal the two read as one.
+nothing is open; on a terminal the two read as one. `-v` and `-vv` narrate on stderr as well.
 Piped, a title is not cut to a width, and neither stream is coloured unless it is a terminal
 itself. For a script, **`--json`** prints the rows as a JSON array in the order listed, each with
 the fields `--filter` names and the rest a script would act on (`url`, `headRefName`, `here`,

@@ -29,6 +29,9 @@ let level = clamp(process.env.PRCODER_VERBOSE);
 export const setVerbosity = (n) => { level = clamp(n); };
 
 let out = process.stdout;
+// Where a log line goes when `out` is not a terminal: `out`, unless logTo
+// named another.
+let logs = null;
 let footer = [];
 let painted = 0;     // rows the block occupies right now
 let prompt = null;   // { text, keys } while a question is up
@@ -44,6 +47,16 @@ export function sink(stream) {
   painted = 0;
   prompt = null;
   level = QUIET;
+  logs = null;
+}
+
+/**
+ * Where log lines go while stdout is not a terminal: `prcoder list`'s stdout
+ * is its rows, so `-v` and `-vv` go to stderr instead of into the pipe. On a
+ * terminal they stay on stdout, the one screen both share.
+ */
+export function logTo(stream) {
+  logs = stream;
 }
 
 const live = () => Boolean(out.isTTY) && process.env.TERM !== 'dumb';
@@ -181,7 +194,7 @@ export function status(lines) {
 export function log(raw, min = QUIET, err = false) {
   if (min > level) return;
   const line = visible(raw, LOGGED);
-  if (!live()) return void (err ? process.stderr : out).write(`${line}\n`);
+  if (!live()) return void (err ? process.stderr : logs ?? out).write(`${line}\n`);
   out.write(ERASE(painted));
   painted = 0;
   out.write(`${line}\n`);

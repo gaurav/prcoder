@@ -1768,6 +1768,10 @@ if (import.meta.main) {
   // both streams to drain: on macOS a pipe is written asynchronously, and an
   // exit straight after a long --json would cut it off.
   if (cli.list) {
+    // -v here too, since the start below sets it too late for a list; its
+    // lines to stderr, as stdout is the rows.
+    term.logTo(process.stderr);
+    if (cli.verbose) term.setVerbosity(cli.verbose);
     const drained = (s) => new Promise((resolve) => s.write('', resolve));
     try {
       await printPulls(repo, await repoFacts(), { view: cli.view, json: cli.json });
