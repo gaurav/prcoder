@@ -25,13 +25,13 @@ import { styled, plain, clip, span, debug } from './term.js';
 // The tab's bands and colours: green at the small end, since a small one is
 // usually the next to take, red at the large.
 const SIZE_STYLE = { XS: 'green', S: 'green', M: 'yellow', L: 'yellow', XL: 'red', XXL: 'red' };
+// A priority's colour, by how pressing: the viewer's headings run from red
+// to plain the same way.
+const PRIORITY_STYLE = { Urgent: ['bold', 'red'], High: 'red', Medium: 'yellow', Low: 'dim' };
 // The tab's colour for each state word, by the class pullWord (public/items.js)
 // gives it and the tab's stylesheet colours (`.pr-merge.<cls>` in
 // public/style.css): green, the accent, red, and yellow for its --warn. A
 // class not here -- draft, checking -- is dim, as the tab's default is.
-// A priority's colour, by how pressing: the viewer's headings run from red
-// to plain the same way.
-const PRIORITY_STYLE = { Urgent: ['bold', 'red'], High: 'red', Medium: 'yellow', Low: 'dim' };
 const STATE_STYLE = { ready: 'green', stacked: 'cyan', conflicts: 'red', 'checks-not-passing': 'red', 'behind-base': 'yellow', blocked: 'yellow' };
 
 /**
