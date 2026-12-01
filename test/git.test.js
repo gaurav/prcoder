@@ -440,6 +440,10 @@ test('a worktree for a new branch with a base is made from that base', { skip: u
       await noUpstream(at('child'));
       // The same command again: the base is in its history, so it starts there.
       assert.equal((await worktreeFor(work, 'child', opts('parent'))).made, false);
+      // Not a branch's name, so no remote is asked: ls-remote and a fetch
+      // refspec read `*` as a pattern, which would match theirs and fetch it.
+      await assert.rejects(worktreeFor(work, 'starred', opts('the*')), { message: 'the* is not a branch, tag or commit here or on origin' });
+      await assert.rejects(testGit(work, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/theirs'));
       // A branch only origin has: fetched, and made from as origin has it.
       assert.equal((await worktreeFor(work, 'on-theirs', opts('theirs'))).said,
         `made a worktree in ${at('on-theirs')} on on-theirs, a new branch from origin's theirs`);

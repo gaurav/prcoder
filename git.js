@@ -767,10 +767,17 @@ const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for $
  * fetched when the remote cannot be asked; then anything git takes for a
  * commit (a tag, an oid, `origin/topic`). Nothing of that is refused, not
  * guessed at.
+ *
+ * Only a name `check-ref-format --branch` takes as written is looked for as
+ * a branch. ls-remote's argument and a fetch refspec are both patterns, so
+ * `feat*` would match every feat-* branch origin has and fetch the lot into
+ * tracking refs before the worktree add failed on the `*`; and `@{-1}` comes
+ * back as the branch it stands for, which is git's to resolve as a commit.
  */
 async function baseCommit(cwd, ref, remotes) {
-  if (await hasCommit(`refs/heads/${ref}`, cwd)) return { rev: `refs/heads/${ref}`, from: ref };
-  for (const remote of remotes) {
+  const branch = await text(['check-ref-format', '--branch', ref], cwd).catch(() => null) === ref;
+  if (branch && await hasCommit(`refs/heads/${ref}`, cwd)) return { rev: `refs/heads/${ref}`, from: ref };
+  for (const remote of branch ? remotes : []) {
     const there = await remoteBranchHead(cwd, ref, remote).catch(() => undefined);
     if (there) await git(['fetch', '-q', remote, `+refs/heads/${ref}:refs/remotes/${remote}/${ref}`], cwd);
     if (there || (there === undefined && await trackingHead(cwd, ref, remote).catch(() => null))) {
