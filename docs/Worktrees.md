@@ -65,13 +65,12 @@ request.
 **`--base <ref>`** names what a new branch is made from instead, for a branch stacked on another:
 a branch this clone has, first, since a stack usually sits on your own work and it may not be
 pushed; then one origin (or the repository pull requests go to) has, fetched first; then anything
-git takes for a commit, such as a tag or `origin/topic`. Only a name a branch could have is looked
-for on a remote, so `feat*` is not read as a pattern that fetches every `feat-` branch. Nothing of
-that name is refused. The new
-branch tracks nothing, as one from the default branch does. A branch that is already there is
-used only when the base is in its history, so the same command run twice starts in the same
-worktree; one built on something else is refused rather than started with `--base` ignored.
-`--base` goes with a branch only: a pull request has its base already.
+git takes for a commit, such as a tag or `origin/topic`. Nothing of that name is refused. Only a
+name a branch could have is looked for on a remote, so `feat*` is not read as a pattern that
+fetches every `feat-` branch. The new branch tracks nothing, as one from the default branch does.
+A branch that is already there is used only when the base is in its history, so the same command
+run twice starts in the same worktree; one built on something else is refused rather than started
+with `--base` ignored. `--base` goes with a branch only: a pull request has its base already.
 
 **A pull request** is checked out in its worktree the way `prcoder <pr>` checks one out, with the
 same refusals: gh's checkout, and for one whose branch is gone from GitHub, the pull request's
