@@ -171,6 +171,8 @@ Both commands take four flags that say how to list:
   is `stacked`), `effort` and `priority` (a value or `none`) and `size` (`XS` to `XXL`), without
   case. A key, or a state, effort, priority or size, that is not one of these is refused naming
   the ones there are. One built on a pull request filtered out is listed as a root, `on #N`.
+  A label or milestone whose name has a comma in it is written with `\,`:
+  `--filter 'milestone=v1\, beta'`, quoted so the shell keeps the backslash.
 
 With an order or a grouping other than the default, Enter in `prcoder choose` takes the first
 row -- that is what `prcoder choose --sort=effort` is for -- and says so (`[182, the first

@@ -100,16 +100,17 @@ export const FILTERS = {
 
 /**
  * One `--filter` as written, `key=value[,value…]`, as `{ key, values }`:
- * any of the values matches, and every filter given has to (matches). Pure,
- * and called by parseCli, so a key or a closed value not known fails before
- * gh is asked, naming the ones there are.
+ * any of the values matches, and every filter given has to (matches). A
+ * comma in a value -- GitHub allows one in a label's name and a milestone's
+ * title -- is written `\,`. Pure, and called by parseCli, so a key or a
+ * closed value not known fails before gh is asked, naming the ones there are.
  */
 export function parseFilter(text) {
   const [, key, list] = /^([a-z]+)=(.+)$/i.exec(text.trim()) ?? [];
   if (!key) throw new Error(`--filter wants key=value, as in effort=S,XS; not ${text}`);
   const known = FILTERS[key.toLowerCase()];
   if (!known) throw new Error(`--filter takes ${Object.keys(FILTERS).join(', ')}; not ${key}`);
-  const values = list.split(',').map((v) => v.trim()).filter(Boolean);
+  const values = list.split(/(?<!\\),/).map((v) => v.replaceAll('\\,', ',').trim()).filter(Boolean);
   const bad = known.values && values.find((v) => !known.values.some((k) => k.toLowerCase() === v.toLowerCase()));
   if (bad || !values.length) throw new Error(`--filter ${key.toLowerCase()} takes ${known.values ? known.values.join(', ') : 'a value'}; not ${bad ?? list}`);
   return { key: key.toLowerCase(), values };
@@ -272,7 +273,7 @@ export function listLines(listing, { nameWithOwner, branch, tracked = null, defa
   const lines = [
     `Open pull requests in ${nameWithOwner}, ${GROUPS[group]}, ${SORTS[sort][reverse ? 1 : 0]}${read}:`,
     listing.listed < listing.total && `The ${listing.listed} most recently updated of ${listing.total}.`,
-    filters.length > 0 && `${shown.length} of ${all.length} with ${filters.map((f) => `${f.key}=${f.values.join(',')}`).join(' ')}.`,
+    filters.length > 0 && `${shown.length} of ${all.length} with ${filters.map((f) => `${f.key}=${f.values.map((v) => v.replaceAll(',', '\\,')).join(',')}`).join(' ')}.`,
     '',
   ].filter((l) => l !== false);
   // Where the rows start, after the heading, its notes and the column names:

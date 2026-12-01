@@ -212,7 +212,7 @@ test('by milestone and in one list, the rows are flat, and a stacked one says wh
 test('filters narrow the list, any of a filter\'s values and all of the filters', () => {
   const listing = { ...LISTING, milestones: [{ number: 7, title: 'Release', dueOn: null }],
     pulls: LISTING.pulls.map((p) => ({ ...p, author: p.number === 200 ? 'someone' : 'gaurav', milestone: p.number === 173 ? 7 : null,
-      labels: { 163: ['Effort: S'], 170: ['Effort: XS', 'bug'], 173: ['effort: high'] }[p.number] ?? [] })) };
+      labels: { 163: ['Effort: S'], 170: ['Effort: XS', 'bug'], 173: ['effort: high'], 200: ['a, b'] }[p.number] ?? [] })) };
   const at = (...filters) => listLines(listing, { nameWithOwner: 'o/r', defaultBranch: 'main', now: NOW, view: { filters: filters.map(parseFilter) } });
   const numbers = (...f) => at(...f).rows.map((r) => r.pr.number);
   // `effort: high` is the old spelling of L.
@@ -227,6 +227,8 @@ test('filters narrow the list, any of a filter\'s values and all of the filters'
   assert.deepEqual(numbers('label=BUG'), [170]);
   assert.deepEqual(numbers('milestone=release'), [173]);
   assert.deepEqual(numbers('milestone=7'), [173]);
+  assert.deepEqual(numbers('label=a\\, b'), [200]);
+  assert.equal(plain(at('label=a\\, b').lines[1]), '1 of 6 with label=a\\, b.');
   assert.deepEqual(numbers('size=XS', 'milestone=none'), [170, 87]);
   const text = at('effort=XS,S').lines.map(plain);
   assert.equal(text[1], '2 of 6 with effort=XS,S.');
@@ -267,6 +269,8 @@ test('a filter not known, or a closed value not in its set, is refused naming th
   assert.throws(() => parseFilter('effort=huge'), /--filter effort takes XS, S, M, L, XL, none; not huge/);
   assert.throws(() => parseFilter('state=merged'), /--filter state takes ready, stacked, .*; not merged/);
   assert.throws(() => parseFilter('label=,'), /--filter label takes a value; not ,/);
+  // GitHub allows a comma in a label or a milestone title; `\,` is one.
+  assert.deepEqual(parseFilter('milestone=v1\\, beta,none'), { key: 'milestone', values: ['v1, beta', 'none'] });
 });
 
 // A throwaway repo on `branch` with an uncommitted change, and choosePr run

@@ -66,7 +66,8 @@ export function usage() {
                    only those with one of the values; again for all of several. Keys:
                    milestone (title, number or none), label, author, state (ready,
                    stacked, draft, conflicts…), effort (XS to XL, or none), priority
-                   (Urgent, High, Medium, Low, or none), size (XS to XXL)
+                   (Urgent, High, Medium, Low, or none), size (XS to XXL); \\, is a
+                   comma in a value
   cleanup          list the worktrees prcoder made that no prcoder is in, from any
                    directory, and remove the ones you say
   -w, --worktree <branch|pr>
