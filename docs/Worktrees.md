@@ -10,6 +10,7 @@ the first.
 ```
 prcoder --worktree topic      # a branch
 prcoder --worktree 123        # a pull request, by number (or #123) or URL
+prcoder --worktree child --base parent   # a new branch, stacked on another
 ```
 
 Either starts a prcoder in a worktree on what was named, and leaves the working copy you ran it in
@@ -59,8 +60,17 @@ which. None of this needs gh: offline, the default branch is the one git remembe
 (`origin/HEAD`), and with none remembered, the commit you are standing on.
 It is not made from the commit you are standing on: a second session is usually for other work,
 and a branch quietly built on whatever happened to be checked out is found out at the pull
-request. For a branch stacked on another, make it first (`git branch child parent`); then it is
-one this clone has.
+request.
+
+**`--base <ref>`** names what a new branch is made from instead, for a branch stacked on another:
+a branch this clone has, first, since a stack usually sits on your own work and it may not be
+pushed; then one origin (or the repository pull requests go to) has, fetched first; then anything
+git takes for a commit, such as a tag or `origin/topic`. Nothing of that name is refused. Only a
+name a branch could have is looked for on a remote, so `feat*` is not read as a pattern that
+fetches every `feat-` branch. The new branch tracks nothing, as one from the default branch does.
+A branch that is already there is used only when the base is in its history, so the same command
+run twice starts in the same worktree; one built on something else is refused rather than started
+with `--base` ignored. `--base` goes with a branch only: a pull request has its base already.
 
 **A pull request** is checked out in its worktree the way `prcoder <pr>` checks one out, with the
 same refusals: gh's checkout, and for one whose branch is gone from GitHub, the pull request's

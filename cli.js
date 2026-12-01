@@ -32,11 +32,12 @@ const OPTIONS = {
   'no-history': { type: 'boolean' },
   queue: { type: 'string' },
   worktree: { type: 'string', short: 'w' },
+  base: { type: 'string' },
   verbose: { type: 'boolean', short: 'v', multiple: true },
 };
 
 export function usage() {
-  return `usage: prcoder [<pr> | choose | --worktree <branch|pr>] [--port <n>] [--no-open] [--no-history] [--queue <file>] [-v] [--agent <name>] [-- <agent args>]
+  return `usage: prcoder [<pr> | choose | --worktree <branch|pr> [--base <ref>]] [--port <n>] [--no-open] [--no-history] [--queue <file>] [-v] [--agent <name>] [-- <agent args>]
        prcoder cleanup
 
   <pr>             check out this pull request (number, URL or branch) and start on it
@@ -47,6 +48,8 @@ export function usage() {
                    start in a git worktree on this branch, or this pull request (number
                    or URL), made if there is none; this working copy stays as it is.
                    Made under ~/.prcoder/worktrees                env PRCODER_WORKTREES
+    --base <ref>   make a new branch from this branch, tag or commit, not the default
+                   branch: a branch stacked on another
   --port <n>       listen on this port for this run          env PRCODER_PORT
   --no-open        print the URL, don't open a browser        env PRCODER_NO_OPEN=1
   --no-history     don't read the agent's prompt history     env PRCODER_NO_HISTORY=1
@@ -62,6 +65,8 @@ PRCODER_BROWSER=<cmd> opens the URL with a command of your own instead of the pl
 PRCODER_TERMINAL=<cmd> is the terminal t opens, and PRCODER_FILE_MANAGER=<cmd> what f
 opens the repo with.`;
 }
+
+const BASE_WANTS = '--base wants a branch, tag or commit';
 
 export function parseCli(argv) {
   const cut = argv.indexOf('--');
@@ -85,6 +90,7 @@ export function parseCli(argv) {
     if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && /'(-w, )?--worktree[ ']|'-w'/.test(e.message)) {
       throw new Error('--worktree wants a branch, or a pull request\'s number or URL');
     }
+    if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE' && /'--base[ ']/.test(e.message)) throw new Error(BASE_WANTS);
     if (e.code === 'ERR_PARSE_ARGS_INVALID_OPTION_VALUE') throw new Error(e.message);
     throw e;
   }
@@ -112,6 +118,12 @@ export function parseCli(argv) {
   if (values.worktree !== undefined && positionals.length) {
     throw new Error(`--worktree ${values.worktree} already says what to start on; ${positionals[0]} is one too many`);
   }
+  // --base says what a new branch is made from, so it means nothing without
+  // one to make; taken and ignored, it would start on the wrong commit.
+  if (values.base !== undefined && !/^[^-\s]\S*$/.test(values.base)) throw new Error(BASE_WANTS);
+  const worktree = values.worktree === undefined ? undefined : worktreeTarget(values.worktree);
+  if (values.base !== undefined && !worktree) throw new Error('--base is for a new branch: prcoder --worktree <branch> --base <ref>');
+  if (values.base !== undefined && worktree.pr) throw new Error(`--base is for a new branch, and pull request ${values.worktree} has a base already`);
   return {
     target: choose || cleanup ? undefined : positionals[0],
     choose,
@@ -122,7 +134,7 @@ export function parseCli(argv) {
     noOpen: !!values['no-open'],
     noHistory: !!values['no-history'],
     queue: values.queue,
-    worktree: values.worktree === undefined ? undefined : worktreeTarget(values.worktree),
+    worktree: worktree && values.base !== undefined ? { ...worktree, base: values.base } : worktree,
     verbose: values.verbose?.length ?? 0,
     help: !!values.help,
     version: !!values.version,
