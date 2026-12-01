@@ -398,9 +398,6 @@ test('a worktree for a branch is the one it is checked out in, or a new one on i
   }
 });
 
-// `prcoder --worktree <pr>` up to the checkout, which is startOnPr's in the
-// directory this answers: the working copy already on the pull request, by
-// its branch's name or its config, or a worktree at its directory.
 // `prcoder --worktree <branch> --base <ref>`: a new branch made from the
 // base -- a local branch first, then one origin has, then any commit -- and
 // an existing branch used only when the base is already in its history.
@@ -470,6 +467,9 @@ test('a worktree for a new branch with a base is made from that base', { skip: u
   }
 });
 
+// `prcoder --worktree <pr>` up to the checkout, which is startOnPr's in the
+// directory this answers: the working copy already on the pull request, by
+// its branch's name or its config, or a worktree at its directory.
 test('a worktree for a pull request is the one on its branch, or one made at its directory', { skip: unix }, async () => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-wtpr-')));
   const work = path.join(dir, 'work');
