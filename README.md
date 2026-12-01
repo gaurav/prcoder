@@ -17,6 +17,7 @@ prcoder choose             # pick one of the repo's open PRs to check out and st
 prcoder list               # ...or just list them; --sort=effort, --group=milestone, --filter, --json
 prcoder --worktree 123     # PR 123 in a git worktree of its own; this checkout stays put
 prcoder -w some-branch     # ...or a branch, made from the default branch if it is new
+prcoder -w child --base parent  # ...or from another branch, to stack on it
 prcoder -- --model opus    # ...with flags for the Claude session, after --
 prcoder cleanup            # list the worktrees prcoder made and left, and remove the ones you say
 prcoder --help             # prcoder's own flags
@@ -102,6 +103,7 @@ are given.
 | `--no-history` | `PRCODER_NO_HISTORY` | Don't read the coding agent's prompt history: no History tab, no last-prompt notice. |
 | `--queue <file>` | `PRCODER_QUEUE` | Keep the queue in this file instead of `.prcoder/queue.json`; said at startup. |
 | `-w`, `--worktree <branch\|pr>` | | Start in a git worktree on this branch, or this pull request by number or URL, made if there is none ([docs/Worktrees.md](docs/Worktrees.md)). No variable: one left set would start every run in a worktree. |
+| `--base <ref>` | | With `--worktree <branch>`, make a new branch from this branch, tag or commit instead of the default branch ([docs/Worktrees.md](docs/Worktrees.md#what---worktree-does)). |
 | | `PRCODER_WORKTREES` | The directory `--worktree` makes worktrees under, instead of `~/.prcoder/worktrees`. |
 | `-v`, `-vv` | `PRCODER_VERBOSE` | Start the log at verbose (`1`) or debug (`2`) rather than quiet. |
 | `--agent <name>` | | The coding agent; only `claude` today. |

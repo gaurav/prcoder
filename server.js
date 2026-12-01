@@ -1701,7 +1701,8 @@ async function askToQuit(shown = null) {
  * failing) it is started all the same, from what git remembers, as a plain
  * `prcoder` would be, and the facts are left for repoFacts to read later.
  * Before, any gh failure ended the run, and worktreeFor's "as last fetched"
- * could not be reached. A new branch comes from the default branch of the
+ * could not be reached. A new branch comes from `--base` when it is given
+ * (`target.base`), and otherwise from the default branch of the
  * repository gh names, through the remote that names it (worktreeFor).
  */
 async function startInWorktree(target) {
@@ -1717,7 +1718,7 @@ async function startInWorktree(target) {
     // Case-blind, as the repositories are everywhere else: gh's spelling and a remote URL's can differ.
     const baseRemote = facts && Object.entries(facts.remotes).find(([r]) => r.toLowerCase() === facts.nameWithOwner.toLowerCase())?.[1];
     const found = p ? await worktreeForPr(repo, p, { dirFor, repos: facts.repos })
-      : await worktreeFor(repo, target.branch, { dirFor, defaultBranch: facts?.defaultBranch, baseRemote: baseRemote ?? 'origin' });
+      : await worktreeFor(repo, target.branch, { dirFor, defaultBranch: facts?.defaultBranch, baseRemote: baseRemote ?? 'origin', base: target.base });
     console.log(found.said);
     process.chdir(found.path);
     repo = process.cwd();
