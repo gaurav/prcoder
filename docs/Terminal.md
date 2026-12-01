@@ -172,9 +172,11 @@ Both commands take four flags that say how to list:
   case. A key, or a state, effort, priority or size, that is not one of these is refused naming
   the ones there are. One built on a pull request filtered out is listed as a root, `on #N`.
 
-With an order or a grouping asked for, Enter in `prcoder choose` takes the first row -- that is
-what `prcoder choose --sort=effort` is for -- and says so (`[182, the first listed]`); with neither,
-it keeps to the deepest. Over uncommitted work it still offers only the branch's own.
+With an order or a grouping other than the default, Enter in `prcoder choose` takes the first
+row -- that is what `prcoder choose --sort=effort` is for -- and says so (`[182, the first
+listed]`); with neither, it keeps to the deepest, and so it does with the default named
+(`--sort=updated`, `--group=stack`), since that lists the same rows. Over uncommitted work it
+still offers only the branch's own.
 
 Two columns appear when some listed pull request has the label for them: **effort** and
 **priority**, after the size, an older spelling of the label dim. With them the columns are named

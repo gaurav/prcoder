@@ -170,9 +170,12 @@ test('a label order puts the unlabelled last both ways, and an order asked for m
   assert.equal(sorted.why, 'the first listed');
   assert.match(plain(sorted.lines[0]), /^Open pull requests in o\/r, by stack, least effort first, read just now:$/);
   assert.match(plain(at({ sort: 'effort', reverse: true }).lines[0]), /most effort first/);
-  // With no order asked for, Enter keeps to the deepest.
+  // With no order asked for, Enter keeps to the deepest -- and with the
+  // default named, since the list is the same one.
   assert.equal(at({}).pick.pr.number, 6);
   assert.equal(at({}).why, 'the deepest');
+  assert.equal(at({ sort: 'updated', group: 'stack' }).pick.pr.number, 6);
+  assert.equal(at({ sort: 'updated', group: 'stack' }).why, 'the deepest');
 });
 
 // The tab's other two groupings: by milestone, No milestone first and the

@@ -236,9 +236,10 @@ function record(p, depth, under, milestones, here) {
  * is the deepest one and the most recently updated of those, since the
  * deepest is usually where the last session was -- not the first of them in
  * the walk, which is the one under the newest root and can be days staler
- * than another. With an order or a grouping asked for it is the first row: `choose
- * --sort=effort` is asked so that Enter takes the least effort. Null with
- * nothing open.
+ * than another. With an order or a grouping other than the default it is the
+ * first row: `choose --sort=effort` is asked so that Enter takes the least
+ * effort. Naming the default (`--sort=updated`, `--group=stack`) lists the
+ * same rows and so picks the same one. Null with nothing open.
  *
  * A row is the number, the size (sizeChip, coloured by band), the state in a
  * word, how long since it last moved, and the title -- last, so a narrow
@@ -254,7 +255,9 @@ function record(p, depth, under, milestones, here) {
  */
 export function listLines(listing, { nameWithOwner, branch, tracked = null, defaultBranch, below = [], now = Date.now(), width = Infinity, view = {} } = {}) {
   const { sort = 'updated', reverse = false, group = 'stack', filters = [] } = view;
-  const ordered = Boolean(view.sort || reverse || view.group);
+  // By what is shown, not by which flags were given: `--group=stack` or
+  // `--sort=updated` lists exactly the default, so Enter takes what it would.
+  const ordered = sort !== 'updated' || reverse || group !== 'stack';
   const all = listing.pulls ?? [];
   // What is under each, from the whole listing: a pull request whose base a
   // filter leaves out is still built on it, and says so.

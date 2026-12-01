@@ -181,8 +181,8 @@ export function parseCli(argv) {
 
 /**
  * How `list` or `choose` is to show the open pull requests, from the flags:
- * `{ sort, reverse, group, filters }`, each left out when not given, so listLines can tell an
- * order asked for from its default. Checked here, before any gh call, so a
+ * `{ sort, reverse, group, filters }`, each left out when not given; listLines
+ * fills in the defaults. Checked here, before any gh call, so a
  * misspelt order fails at once and names the ones there are.
  */
 function viewOf(values, listing) {
