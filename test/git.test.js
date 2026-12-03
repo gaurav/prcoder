@@ -1048,7 +1048,7 @@ test('a start is on the pull request\'s branch, or refused over uncommitted work
     // Another prcoder running here refuses the checkout, which would move its
     // agent's working copy, and is asked only when there is one to make.
     let asked = 0;
-    const inUse = async () => (asked++, 'another prcoder is already running in this directory, at http://localhost:1 on main (#3)');
+    const inUse = async () => (asked++, 'another prcoder is already running in this directory, at http://localhost:1 on main (#3); use that one, or quit it first');
     await withGh(() => 'exit 9', async () => {
       assert.deepEqual(await startOnPr(dir, { ...p, headRefName: 'main' }, { inUse }), { branch: 'main', said: null });
       assert.equal(asked, 0);

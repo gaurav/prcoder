@@ -18,7 +18,8 @@ block ([Terminal.md](Terminal.md)). A `prcoder <pr>` or `prcoder choose` that wo
 another branch first asks every port a prcoder in this working copy could be on, and stops if one
 answers: the checkout would move the first one's working copy under its agent. It says where that
 one is -- its URL, branch and pull request (`whoami`'s `pr`) -- and the `prcoder --worktree <pr>`
-that starts this one beside it instead. Each running prcoder
+that starts this one beside it instead. One still starting has no URL yet, so for it the refusal
+says to wait for it rather than to use it. Each running prcoder
 records its pid in `.prcoder/running/<pid>.json` at the working copy's top level as it starts, adds
 its port once it listens, and removes the record as it exits, so one pinned with `--port`, moved aside
 to a free port, started in a subdirectory, or still starting is found as well; a record left by a

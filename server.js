@@ -1252,7 +1252,7 @@ async function runningHere() {
   for (const { pid } of records.filter(({ pid }) => !alive(pid))) dropRunning(top, pid);
   const live = records.filter(({ pid }) => alive(pid));
   const starting = live.find(({ port }) => !port);
-  if (starting) return `another prcoder is starting in this working copy (pid ${starting.pid})`;
+  if (starting) return startingHere(starting.pid);
   // Not this one's own port, once it listens: the Switch asks too, and
   // would find itself.
   const own = server.listening ? server.address().port : null;
@@ -1267,7 +1267,16 @@ async function runningHere() {
   // pull request say which window it is; one from before whoami said `pr`
   // has only the branch.
   return `another prcoder is already running in ${where}, at http://localhost:${port}` +
-    `${other.branch ? ` on ${other.branch}` : ''}${other.pr ? ` (#${other.pr})` : ''}`;
+    `${other.branch ? ` on ${other.branch}` : ''}${other.pr ? ` (#${other.pr})` : ''}; use that one, or quit it first`;
+}
+
+/**
+ * runningHere's and claim's answer for a prcoder in this working copy that
+ * has no port yet. It has no URL, so it is not "use that one" as a running
+ * one's answer is: that pointed at nothing.
+ */
+function startingHere(pid) {
+  return `another prcoder is starting in this working copy (pid ${pid}); wait for it and use that one, or quit it first`;
 }
 
 /**
@@ -1281,7 +1290,7 @@ async function runningHere() {
  */
 async function claim() {
   const holder = await claimStart(top).catch((e) => (term.debug(`start lock not taken: ${e.message}`), null));
-  if (holder) return `another prcoder is starting in this working copy (pid ${holder})`;
+  if (holder) return startingHere(holder);
   const busy = await runningHere();
   if (busy) {
     releaseStart(top);

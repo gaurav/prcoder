@@ -238,7 +238,7 @@ test('with uncommitted work on a pr-<n> branch, Enter offers the pull request it
 test('a pick refused for another prcoder running here is asked again', { skip: process.platform === 'win32' && 'sh' }, async () => {
   let asked = 0;
   // runningHere's shape (server.js), so the whole refusal is one a real run shows.
-  const inUse = async () => (asked++, 'another prcoder is already running in this directory, at http://localhost:1 on main (#3)');
+  const inUse = async () => (asked++, 'another prcoder is already running in this directory, at http://localhost:1 on main (#3); use that one, or quit it first');
   const { got, said } = await chooseOver('main', [pull(5, 'elsewhere', 'main', 10, 'ready', 1)], ['5', 'q'], { dirty: false, inUse });
   assert.equal(got, null);
   assert.equal(asked, 1);
