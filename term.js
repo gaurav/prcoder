@@ -59,10 +59,10 @@ export function logTo(stream) {
   logs = stream;
 }
 
-const live = () => Boolean(out.isTTY) && process.env.TERM !== 'dumb';
+const live = (s = out) => Boolean(s.isTTY) && process.env.TERM !== 'dumb';
 // hasColors is the tty's own reading of NO_COLOR, FORCE_COLOR and TERM; a
 // stream without one (the tests' fakes) is coloured when it is live.
-const colour = () => live() && (out.hasColors?.() ?? true);
+const colour = (s = out) => live(s) && (s.hasColors?.() ?? true);
 const cols = () => (out.columns || 80) - 1;
 const rows = () => out.rows || 24;
 
@@ -141,13 +141,15 @@ export const plain = (line) => segments(line).map((s) => String(s.text)).join(''
  * width measure (SGR is zero-width, and cutting through an escape sequence
  * would print garbage) and so a style never reaches the terminal from text.
  * No styles at all where colour() says no: a pipe, TERM=dumb, NO_COLOR.
+ * colour() asks `to`, stdout unless named: a line bound for stderr is
+ * coloured by whether stderr is a terminal, whatever stdout is.
  */
-export function styled(line, width = cols()) {
+export function styled(line, width = cols(), to = out) {
   let left = width;
   return segments(line).map(({ text, style }) => {
     const cut = clip(visible(text), left);
     left -= span(cut);
-    return cut && style && colour() ? styleText(style, cut, { validateStream: false }) : cut;
+    return cut && style && colour(to) ? styleText(style, cut, { validateStream: false }) : cut;
   }).join('');
 }
 

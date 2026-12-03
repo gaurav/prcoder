@@ -407,6 +407,16 @@ test('prcoder list puts the heading on stderr and the rows on stdout, cuts nothi
     const tty = stream(true);
     await printPulls(dir, facts, { output: tty, errors: stream(false) });
     assert.ok(tty.text.split('\n').every((l) => l.replaceAll(/\x1b\[\d+m/g, '').length <= 79));
+    // Each stream is coloured by whether it is a terminal itself: `| fzf`
+    // pipes the rows and leaves the heading on the terminal, coloured.
+    const [piped, screen] = [stream(false), stream(true)];
+    await printPulls(dir, facts, { output: piped, errors: screen });
+    assert.doesNotMatch(piped.text, /\x1b\[/);
+    assert.match(screen.text, /\x1b\[/);
+    const [rowsOnScreen, toFile] = [stream(true), stream(false)];
+    await printPulls(dir, facts, { output: rowsOnScreen, errors: toFile });
+    assert.match(rowsOnScreen.text, /\x1b\[/);
+    assert.doesNotMatch(toFile.text, /\x1b\[/);
     const json = stream(false);
     await printPulls(dir, facts, { json: true, view: { sort: 'effort' }, output: json, errors: stream(false) });
     const got = JSON.parse(json.text);

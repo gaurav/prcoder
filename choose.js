@@ -20,7 +20,7 @@ import { labelValue, LABEL_KINDS } from './public/milestone.js';
 import { repoPulls } from './github.js';
 import { readPulls, writePulls } from './store.js';
 import { currentBranch, dirtyFiles, branchesBelow, trackedPr, branchOwns, uncommitted } from './git.js';
-import { styled, plain, clip, span, debug } from './term.js';
+import { styled, clip, span, debug } from './term.js';
 
 // The tab's bands and colours: green at the small end, since a small one is
 // usually the next to take, red at the large.
@@ -404,11 +404,12 @@ export async function printPulls(repo, facts, { view = {}, json = false, output 
     output.write(`${JSON.stringify(got.records, null, 2)}\n`);
     return got;
   }
-  // styled() colours by whether stdout is a terminal; each stream here is
-  // asked for itself, so a heading sent to a file gets no escapes.
+  // Each line is coloured by whether its own stream is a terminal (styled's
+  // `to`): `| fzf` leaves stderr on the terminal, and its headings coloured,
+  // and a heading sent to a file gets no escapes.
   got.lines.forEach((l, i) => {
     const to = got.rowLines.has(i) ? output : errors;
-    to.write(`${styled(to.isTTY ? l : plain(l), width)}\n`);
+    to.write(`${styled(l, width, to)}\n`);
   });
   return got;
 }
