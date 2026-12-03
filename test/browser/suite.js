@@ -713,6 +713,22 @@ const viewerHeads = (p) => p.$$eval('#pr-body .ms-head', (hs) => hs.map((h) =>
 const colourOf = (p, value) => p.evaluate((c) => { const d = document.createElement('i'); d.style.color = c; document.body.append(d);
   const out = getComputedStyle(d).color; d.remove(); return out; }, value);
 const token = (p, name) => p.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
+// A computed style of the element `sel` finds, found and read in one step in
+// the page. `page.$eval` and `locator.evaluate` find the element in one round
+// trip and run on it in the next, and the pane and the milestone viewer build
+// new elements on every render: a render between the two leaves the handle on
+// a detached element, whose computed style is ''. That failed CI in run
+// 47006703578 (2026-12-03 UTC), the viewer redrawing when the milestone it was
+// moved to arrived.
+// `prop` is the property's CSS name -- `background-color`, not
+// `backgroundColor` -- so that a custom property such as `--level-2` reads
+// the same way. A selector that finds nothing throws, naming it, as
+// `page.$eval` did, so a missing element does not read as a wrong colour.
+const styleOf = (p, sel, prop) => p.evaluate(([s, k]) => {
+  const e = document.querySelector(s);
+  if (!e) throw new Error(`styleOf: nothing matches ${s}`);
+  return getComputedStyle(e).getPropertyValue(k).trim();
+}, [sel, prop]);
 const onFour = { ...status, pr: { ...pr, milestone: { number: 4, title: 'Needed soon', dueOn: null } } };
 
 // The milestone line is above the state on a pull request in a repository
@@ -728,7 +744,7 @@ test('the milestone line is above the state: a yellow dot and No milestone on a 
   assert.equal(await page.locator(`${ML} .mark`).count(), 0, 'no pie of nothing');
   assert.equal(await page.locator(`${ML} .due`).count(), 0);
   assert.equal(await page.locator('#pr-head button.picker[data-picker="milestone"]').count(), 0, 'the picker is in the viewer');
-  const dot = await page.$eval(`${ML} .ms-dot`, (d) => getComputedStyle(d).backgroundColor);
+  const dot = await styleOf(page, `${ML} .ms-dot`, 'background-color');
   assert.equal(dot, await colourOf(page, await token(page, '--warn')));
 });
 
@@ -971,7 +987,7 @@ test('the viewer lists the milestone\'s pull requests by priority and then effor
   // A heading's parts wear the colour of their place: High is the second of
   // its scale and XL the first of its own, and a value nobody set is blue.
   const colours = await p.$$eval('#pr-body .ms-head', (hs) => hs.map((h) => [...h.querySelectorAll('[class^="level-"]')].map((s) => getComputedStyle(s).color)));
-  const level = async (n) => colourOf(p, await p.$eval('#pr-body .ms-groups', (g, name) => getComputedStyle(g).getPropertyValue(name).trim(), `--level-${n}`));
+  const level = async (n) => colourOf(p, await styleOf(p, '#pr-body .ms-groups', `--level-${n}`));
   assert.deepEqual(colours[0], [await level(2), await level(1)]);
   assert.deepEqual(colours[3], [await level(0), await level(0)]);
   // A row says what its heading does not: whether it can merge, a review, an
@@ -1337,7 +1353,7 @@ test('the status line says when the pull request\'s own milestone is due', { ski
   await p.waitForSelector('#pr-body .ms-standing.other');
   assert.match(await p.locator('#pr-body .ms-where').textContent(), /^#12 is on v1\.0, due \d+ years ago$/);
   assert.equal(await p.locator('#pr-body .ms-where .due').getAttribute('class'), 'due overdue');
-  const dot = await p.$eval('#pr-body .ms-standing .ms-dot', (d) => getComputedStyle(d).backgroundColor);
+  const dot = await styleOf(p, '#pr-body .ms-standing .ms-dot', 'background-color');
   assert.equal(dot, await colourOf(p, await token(p, '--fail')));
   await p.close();
 });
