@@ -91,6 +91,46 @@ export async function survey(where) {
   };
 }
 
+/** POST /api/quit to the prcoder at `url`, with `body`, answering its JSON. */
+const quitAt = (url, body) => fetch(`${url}/api/quit`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(10_000),
+}).then((r) => r.json());
+
+/**
+ * Quits the prcoder in worktree `w` (`busy` its `{ url, tabs }`), as its own
+ * page's Quit would: the first request asks what quitting costs, and the
+ * answer -- that prcoder's own risks and what removing its worktree would
+ * delete -- is put here as a question, `[r]emove`, `[k]eep` or no; the second
+ * sends it, with the list shown, and is asked again when that prcoder says
+ * the list has changed (POST /api/quit in server.js). One its own rules call
+ * tidy goes on the first request, worktree and all, as a quit at its own
+ * terminal would.
+ *
+ * Checked first that it still has no tab open: one opened since is a coding
+ * agent session somebody is using, and quitting it would end that.
+ */
+async function quitThere(w, { answer, say }) {
+  const now = await prcoderIn(w.path);
+  if (!now || now.url !== w.busy.url) return say(`the prcoder at ${w.busy.url} has gone already`);
+  if (now.tabs !== 0) return say(`not quit: a tab has been opened on ${now.url} since`);
+  try {
+    let r = await quitAt(now.url, {});
+    while (!r.quit && !r.error) {
+      const clauses = [...(r.risk ?? []), ...(r.worktree ? removalClauses(r.worktree) : [])].join('; ');
+      const choice = r.worktree
+        ? await answer(`quit it, and [r]emove ${w.path} or [k]eep it? [N]  ${clauses} `)
+        : await answer(`quit it? [y/N]  ${clauses} `);
+      const worktree = r.worktree && { r: 'remove', k: 'keep' }[choice];
+      if (r.worktree ? !worktree : !/^y(es)?$/.test(choice)) return say(`not quit: ${now.url}`);
+      r = await quitAt(now.url, { force: true, ...(worktree && { worktree, lose: r.worktree.lose }) });
+    }
+    if (r.error) return say(`not quit: ${r.error}`);
+    say(`quit the prcoder at ${now.url}${r.removed ? `, which removes ${r.removed} as it goes` : ''}`);
+  } catch (e) {
+    say(`not quit: ${now.url} did not answer (${e.message})`);
+  }
+}
+
 /** The directories in `dir`, by name, or none when it is not there. */
 const subdirs = async (dir) => (await fs.readdir(dir, { withFileTypes: true }).catch(() => []))
   .filter((d) => d.isDirectory()).map((d) => path.join(dir, d.name)).sort();
@@ -156,7 +196,11 @@ export function idleLine(idle) {
  * `prcoder cleanup`: every worktree prcoder made under `root`, listed, and
  * removed as answered. Resolves the exit status.
  *
- * In use -- a prcoder running or starting in it -- is listed and left alone.
+ * In use -- a prcoder running or starting in it -- is listed with how many
+ * tabs that prcoder has open, and not touched. One with no tab open is likely
+ * forgotten too, so cleanup offers to quit it (quitThere): through that
+ * prcoder's own POST /api/quit, so its own question about its worktree is the
+ * one answered, and its own rules decide what goes.
  * The rest are clean (nothing git lacks, no commit on this machine alone),
  * removed together on one yes, or hold something, each asked about with what
  * removing it deletes. Every removal reads the worktree again first and goes
@@ -205,8 +249,8 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
   // after the end of the input is answered no without being asked.
   let ended = false;
   const closed = new Promise((resolve) => rl.once('close', () => { ended = true; resolve(null); }));
-  const yes = async (question) => !ended &&
-    /^y(es)?$/i.test((await Promise.race([rl.question(question), closed]))?.trim() ?? '');
+  const answer = async (question) => (ended ? '' : ((await Promise.race([rl.question(question), closed])) ?? '').trim().toLowerCase());
+  const yes = async (question) => /^y(es)?$/.test(await answer(question));
   // Removes `w` if nothing has been added since `shown` was read, and
   // answers whether it is settled: false is a worktree to ask about again.
   const remove = async (w, shown) => {
@@ -238,6 +282,11 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
         const shown = { lose: w.lose, unpushed: w.unpushed };
         if (!await yes(`remove ${w.path}? [y/N]  ${removalClauses(w).join('; ')} `)) break;
         if (await remove(w, shown)) break;
+      }
+    }
+    for (const w of made.filter((m) => m.busy?.tabs === 0)) {
+      if (await yes(`quit the prcoder at ${w.busy.url}, in ${w.path}? It has no tab open. [y/N] `)) {
+        await quitThere(w, { answer, say });
       }
     }
   } finally {

@@ -1207,7 +1207,8 @@ async function whoHasPort(wanted) {
  * The repository's working copies, for the pane's worktree line: the main one
  * and each `git worktree add` made, as git lists them, with the branch each is
  * on, which one this prcoder is in (`here`), and the URL of the prcoder
- * running in each of the others. A bare repository is not one, having no
+ * running in each of the others with how many tabs it has open (`tabs`,
+ * left out for one from before `whoami` said). A bare repository is not one, having no
  * files, and one whose directory is gone (`prunable`) is listed, since its
  * branch still cannot be checked out anywhere else until it is pruned.
  *
@@ -1218,9 +1219,10 @@ async function whoHasPort(wanted) {
 async function workingCopies() {
   const row = async (w, i) => {
     const here = w.path === top;
+    const other = here || w.prunable ? null : await prcoderIn(w.path);
     return {
       path: w.path, name: path.basename(w.path), branch: w.branch, main: i === 0, here, prunable: w.prunable,
-      url: here || w.prunable ? null : (await prcoderIn(w.path))?.url ?? null,
+      url: other?.url ?? null, tabs: other?.tabs,
     };
   };
   // Numbered before the bare one is left out: `main` is the first git lists.
