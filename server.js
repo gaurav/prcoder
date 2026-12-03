@@ -1265,9 +1265,11 @@ async function runningHere() {
   const where = other.repo === repo ? 'this directory' : `this working copy (in ${other.repo})`;
   // The URL first, since it is what to do next: open that one. Its branch and
   // pull request say which window it is; one from before whoami said `pr`
-  // has only the branch.
+  // has only the branch. `pr` only as a number: it is whatever answered on
+  // that port, and it goes to the terminal, where a string could carry
+  // escape sequences.
   return `another prcoder is already running in ${where}, at http://localhost:${port}` +
-    `${other.branch ? ` on ${other.branch}` : ''}${other.pr ? ` (#${other.pr})` : ''}; use that one, or quit it first`;
+    `${other.branch ? ` on ${other.branch}` : ''}${Number.isInteger(other.pr) ? ` (#${other.pr})` : ''}; use that one, or quit it first`;
 }
 
 /**
