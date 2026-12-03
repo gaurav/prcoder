@@ -1169,6 +1169,21 @@ test('prcoder list -vv narrates on stderr and keeps stdout to the rows', { skip:
   assert.deepEqual(out.stdout.trimEnd().split('\n').map((l) => l.match(/^ +#(\d+) /)?.[1]), ['1', '2', '3']);
 });
 
+// The CLAUDE_BIN refusal is for a start, which would spawn the agent it names;
+// a list spawns none, so a leftover one in the shell does not stop it.
+test('prcoder list lists with a leftover CLAUDE_BIN set', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { fileURLToPath } = await import('node:url');
+  const out = await withListing(2, (dir, env) => {
+    const stale = { ...env, CLAUDE_BIN: '/bin/cat' };
+    delete stale.PRCODER_AGENT_BIN;
+    return promisify(execFile)('node', [fileURLToPath(SERVER), 'list'], { cwd: dir, env: stale, timeout: 15_000 });
+  });
+  assert.doesNotMatch(out.stderr, /CLAUDE_BIN/);
+  assert.deepEqual(out.stdout.trimEnd().split('\n').map((l) => l.match(/^ +#(\d+) /)?.[1]), ['1', '2']);
+});
+
 // `prcoder list | head` used to end in an uncaught `write EPIPE` and its
 // stack trace: head closes the pipe after its lines, and the next write had
 // nothing listening for the error. Enough rows to fill the pipe's buffer, so

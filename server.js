@@ -1763,13 +1763,6 @@ if (import.meta.main) {
   // From any directory, so before the refusal outside a checkout: it is about
   // every repository's worktrees under the root, not this one's (worktrees.js).
   if (cli.cleanup) process.exit(await cleanup());
-  // Renamed, and refused rather than read: ignored, a leftover CLAUDE_BIN -- a
-  // driver's stub, a scratch script's /bin/cat -- would quietly spawn the real
-  // `claude` in its place, one session per tab, left running.
-  if (process.env.CLAUDE_BIN && !process.env.PRCODER_AGENT_BIN) {
-    console.error('prcoder: CLAUDE_BIN is now PRCODER_AGENT_BIN; rename it, or unset it to run `claude`');
-    process.exit(2);
-  }
   // Every fact prcoder shows comes from git, and outside a checkout it used to
   // start anyway: one `status: failed to run git` line, a pane with no pull
   // request, and an agent in a directory with nothing to commit to. Refused
@@ -1808,6 +1801,14 @@ if (import.meta.main) {
       console.error(`prcoder: ${e.message}`);
       process.exit(2);
     }
+  }
+  // Renamed, and refused rather than read: ignored, a leftover CLAUDE_BIN -- a
+  // driver's stub, a scratch script's /bin/cat -- would quietly spawn the real
+  // `claude` in its place, one session per tab, left running. After `list`,
+  // which spawns no agent, so a leftover one does not stop a listing.
+  if (process.env.CLAUDE_BIN && !process.env.PRCODER_AGENT_BIN) {
+    console.error('prcoder: CLAUDE_BIN is now PRCODER_AGENT_BIN; rename it, or unset it to run `claude`');
+    process.exit(2);
   }
   top = await workTreeTop(repo).catch((e) => (term.debug(`top level not read, so ${repo} stands for it: ${e.message}`), repo));
   linked = await linkedWorktree(repo).catch((e) => (term.debug(`not read whether this is a worktree: ${e.message}`), null));
