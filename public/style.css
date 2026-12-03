@@ -1429,6 +1429,10 @@ button.picker[hidden] { display: none; }
   box-shadow: 0 3px 14px #0008; z-index: 10; cursor: pointer;
 }
 #toast[hidden] { display: none; }
+/* A message's own line breaks are kept: a refusal from startOnPr (git.js)
+   says what is in the way on one line and the command that goes round it on
+   the next, and the CLI prints it so. Without this the two ran together. */
+#toast { white-space: pre-line; }
 #toast.bad { background: #4d1f24; color: var(--fail); border-color: var(--fail); }
 /* Every toast closes on a click, so every one says so. The
    glyph is a pseudo-element because toast() sets textContent. In the top right
