@@ -1157,8 +1157,8 @@ async function withListing(pulls, fn) {
 }
 const SERVER = new URL('../server.js', import.meta.url);
 
-// -v used to be taken and ignored: the start set the verbosity, after `list`
-// had exited. Its lines go to stderr, where they cannot be read as rows.
+// -v is set in the list block itself, since the start sets it only after
+// `list` has exited. Its lines go to stderr, where they cannot be read as rows.
 test('prcoder list -vv narrates on stderr and keeps stdout to the rows', { skip: process.platform === 'win32' && 'sh' }, async () => {
   const { execFile } = await import('node:child_process');
   const { promisify } = await import('node:util');
@@ -1184,10 +1184,10 @@ test('prcoder list lists with a leftover CLAUDE_BIN set', { skip: process.platfo
   assert.deepEqual(out.stdout.trimEnd().split('\n').map((l) => l.match(/^ +#(\d+) /)?.[1]), ['1', '2']);
 });
 
-// `prcoder list | head` used to end in an uncaught `write EPIPE` and its
-// stack trace: head closes the pipe after its lines, and the next write had
-// nothing listening for the error. Enough rows to fill the pipe's buffer, so
-// there are writes after the reader has gone.
+// head closes the pipe after its lines, and the next write fails with EPIPE:
+// unlistened for, that is an uncaught error and a stack trace after the rows.
+// Enough rows to fill the pipe's buffer, so there are writes after the reader
+// has gone.
 test('prcoder list exits quietly when its reader stops early', { skip: process.platform === 'win32' && 'sh' }, async () => {
   const { spawn } = await import('node:child_process');
   const { fileURLToPath } = await import('node:url');
