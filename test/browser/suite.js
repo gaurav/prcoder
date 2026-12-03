@@ -721,10 +721,12 @@ const token = (p, name) => p.evaluate((n) => getComputedStyle(document.documentE
 // 2026-12-03, the viewer redrawing when the milestone it was moved to arrived.
 // `prop` is the property's CSS name -- `background-color`, not
 // `backgroundColor` -- so that a custom property such as `--level-2` reads
-// the same way.
+// the same way. A selector that finds nothing throws, naming it, as
+// `page.$eval` did, so a missing element does not read as a wrong colour.
 const styleOf = (p, sel, prop) => p.evaluate(([s, k]) => {
   const e = document.querySelector(s);
-  return e && getComputedStyle(e).getPropertyValue(k).trim();
+  if (!e) throw new Error(`styleOf: nothing matches ${s}`);
+  return getComputedStyle(e).getPropertyValue(k).trim();
 }, [sel, prop]);
 const onFour = { ...status, pr: { ...pr, milestone: { number: 4, title: 'Needed soon', dueOn: null } } };
 
