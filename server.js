@@ -542,7 +542,9 @@ const routes = {
   // `tabs` is how many tabs are connected, each one a coding agent session:
   // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
   // with none open is likely forgotten (worktrees.js).
-  'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null,
+  // `pr` is the number of the pull request on screen, so a start refused for
+  // this one (runningHere, in another prcoder) can say which it is.
+  'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null, pr: last?.pr?.number ?? null,
     nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
 
   /**
