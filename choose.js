@@ -15,7 +15,7 @@
 
 import readline from 'node:readline/promises';
 import { stackOrder, stackUnder } from './public/pr.js';
-import { sortPulls, rootsInOrder, pullWord, sizeChip, age, rankMilestones, dueLabel, PULLS_FRESH_FOR } from './public/items.js';
+import { PULL_SORTS, rootsInOrder, pullWord, sizeChip, age, rankMilestones, dueLabel, PULLS_FRESH_FOR } from './public/items.js';
 import { labelValue, LABEL_KINDS } from './public/milestone.js';
 import { repoPulls } from './github.js';
 import { readPulls, writePulls } from './store.js';
@@ -64,13 +64,19 @@ const SCALES = { effort: [...LABEL_KINDS.effort.options].reverse(), priority: LA
  * themselves (smallest first, or largest under `reverse`): no label is not
  * the smallest effort or the lowest priority, and a guess at one from the
  * size never places a row (effortGuess in public/milestone.js). Ties go to
- * the most recently updated, then the lower number.
+ * the most recently updated, then the lower number; by the tab's orders, to
+ * the lower number, as the tab has them (sortPulls). Either way `reverse`
+ * leaves the ties as they are.
  */
 export function sortFor(pulls, sort = 'updated', reverse = false) {
   const scale = SCALES[sort];
   if (!scale) {
-    const sorted = sortPulls(pulls, sort);
-    return reverse ? sorted.reverse() : sorted;
+    // Only the order itself turns round, not its tie-break, so the reverse
+    // of one order lists ties as its opposite does (`smallest` reversed and
+    // `largest` take the same row first). Reversing the sorted list would
+    // turn the tie-break round with it.
+    const { by } = PULL_SORTS[sort] ?? PULL_SORTS.smallest;
+    return [...pulls].sort((a, b) => (reverse ? -by(a, b) : by(a, b)) || a.number - b.number);
   }
   const at = (p) => scale.indexOf(labelValue(sort, p.labels ?? [])?.value);
   const by = (a, b) => {

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PassThrough } from 'node:stream';
-import { listLines, choosePr, printPulls, parseFilter } from '../choose.js';
+import { listLines, choosePr, printPulls, parseFilter, sortFor } from '../choose.js';
 import { writePulls } from '../store.js';
 import { startOnPr } from '../git.js';
 import { plain, styled, sink } from '../term.js';
@@ -176,6 +176,17 @@ test('a label order puts the unlabelled last both ways, and an order asked for m
   assert.equal(at({}).why, 'the deepest');
   assert.equal(at({ sort: 'updated', group: 'stack' }).pick.pr.number, 6);
   assert.equal(at({ sort: 'updated', group: 'stack' }).why, 'the deepest');
+});
+
+// The heading calls `--sort=smallest --reverse` "largest first", so it has to
+// be the same list as `--sort=largest`, ties and all: Enter takes the first row.
+test('a reversed order lists ties as its opposite does', () => {
+  const pulls = [{ number: 10, lines: 20 }, { number: 12, lines: 20 }, { number: 11, lines: 5 }];
+  const order = (sort, reverse) => sortFor(pulls, sort, reverse).map((p) => p.number);
+  assert.deepEqual(order('largest', false), [10, 12, 11]);
+  assert.deepEqual(order('smallest', true), [10, 12, 11]);
+  assert.deepEqual(order('smallest', false), [11, 10, 12]);
+  assert.deepEqual(order('largest', true), [11, 10, 12]);
 });
 
 // The tab's other two groupings: by milestone, No milestone first and the
