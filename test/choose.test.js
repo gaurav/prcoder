@@ -364,11 +364,13 @@ test('with uncommitted work on a pr-<n> branch, Enter offers the pull request it
 // this one ended the run with exit 2 after the list had been read.
 test('a pick refused for another prcoder running here is asked again', { skip: process.platform === 'win32' && 'sh' }, async () => {
   let asked = 0;
-  const inUse = async () => (asked++, 'another prcoder is running in this directory');
+  // runningHere's shape (server.js), so the whole refusal is one a real run shows.
+  const inUse = async () => (asked++, 'another prcoder is already running in this directory, at http://localhost:1 on main (#3); use that one, or quit it first');
   const { got, said } = await chooseOver('main', [pull(5, 'elsewhere', 'main', 10, 'ready', 1)], ['5', 'q'], { dirty: false, inUse });
   assert.equal(got, null);
   assert.equal(asked, 1);
-  assert.ok(said.some((l) => l.startsWith('#5 is on elsewhere, and another prcoder is running in this directory;')), said.join('\n'));
+  assert.ok(said.some((l) => l.startsWith('another prcoder is already running in this directory, at http://localhost:1 on main (#3); use that one') &&
+    l.endsWith('prcoder --worktree 5')), said.join('\n'));
 });
 
 // `prcoder list` in a throwaway repo, its listing fresh in .prcoder/ so gh is

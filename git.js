@@ -980,9 +980,11 @@ const refusal = (message) => Object.assign(new Error(message), { refused: true }
  * repeating these checks, so it cannot ask again over one and end the run
  * over the other. `inUse` is asked only
  * when there is a checkout to make, and answers with why this working copy is
- * not free to move, or nothing: server.js asks whether another prcoder is
- * running in it, whose agent and sync light a checkout here would move under
- * it.
+ * not free to move and what to do about it, as one clause with no full stop,
+ * or nothing: server.js asks whether another prcoder is running in it, whose
+ * agent and sync light a checkout here would move under it. The advice is the
+ * answer's own because it depends on what was found: one that is running has
+ * a URL to go to, and one still starting has none yet.
  */
 export async function startOnPr(cwd, p, { inUse = async () => null } = {}) {
   const branch = await currentBranch(cwd);
@@ -999,10 +1001,15 @@ export async function startOnPr(cwd, p, { inUse = async () => null } = {}) {
       (held.prunable ? ', whose directory is gone: `git worktree prune` forgets it, and then it can be checked out here'
         : `; git checks a branch out in one place at a time. To work on it there: prcoder --worktree ${p.number}`));
   }
+  // Refused because a checkout would move the working copy under that one's
+  // agent and sync light. Kept short, with what to do in the order you would
+  // do it: `busy`'s own advice (use that one, or quit it), or start this one
+  // beside it. It used to open with `#N is on <head>` and the reason, and the
+  // URL was lost in the middle.
   const busy = await inUse();
   if (busy) {
-    throw refusal(`#${p.number} is on ${p.headRefName}, and ${busy}; a checkout would move the working copy` +
-      ` under its agent. Quit that one first, or start in a worktree of its own: prcoder --worktree ${p.number}`);
+    throw refusal(`${busy}.\n` +
+      `To start #${p.number} in a worktree instead, run: prcoder --worktree ${p.number}`);
   }
   const dirty = await dirtyFiles(cwd);
   if (dirty.length) throw refusal(inTheWay(p, dirty, branch));

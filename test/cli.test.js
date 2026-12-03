@@ -826,7 +826,80 @@ test('a start in a subdirectory is refused while a prcoder runs at the top of th
     return out;
   }));
   assert.equal(result.code, 2, result.stderr);
-  assert.match(result.stderr, /^prcoder: #7 is on other, and another prcoder is running in this working copy \(in .*\) \(http:\/\/localhost:\d+\)/);
+  assert.match(result.stderr, /^prcoder: another prcoder is already running in this working copy \(in .*\), at http:\/\/localhost:\d+.*; use that one, or quit it first\.$/m);
+  assert.match(result.stderr, /^To start #7 in a worktree instead, run: prcoder --worktree 7$/m);
+});
+
+/**
+ * `prcoder 7 --no-open` in a fresh repository, with gh stubbed to find #7 on
+ * another branch, after `before(dir)` has set the scene; `{ code, stderr }`.
+ * For a start refused before it checks out: anything past repoInfo and
+ * pullRequestFor fails with gh's exit 9.
+ */
+async function refusedStart(before) {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { withGh } = await import('./stub-gh.js');
+  const pr = { url: 'https://github.com/o/r/pull/7', number: 7, headRefName: 'other', isCrossRepository: false };
+  const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  "pr view") echo '${JSON.stringify(pr)}';;
+  *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-refused-'));
+  try {
+    execSync('git init -q', { cwd: dir, env: gitless() });
+    await before(await fs.realpath(dir));
+    return await withGh(gh, () => promisify(execFile)('node', [fileURLToPath(new URL('../server.js', import.meta.url)), '7', '--no-open'],
+      { cwd: dir, env: { ...gitless(), PRCODER_AGENT_BIN: '/usr/bin/false' }, timeout: 15_000 })
+      .then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr })));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
+// One still starting has no URL yet, so the refusal does not say "use that
+// one" as it does for one that is running: it said so for both, and pointed
+// at nothing. The record is this test's own pid with no port, which is what
+// a starting prcoder leaves (writeRunning(top, null)).
+test('a start refused for a prcoder still starting here says to wait for it', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { writeRunning } = await import('../store.js');
+  const result = await refusedStart((top) => writeRunning(top, null));
+  assert.equal(result.code, 2, result.stderr);
+  assert.match(result.stderr, new RegExp(`^prcoder: another prcoder is starting in this working copy \\(pid ${process.pid}\\); ` +
+    'wait for it and use that one, or quit it first\\.$', 'm'));
+  assert.match(result.stderr, /^To start #7 in a worktree instead, run: prcoder --worktree 7$/m);
+});
+
+// The other prcoder's `pr` is whatever answered on its port, and the refusal
+// goes to the terminal, so only a number is put in it: here a string carrying
+// an escape sequence (one that would retitle the terminal) is left out. The
+// answer is a stand-in on this test's own record.
+test('a start refused for another prcoder here names its pull request only by number', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const http = await import('node:http');
+  const { once } = await import('node:events');
+  const { writeRunning } = await import('../store.js');
+  let top;
+  const fake = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ prcoder: true, repo: top, top, branch: 'main', pr: '\u001b]0;x\u0007' }));
+  });
+  fake.listen(0);
+  await once(fake, 'listening');
+  try {
+    const result = await refusedStart(async (dir) => {
+      top = dir;
+      await writeRunning(dir, fake.address().port);
+    });
+    assert.equal(result.code, 2, result.stderr);
+    assert.ok(!result.stderr.includes('\u001b'), JSON.stringify(result.stderr));
+    assert.match(result.stderr, /^prcoder: another prcoder is already running in this directory, at http:\/\/localhost:\d+ on main; use that one/);
+  } finally {
+    fake.close();
+  }
 });
 
 // The pane's Switch is startOnPr, as a start is: held to this clone's

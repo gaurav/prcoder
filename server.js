@@ -542,7 +542,9 @@ const routes = {
   // `tabs` is how many tabs are connected, each one a coding agent session:
   // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
   // with none open is likely forgotten (worktrees.js).
-  'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null,
+  // `pr` is the number of the pull request on screen, so a start refused for
+  // this one (runningHere, in another prcoder) can say which it is.
+  'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null, pr: last?.pr?.number ?? null,
     nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
 
   /**
@@ -1250,7 +1252,7 @@ async function runningHere() {
   for (const { pid } of records.filter(({ pid }) => !alive(pid))) dropRunning(top, pid);
   const live = records.filter(({ pid }) => alive(pid));
   const starting = live.find(({ port }) => !port);
-  if (starting) return `another prcoder is starting in this working copy (pid ${starting.pid})`;
+  if (starting) return startingHere(starting.pid);
   // Not this one's own port, once it listens: the Switch asks too, and
   // would find itself.
   const own = server.listening ? server.address().port : null;
@@ -1261,7 +1263,22 @@ async function runningHere() {
   if (!found) return null;
   const { port, other } = found;
   const where = other.repo === repo ? 'this directory' : `this working copy (in ${other.repo})`;
-  return `another prcoder is running in ${where} (http://localhost:${port}${other.branch ? `, on ${other.branch}` : ''})`;
+  // The URL first, since it is what to do next: open that one. Its branch and
+  // pull request say which window it is; one from before whoami said `pr`
+  // has only the branch. `pr` only as a number: it is whatever answered on
+  // that port, and it goes to the terminal, where a string could carry
+  // escape sequences.
+  return `another prcoder is already running in ${where}, at http://localhost:${port}` +
+    `${other.branch ? ` on ${other.branch}` : ''}${Number.isInteger(other.pr) ? ` (#${other.pr})` : ''}; use that one, or quit it first`;
+}
+
+/**
+ * runningHere's and claim's answer for a prcoder in this working copy that
+ * has no port yet. It has no URL, so it is not "use that one" as a running
+ * one's answer is: that pointed at nothing.
+ */
+function startingHere(pid) {
+  return `another prcoder is starting in this working copy (pid ${pid}); wait for it and use that one, or quit it first`;
 }
 
 /**
@@ -1275,7 +1292,7 @@ async function runningHere() {
  */
 async function claim() {
   const holder = await claimStart(top).catch((e) => (term.debug(`start lock not taken: ${e.message}`), null));
-  if (holder) return `another prcoder is starting in this working copy (pid ${holder})`;
+  if (holder) return startingHere(holder);
   const busy = await runningHere();
   if (busy) {
     releaseStart(top);
