@@ -241,5 +241,6 @@ test('a pick refused for another prcoder running here is asked again', { skip: p
   const { got, said } = await chooseOver('main', [pull(5, 'elsewhere', 'main', 10, 'ready', 1)], ['5', 'q'], { dirty: false, inUse });
   assert.equal(got, null);
   assert.equal(asked, 1);
-  assert.ok(said.some((l) => l.startsWith('#5 is on elsewhere, and another prcoder is running in this directory;')), said.join('\n'));
+  assert.ok(said.some((l) => l.startsWith('another prcoder is running in this directory; use that one') &&
+    l.endsWith('prcoder --worktree 5')), said.join('\n'));
 });

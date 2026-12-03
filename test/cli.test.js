@@ -789,7 +789,8 @@ test('a start in a subdirectory is refused while a prcoder runs at the top of th
     return out;
   }));
   assert.equal(result.code, 2, result.stderr);
-  assert.match(result.stderr, /^prcoder: #7 is on other, and another prcoder is running in this working copy \(in .*\) \(http:\/\/localhost:\d+\)/);
+  assert.match(result.stderr, /^prcoder: another prcoder is already running in this working copy \(in .*\), at http:\/\/localhost:\d+.*;/);
+  assert.match(result.stderr, /^To start #7 in a worktree instead, run: prcoder --worktree 7$/m);
 });
 
 // The pane's Switch is startOnPr, as a start is: held to this clone's

@@ -999,10 +999,14 @@ export async function startOnPr(cwd, p, { inUse = async () => null } = {}) {
       (held.prunable ? ', whose directory is gone: `git worktree prune` forgets it, and then it can be checked out here'
         : `; git checks a branch out in one place at a time. To work on it there: prcoder --worktree ${p.number}`));
   }
+  // Refused because a checkout would move the working copy under that one's
+  // agent and sync light. Kept short, with what to do in the order you would
+  // do it: use that one, or start this one beside it. It used to open with
+  // `#N is on <head>` and the reason, and the URL was lost in the middle.
   const busy = await inUse();
   if (busy) {
-    throw refusal(`#${p.number} is on ${p.headRefName}, and ${busy}; a checkout would move the working copy` +
-      ` under its agent. Quit that one first, or start in a worktree of its own: prcoder --worktree ${p.number}`);
+    throw refusal(`${busy}; use that one, or quit it first.\n` +
+      `To start #${p.number} in a worktree instead, run: prcoder --worktree ${p.number}`);
   }
   const dirty = await dirtyFiles(cwd);
   if (dirty.length) throw refusal(inTheWay(p, dirty, branch));
