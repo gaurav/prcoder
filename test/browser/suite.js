@@ -717,8 +717,9 @@ const token = (p, name) => p.evaluate((n) => getComputedStyle(document.documentE
 // the page. `page.$eval` and `locator.evaluate` find the element in one round
 // trip and run on it in the next, and the pane and the milestone viewer build
 // new elements on every render: a render between the two leaves the handle on
-// a detached element, whose computed style is ''. That failed CI on
-// 2026-12-03, the viewer redrawing when the milestone it was moved to arrived.
+// a detached element, whose computed style is ''. That failed CI in run
+// 47006703578 (2026-12-03 UTC), the viewer redrawing when the milestone it was
+// moved to arrived.
 // `prop` is the property's CSS name -- `background-color`, not
 // `backgroundColor` -- so that a custom property such as `--level-2` reads
 // the same way. A selector that finds nothing throws, naming it, as
