@@ -8,10 +8,11 @@ away from running on every `npm test`, spawning a server and driving a browser
 or a PTY. `docs/Verifying.md` explains why the command is a quoted glob.
 
 In `browser/suite.js`, read a computed style of an element a render may still
-replace with `styleOf`, not `page.$eval` or `locator.evaluate`: those find the
-element and run on it in two round trips, the pane and the milestone viewer
-build new elements on every render, and a render between the two reads `''`
-off a detached element. It passes locally and fails in CI.
+replace -- a custom property such as `--level-2` included -- with `styleOf`,
+not `page.$eval` or `locator.evaluate`: those find the element and run on it
+in two round trips, the pane and the milestone viewer build new elements on
+every render, and a render between the two reads `''` off a detached element.
+It passes locally and fails in CI.
 
 `node:test` is a preference, not a constraint. If it ever gets in the way --
 maintainability, a matcher you keep hand-rolling, watch mode, anything -- the

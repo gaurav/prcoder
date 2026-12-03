@@ -719,9 +719,12 @@ const token = (p, name) => p.evaluate((n) => getComputedStyle(document.documentE
 // new elements on every render: a render between the two leaves the handle on
 // a detached element, whose computed style is ''. That failed CI on
 // 2026-12-03, the viewer redrawing when the milestone it was moved to arrived.
+// `prop` is the property's CSS name -- `background-color`, not
+// `backgroundColor` -- so that a custom property such as `--level-2` reads
+// the same way.
 const styleOf = (p, sel, prop) => p.evaluate(([s, k]) => {
   const e = document.querySelector(s);
-  return e && getComputedStyle(e)[k];
+  return e && getComputedStyle(e).getPropertyValue(k).trim();
 }, [sel, prop]);
 const onFour = { ...status, pr: { ...pr, milestone: { number: 4, title: 'Needed soon', dueOn: null } } };
 
@@ -738,7 +741,7 @@ test('the milestone line is above the state: a yellow dot and No milestone on a 
   assert.equal(await page.locator(`${ML} .mark`).count(), 0, 'no pie of nothing');
   assert.equal(await page.locator(`${ML} .due`).count(), 0);
   assert.equal(await page.locator('#pr-head button.picker[data-picker="milestone"]').count(), 0, 'the picker is in the viewer');
-  const dot = await styleOf(page, `${ML} .ms-dot`, 'backgroundColor');
+  const dot = await styleOf(page, `${ML} .ms-dot`, 'background-color');
   assert.equal(dot, await colourOf(page, await token(page, '--warn')));
 });
 
@@ -981,7 +984,7 @@ test('the viewer lists the milestone\'s pull requests by priority and then effor
   // A heading's parts wear the colour of their place: High is the second of
   // its scale and XL the first of its own, and a value nobody set is blue.
   const colours = await p.$$eval('#pr-body .ms-head', (hs) => hs.map((h) => [...h.querySelectorAll('[class^="level-"]')].map((s) => getComputedStyle(s).color)));
-  const level = async (n) => colourOf(p, await p.$eval('#pr-body .ms-groups', (g, name) => getComputedStyle(g).getPropertyValue(name).trim(), `--level-${n}`));
+  const level = async (n) => colourOf(p, await styleOf(p, '#pr-body .ms-groups', `--level-${n}`));
   assert.deepEqual(colours[0], [await level(2), await level(1)]);
   assert.deepEqual(colours[3], [await level(0), await level(0)]);
   // A row says what its heading does not: whether it can merge, a review, an
@@ -1347,7 +1350,7 @@ test('the status line says when the pull request\'s own milestone is due', { ski
   await p.waitForSelector('#pr-body .ms-standing.other');
   assert.match(await p.locator('#pr-body .ms-where').textContent(), /^#12 is on v1\.0, due \d+ years ago$/);
   assert.equal(await p.locator('#pr-body .ms-where .due').getAttribute('class'), 'due overdue');
-  const dot = await styleOf(p, '#pr-body .ms-standing .ms-dot', 'backgroundColor');
+  const dot = await styleOf(p, '#pr-body .ms-standing .ms-dot', 'background-color');
   assert.equal(dot, await colourOf(p, await token(p, '--fail')));
   await p.close();
 });
