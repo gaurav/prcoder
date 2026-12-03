@@ -2551,6 +2551,23 @@ test('every toast has its ✕ in the top right corner, clear of the text', { ski
   await fresh.close();
 });
 
+// A toast keeps its message's line breaks: the Switch's refusal for another
+// prcoder in the working copy (startOnPr in git.js) is two lines, as the CLI
+// prints it, and the toast ran them together into one sentence.
+test('a toast keeps its message\'s line breaks', { skip }, async () => {
+  const fresh = await newPage();
+  const [one, two] = await fresh.evaluate(async () => {
+    const { toast } = await import('/ui.js');
+    const el = document.getElementById('toast');
+    toast('Short.  Lines.', true);
+    const one = el.getBoundingClientRect().height;
+    toast('Short.\nLines.', true);
+    return [one, el.getBoundingClientRect().height];
+  });
+  assert.ok(two > one * 1.5, `one line ${one}px, two ${two}px`);
+  await fresh.close();
+});
+
 // A notice that waits is a line in the list over the right-hand panes, not a
 // toast: any number at once, one per kind, each gone on its box or its ✕, and
 // the panes below it moved down rather than covered.
