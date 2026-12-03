@@ -1763,8 +1763,8 @@ if (import.meta.main) {
   // From any directory, so before the refusal outside a checkout: it is about
   // every repository's worktrees under the root, not this one's (worktrees.js).
   if (cli.cleanup) process.exit(await cleanup());
-  // Every fact prcoder shows comes from git, and outside a checkout it used to
-  // start anyway: one `status: failed to run git` line, a pane with no pull
+  // Every fact prcoder shows comes from git, so a start outside a checkout
+  // would be one `status: failed to run git` line, a pane with no pull
   // request, and an agent in a directory with nothing to commit to. Refused
   // here, before the port, the terminal or the agent.
   const why = await notAWorkTree(repo);

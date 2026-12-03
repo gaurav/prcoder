@@ -415,7 +415,7 @@ test('prcoder --help, --version and a bad flag exit before anything starts', asy
   assert.match(stale.stderr, /^prcoder: CLAUDE_BIN is now PRCODER_AGENT_BIN/);
 });
 
-// It used to start anyway: a server on a port, a pane with no pull request,
+// Started there, it would be a server on a port, a pane with no pull request,
 // and an agent in a directory with nothing to commit to.
 test('prcoder refuses to start outside a git checkout', async () => {
   const { execFile } = await import('node:child_process');
