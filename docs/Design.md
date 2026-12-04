@@ -298,6 +298,19 @@ Claude Code's own `CLAUDE_CODE_SKIP_PROMPT_HISTORY` hides the tab too, since und
 stops. The agent's name is the other switch: the file is Claude Code's, so another agent (#30) has
 no tab until it has a record of its own to read.
 
+**Why History leads the queue's strip, says a stage, and is polled only while it shows.** In use it
+turned out to be less a thing to visit after a break than the running account of a pull request's
+round -- write, `/clear`, review, fix, wrap -- since it is the session seen as only what was typed,
+which the terminal's own scrollback buries. So it sits first, beside Local, and its label is the
+last slash command, its age and the prompts since rather than a count of the day's prompts: the
+stages of a round are mostly commands, so the last one is most of the answer to "where was I?",
+and it is on the strip while Local is the tab showing. The tab showing is also the answer to "is
+the list wanted now?": on History, in a page in view, the file is read every five seconds; on
+another tab, only after a prompt sent from the page. So there is no setting for the rate and no
+timer behind a list nobody is looking at. The read can be that frequent because one that finds
+nothing new is a `stat` on the server and a few bytes back: the page says which listing it holds
+(`have`) and is told `unchanged`.
+
 **The pane shows what is checked out.** The pull request pane only ever shows a pull request of
 the branch the working copy is on, and changes when the branch does: the switcher, `prcoder
 choose`, or `git` and `gh` run in the Claude session. So `prcoder <pr>` checks the pull request

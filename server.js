@@ -548,19 +548,25 @@ const routes = {
     nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
 
   /**
-   * The History tab: what was sent to the coding agent from this working copy,
-   * read from Claude Code's own history file (readHistory) -- never written,
-   * and nothing of the pastes. `limit` is how many of the newest, for a
-   * caller that wants only those; the page reads the whole listing once, on
-   * opening, and draws both the tab and the Claude pane's last-prompt notice
-   * from it.
-   * `{ enabled: false }` with the tab off, so the page can tell "nothing yet"
+   * The History tab: what was sent to the coding agent from this working
+   * copy, read from Claude Code's own history file (readHistory) -- never
+   * written, and nothing of the pastes. `limit` is how many of the newest,
+   * for a caller that wants only those; the page reads the whole listing on
+   * opening, and draws both the tab and the Claude pane's last-prompt
+   * notice from it.
+   * `have` is the `version` of the listing the caller already holds: when it
+   * is still the one, the answer is `unchanged` and carries no prompts, which
+   * is what lets the page ask every few seconds while the tab is showing.
+   * The file is looked at either way; only the answer is shorter.
+   * `{ enabled: false }` with History off, so the page can tell "nothing yet"
    * from "not read".
    */
-  'POST /api/history': async ({ limit } = {}) => {
+  'POST /api/history': async ({ limit, have } = {}) => {
     if (!historyOn()) return { enabled: false };
     const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 1000) : 1000;
-    return { enabled: true, ...await readHistory(repo, { limit: n }) };
+    const h = await readHistory(repo, { limit: n });
+    if (typeof have === 'string' && have === h.version) return { enabled: true, unchanged: true, version: h.version, read: h.read };
+    return { enabled: true, ...h };
   },
 
   'GET /api/prs': () => listPrs(repo),

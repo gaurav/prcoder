@@ -33,6 +33,7 @@
 // `pastedContents` is never read. A paste is where a secret lands, and the
 // placeholder in `display` already says a paste was there.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -197,16 +198,28 @@ async function sessionTitles(dir, prompts) {
 }
 
 // The last parse of the history file, by its size and mtime: the page asks
-// again a second after every Enter in the terminal (historyStale in
-// public/history.js), which is also every answer to a permission prompt and
-// every menu pick, and the file holds every prompt from every project and is
-// never pruned. An Enter that sent no prompt costs a stat.
+// again every few seconds while its History tab is showing, and a second
+// after every Enter in the terminal (public/history.js), which is also every
+// answer to a permission prompt and every menu pick, and the file holds every
+// prompt from every project and is never pruned. A read that finds nothing
+// new costs a stat.
 let parsed = null;
 
 /**
+ * What a listing was read from, as one short string: the parse's key and the
+ * titles, so it moves when a prompt is appended and when a session gains or
+ * changes its title, and at no other time. The page hands it back as `have`
+ * (the route in server.js), and is told "unchanged" in place of a thousand
+ * prompts it already holds. Hashed, since the key spells out paths.
+ */
+const versionOf = (key, sessions) => createHash('sha1')
+  .update(JSON.stringify([key, Object.keys(sessions).sort().map((id) => [id, sessions[id].title])]))
+  .digest('hex').slice(0, 16);
+
+/**
  * The working copy's prompt history: `{ prompts, sessions, skipped, read,
- * file }`, prompts as parseHistory gives them without `project`, `read` in
- * ms. No file is an empty history, not an error: a fresh install, or
+ * file, version }`, prompts as parseHistory gives them without `project`,
+ * `read` in ms, `version` as versionOf gives it. No file is an empty history, not an error: a fresh install, or
  * CLAUDE_CODE_SKIP_PROMPT_HISTORY set in the shell `claude` runs from, has
  * none. Any other failure to read it is thrown, so the route says why.
  */
@@ -220,7 +233,7 @@ export async function readHistory(repo, { env = process.env, limit = 1000, now =
   try {
     stat = await fs.stat(file);
   } catch (e) {
-    if (e.code === 'ENOENT') return { prompts: [], sessions: {}, skipped: 0, read: now, file };
+    if (e.code === 'ENOENT') return { prompts: [], sessions: {}, skipped: 0, read: now, file, version: versionOf(null, {}) };
     throw e;
   }
   const key = JSON.stringify([file, stat.size, stat.mtimeMs, roots, limit]);
@@ -233,5 +246,6 @@ export async function readHistory(repo, { env = process.env, limit = 1000, now =
     skipped,
     read: now,
     file,
+    version: versionOf(key, sessions),
   };
 }

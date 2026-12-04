@@ -3,7 +3,7 @@ import { TABS, refLabel, refClass, forClaude, rankMilestones, issueMatches, pull
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
 import { tally, pieButton, staleBreakdown, several } from './milestone.js';
-import { LABEL as HISTORY_LABEL, historyList, historyCount, loadHistory, initHistory } from './history.js';
+import { historyList, stageLabel, historyState, loadHistory, initHistory } from './history.js';
 
 // The client owns the list; every change persists the whole array. Single user,
 // single repo — no ids, no diffing.
@@ -177,6 +177,7 @@ export async function initQueue(d) {
   // browser, so the module stays importable by a node test that has no
   // localStorage to touch.
   addTo = readAddTo();
+  restore = pref(TAB_KEY) in LABELS && pref(TAB_KEY) !== 'local' ? pref(TAB_KEY) : null;
   sizes = new ResizeObserver(() => { if (owedScroll) placeScroll(document.getElementById('queue-list'), owedScroll.top, owedScroll); });
   pullSort = PULL_SORTS[pref(PULL_SORT_KEY)] ? pref(PULL_SORT_KEY) : 'smallest';
   pullGroup = ['none', 'stack'].includes(pref(PULL_GROUP_KEY)) ? pref(PULL_GROUP_KEY) : 'milestone';
@@ -221,16 +222,17 @@ const save = async (url = '/api/queue', method = 'PUT', body = { items }) => {
 // short word for the listing and the number for the one, so the two tabs
 // about pull requests are never confused (they were `Pull requests` and
 // `PR` until 2026-11-08). tabName() puts the number in.
-const LABELS = { local: 'Local', pr: 'PR', issues: 'Issues', pulls: 'PRs', history: HISTORY_LABEL, done: 'Completed', deleted: 'Deleted' };
+const LABELS = { local: 'Local', pr: 'PR', issues: 'Issues', pulls: 'PRs', history: 'History', done: 'Completed', deleted: 'Deleted' };
 const tabName = (n) => (n === 'pr' && pr ? `PR #${pr.number}` : LABELS[n]);
 
 /**
  * The source tabs, in the strip's order: the repository's pull requests
  * first, since picking the next one is what the queue is most often opened
- * for, then its issues, then the pull request on screen when there is one,
- * then the History tab when there is a file to read. Pure, for the test.
+ * for, then its issues, then the pull request on screen when there is one.
+ * History reads from elsewhere too, but is not among them: it goes in front
+ * of Local (stripFor). Pure, for the test.
  */
-export const sourcesFor = (prOnScreen, history) => ['pulls', 'issues', ...(prOnScreen ? ['pr'] : []), ...(history ? ['history'] : [])];
+export const sourcesFor = (prOnScreen) => ['pulls', 'issues', ...(prOnScreen ? ['pr'] : [])];
 
 // Local is always there because an *empty* Local is the thing worth seeing --
 // it is how a tidy session ends. Completed is always there because it is where
@@ -240,7 +242,9 @@ const ALWAYS = ['local', 'done'];
 /**
  * Which tabs the strip draws, and which of them is active: your own list's tabs,
  * with the `sources` that are available (sourcesFor) between Local and the
- * rest. Pure, and exported only so it can
+ * rest, and History, when there is one to read, in front of them all: what
+ * was sent, then what is queued, are the two the pane is opened for, so they
+ * sit together at the start where the eye lands. Pure, and exported only so it can
  * be checked without a DOM -- render() is the sole caller and decides neither
  * for itself.
  *
@@ -253,9 +257,9 @@ const ALWAYS = ['local', 'done'];
  * clicked, and a driver that clicks one that is missing hangs for 30s rather
  * than failing.
  */
-export function stripFor(list, active, sources = []) {
+export function stripFor(list, active, sources = [], history = false) {
   const own = Object.keys(TABS).filter((n) => n !== 'local' && (ALWAYS.includes(n) || list.some(TABS[n])));
-  const strip = ['local', ...sources, ...own];
+  const strip = [...(history ? ['history'] : []), 'local', ...sources, ...own];
   return { strip, tab: strip.includes(active) ? active : 'local' };
 }
 
@@ -362,15 +366,25 @@ function render() {
   };
   // PRs and Issues are always there -- a repository has both whatever is
   // checked out -- and PR #N only with a pull request on screen (sourcesFor).
-  const { strip, tab: active } = stripFor(items, tab, sourcesFor(pr, historyOn));
+  // The tab the last page was left on, taken up once it is in the strip: not
+  // at once, since History waits on whoami and PR #N on the first status.
+  if (restore && stripFor(items, restore, sourcesFor(pr), historyOn).tab === restore) {
+    const to = restore;
+    restore = null;
+    if (to !== tab) {
+      tab = to;
+      entered(to);
+    }
+  }
+  const { strip, tab: active } = stripFor(items, tab, sourcesFor(pr), historyOn);
   tab = active;
   // A source's count is what it still holds open; the list's own are its tabs.
   const count = (name) => (name === 'pr' ? prCount()
     : name === 'issues' ? issueCount()
       : name === 'pulls' ? pullCount()
-        : name === 'history' ? historyCount()
-          : items.filter(TABS[name]).length);
-  const label = (n) => `${tabName(n)} (${count(n)})`;
+        : items.filter(TABS[name]).length);
+  // History's label is the last stage of the work, not a name and a count.
+  const label = (n) => (n === 'history' ? stageLabel().label : `${tabName(n)} (${count(n)})`);
   const shown = TABS[tab] ? items.filter(TABS[tab]) : [];
   // Most recent first on Completed and Deleted, so the item you just ticked or
   // deleted by mistake is on top to be taken back. The store stamps the times;
@@ -393,6 +407,7 @@ function render() {
           : tab === 'history' ? historyList()
             : h('ul', { className: 'items' }, ...shown.map((i, n) => row(i, shown[n - 1], shown[n + 1]))),
   );
+  historyState(historyOn, tab === 'history');
   placeScroll(list, scrolled[tab] ?? 0);
   sizes?.disconnect();
   sizes?.observe(list.firstElementChild);
@@ -462,9 +477,15 @@ export function reorder(list, from, to) {
   return list;
 }
 
-const queueTab = (name, label) => tabBtn(label, tab === name, () => {
-  tab = name;
-  render();
+// The tab showing, remembered as the add-to arrow is (above), so a page left
+// on History opens on it. `restore` is the one to go back to, until it is in
+// the strip or a tab is clicked.
+const TAB_KEY = 'prcoder:queue-tab';
+let restore = null;
+
+// What a tab reads on becoming the one showing. History is not here: showing
+// starts its timer, which reads at once (historyState).
+function entered(name) {
   if (name === 'issues') {
     issuesVisited = true;
     loadIssues();
@@ -474,8 +495,15 @@ const queueTab = (name, label) => tabBtn(label, tab === name, () => {
   // asked about another pull request.
   if (name === 'pr' && listingStale()) loadIssues(true);
   if (name === 'pulls') loadPulls();
-  if (name === 'history') loadHistory();
-}, '', { dataset: { tab: name } });
+}
+
+const queueTab = (name, label) => tabBtn(label, tab === name, () => {
+  tab = name;
+  restore = null;
+  setPref(TAB_KEY, name);
+  render();
+  entered(name);
+}, '', { dataset: { tab: name }, ...(name === 'history' ? (({ title, ariaLabel }) => ({ title, ariaLabel }))(stageLabel()) : {}) });
 
 /**
  * A new item always lands on Local, so when you are looking at another tab the
