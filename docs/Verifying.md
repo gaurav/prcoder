@@ -181,6 +181,12 @@ already up with `PRCODER_VERBOSE=2`, or a `browser.mjs` run is already printing 
   `gh pr list --head <branch> --state open --json number,headRefOid,updatedAt,statusCheckRollup`
   with `--limit 5` on a branch name many forks share, since that
   first page carries up to five strangers' rollups before prcoder drops them.
+  The same call asks whether the pull request merges, for the Checks tab's *Mergeable* row, and
+  that costs little: `gh pr view <url> --json number,url,headRefOid,updatedAt,statusCheckRollup`
+  took 0.55s and 0.54s on this repository's #209, and 0.58s and 0.57s with `,state,mergeable`
+  added, 39 bytes more; on cli/cli#14571 it was 0.77s and 0.68s without and 0.73s and 0.71s
+  with, so nothing that shows beside the checks (medians of seven runs, each pair run twice,
+  gh 2.106.0, 2026-12-04).
 - **The PRs tab's listing takes seconds on a repository with many open.** On
   NCATSTranslator/Babel's 60 open pull requests, `repoPulls`'s one GraphQL call took 5.5–6.0s and
   answered 315KB; the same call without `additions deletions changedFiles` took 3.0–3.6s, without

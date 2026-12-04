@@ -755,7 +755,8 @@ const repoChip = (crumb) => ext(crumb.href, [
  *
  * #pr-head is the identity -- which pull request, on what branch, passing or
  * not -- and does not scroll. #pr-body is one of four views of it: the argument
- * (Detail), the work (Files), CI (Checks, drawn only when there are checks) and
+ * (Detail), the work (Files), CI and whether it merges (Checks, drawn only when
+ * there is a row for it, as there is on every open pull request) and
  * the stack it is in (Stack). They are tabs rather than one column
  * because they are different things to be doing, they each want the whole
  * pane, and an agent-written description is long enough to bury a file list
@@ -1156,6 +1157,13 @@ export const checksName = (checks) => {
 const CHECK_WORD = { pend: 'pending', fail: 'failed' };
 
 /**
+ * That word for one row. A row that is not a CI run brings its own -- the
+ * Mergeable row's `conflicts` and `checking` (MERGES in github.js) -- since
+ * `failed` and `pending` would say something ran.
+ */
+const checkWord = (c) => c.word ?? CHECK_WORD[c.state];
+
+/**
  * The one state a row of checks is worth reporting as. Red beats yellow beats
  * green: a single failure is the thing to know about, whatever else passed.
  */
@@ -1208,11 +1216,11 @@ function renderPrTab(pr, parsed, handlers) {
       : h('p', { className: 'empty' }, ...named(stackEmpty(pr, handlers.prs, handlers.otherRepo))),
   ] : tab === 'checks' ? [
     ...pr.checks.list.map((c) => h('div', { className: 'check' },
-      mark({ full: c.state === 'pass', state: c.state, label: CHECK_WORD[c.state] ? undefined : 'passed' }),
+      mark({ full: c.state === 'pass', state: c.state, label: checkWord(c) ? undefined : 'passed' }),
       // A check GitHub gave no URL for is rare and not worth a dead link, so it
       // stays plain text rather than becoming an <a> to nowhere.
       c.url ? ext(c.url, c.name, { className: 'check-name' }) : h('span', { className: 'check-name' }, c.name),
-      CHECK_WORD[c.state] ? h('span', { className: 'check-state' }, CHECK_WORD[c.state]) : null)),
+      checkWord(c) ? h('span', { className: 'check-state' }, checkWord(c)) : null)),
   ] : tab === 'files' ? [
     unlisted(pr),
     ...fileTree(pr.files).map((g) => fileGroup(g, handlers)),
