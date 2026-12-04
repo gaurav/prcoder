@@ -31,7 +31,7 @@ after(() => new Promise((res) => server.close(res)));
 // What a second prcoder asks the holder of its port. Answering from cache is
 // the contract: a probe that waited on gh would time out and the busy-port note
 // would name the wrong thing.
-// The History tab's two switches are cleared first: either one exported in
+// History's two switches are cleared first: either one exported in
 // the shell that runs the suite (CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
 // Code's documented privacy switch) would answer `history: false`.
 test('/api/whoami answers from cache, before any poll has run', async () => {

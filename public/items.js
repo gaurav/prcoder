@@ -272,7 +272,7 @@ export const pullMatches = (p, query, word = p.merge) => {
     ...(p.closes ?? []).flatMap((i) => [`#${i.number}`, i.title ?? ''])].join('\n').toLowerCase().includes(q);
 };
 
-// The History tab: what was sent to the coding agent, by day and by session.
+// The History column: what was sent to the coding agent, by day and by session.
 // Pure, so the grouping and the labels are checked without a DOM, and `now`
 // is a parameter so a test can hold it still. Every date here is the local
 // one: "Yesterday" is the calendar's, not twenty-four hours.
@@ -347,7 +347,46 @@ export const commandOf = (text) => /^\/[A-Za-z][\w:-]*/.exec(String(text ?? '').
  */
 export const hasPaste = (text) => /\[Pasted text #\d+(?: \+\d+ lines)?\]/.test(String(text ?? ''));
 
-/** Whether the History tab's search matches a prompt: case-blind, over its text. */
+// Slash commands that change or show the session rather than ask for work:
+// a model picked, a setting opened, a session left or picked back up. They
+// are not a stage of anything, so historyStage passes over them, both as the
+// stage and in the count of what followed it. `/clear` is not here: starting
+// clean is a stage. A command belongs in this set when sending it leaves the
+// work where it was.
+const SETTINGS = new Set(['/model', '/fast', '/config', '/help', '/status', '/cost', '/context', '/exit', '/quit',
+  '/resume', '/login', '/logout', '/mcp', '/permissions', '/memory']);
+
+/**
+ * Where the work has got to, for the History column's button: the newest
+ * slash command sent from the working copy itself (`command`, the whole
+ * prompt as `text`, sent `at`), how many prompts followed it (`since`), and
+ * the newest prompt of all (`last`). A pull request's round is mostly
+ * commands -- /clear, /code-review, /wrap -- so the last one says which part
+ * of it this is, and the count says how much fixing has gone on since.
+ * `command` is null when none has been sent, and the answer is null when
+ * nothing has. A worktree's prompts under data/ are another pull request's,
+ * as for the last-prompt notice. `prompts` newest first, as the server
+ * sends them.
+ */
+export function historyStage(prompts) {
+  const here = (prompts ?? []).filter((p) => p.where === '');
+  if (!here.length) return null;
+  const work = here.filter((p) => !SETTINGS.has(commandOf(p.text)));
+  const n = work.findIndex((p) => commandOf(p.text));
+  const stage = n < 0 ? null : work[n];
+  return { command: stage ? commandOf(stage.text) : null, text: stage?.text ?? null, at: stage?.at ?? null, since: n < 0 ? work.length : n, last: here[0] };
+}
+
+/** How long ago, in as few letters as say it: `now`, `5m`, `2h`, `3d`. */
+export function shortAge(ms, now = Date.now()) {
+  const min = Math.floor(Math.max(0, now - ms) / 60_000);
+  if (min < 1) return 'now';
+  if (min < 60) return `${min}m`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h`;
+  return `${Math.floor(min / (24 * 60))}d`;
+}
+
+/** Whether the History column's search matches a prompt: case-blind, over its text. */
 export const historyMatches = (p, query) => {
   const q = (query ?? '').trim().toLowerCase();
   return !q || String(p.text ?? '').toLowerCase().includes(q);

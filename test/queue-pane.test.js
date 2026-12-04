@@ -78,12 +78,13 @@ test('source tabs sit after Local, and only the available ones are drawn', () =>
 });
 
 // PRs first, since picking the next pull request is what the queue is most
-// often opened for; PR #N only with one on screen; History only with a file.
-test('the source tabs come as PRs, Issues, PR #N, History, each when it exists', () => {
-  assert.deepEqual(sourcesFor({ number: 12 }, true), ['pulls', 'issues', 'pr', 'history']);
-  assert.deepEqual(sourcesFor(null, true), ['pulls', 'issues', 'history']);
-  assert.deepEqual(sourcesFor({ number: 12 }, false), ['pulls', 'issues', 'pr']);
-  assert.deepEqual(stripFor([], 'local', sourcesFor(null, false)).strip, ['local', 'pulls', 'issues', 'done']);
+// often opened for; PR #N only with one on screen. History is never one of
+// them: it is the column beside the strip.
+test('the source tabs come as PRs, Issues, PR #N, each when it exists', () => {
+  assert.deepEqual(sourcesFor({ number: 12 }), ['pulls', 'issues', 'pr']);
+  assert.deepEqual(sourcesFor(null), ['pulls', 'issues']);
+  assert.equal(stripFor([], 'history', sourcesFor(null)).tab, 'local', 'a tab that no longer exists is Local');
+  assert.deepEqual(stripFor([], 'local', sourcesFor(null)).strip, ['local', 'pulls', 'issues', 'done']);
 });
 
 // Restoring the last tombstone empties Deleted while you are standing on it.

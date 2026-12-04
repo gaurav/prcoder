@@ -161,7 +161,7 @@
          tabindex="0" aria-label="resize the queue pane" aria-valuemin="0" aria-valuemax="100"
          data-var="--h-queue" data-from="bottom"></div>
 
-    <section id="queue" class="pane">
+    <section id="queue" class="pane history-off">
       <header>
         <button id="queue-fold" aria-expanded="true" aria-controls="queue-body" title="collapse the queue pane" aria-label="collapse the queue pane">▼</button>
         <h1>Queue</h1>
@@ -175,15 +175,31 @@
         <button id="queue-selection" class="where" disabled
                 title="add the text selected in the coding agent pane to Local (Alt+Q)"
                 aria-label="add the text selected in the coding agent pane to Local (Alt+Q)">⤓</button>
+        <!-- Opens and minimises the History column at the right of the body
+             (history.js): lit while it is open, with today's count either
+             way. Hidden until whoami says there is a history to read, and for
+             good under --no-history. -->
+        <button id="queue-history-toggle" class="where" hidden aria-pressed="false" aria-controls="queue-history"
+                title="show what you sent the coding agent (Alt+H)"
+                aria-label="show what you sent the coding agent (Alt+H)">↺</button>
       </header>
       <!-- The strip stays put and the list scrolls under it, as the pull
            request pane's #pr-head and #pr-body do (style.css says why not a
            sticky strip in one scroller). One wrapper, so the fold button's
            aria-controls and every "#queue-body .tab" still name the pane's
-           whole body. -->
+           whole body. Beside them, History: what was sent, next to what is
+           queued, in a column of its own so neither has to be clicked to. -->
       <div id="queue-body">
-        <div id="queue-head"></div>
-        <div id="queue-list" class="scroll"></div>
+        <div id="queue-main">
+          <div id="queue-head"></div>
+          <div id="queue-list" class="scroll"></div>
+        </div>
+        <!-- As the diff's #gut-outline: a distance from <main>'s right edge,
+             which is the column's own right edge, so the number is its width. -->
+        <div id="gut-history" class="gut col" role="separator" aria-orientation="vertical"
+             tabindex="0" aria-label="resize the history column" aria-valuemin="0" aria-valuemax="100"
+             data-var="--w-history" data-from="right"></div>
+        <aside id="queue-history" aria-label="what you sent the coding agent"></aside>
       </div>
     </section>
   </main>

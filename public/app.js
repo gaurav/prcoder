@@ -7,8 +7,8 @@ import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
-import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
-import { historyStale, lastPrompt } from './history.js';
+import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
+import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
 import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
 import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping } from './keys.js';
@@ -109,6 +109,7 @@ const KEYS = {
   'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
   'Alt+KeyQ': { fn: stashSelection, terminal: () => term.hasSelection(), label: 'add the text selected in the coding agent pane to the queue' },
+  'Alt+KeyH': { fn: () => showHistory(), terminal: historyThere, label: 'show or hide what you sent the coding agent, beside the queue' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, label: 'find a pull request by number or title, and switch to it' },
   'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), label: 'fold or unfold the coding agent pane' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
@@ -133,7 +134,7 @@ const send = (msg) => {
   ws.send(JSON.stringify(msg));
   // A line sent is the start of a turn -- Enter in the terminal, or an item
   // sent from the queue, which appends its own. See the tab icon below. It is
-  // also a prompt the History tab does not have yet, and the end of what the
+  // also a prompt the History column does not have yet, and the end of what the
   // last-prompt notice was for.
   if (msg.type === 'input' && msg.data.endsWith('\r')) {
     turn(true);
@@ -371,11 +372,11 @@ exitForm.onsubmit = (e) => {
 
 // The last prompt sent from this working copy, when the agent connects: on
 // opening the page after a break, what you were doing; after Start in the
-// exit bar, the prompt the session died on. Text only: the History tab's
+// exit bar, the prompt the session died on. Text only: the History column's
 // rows have ▶ to type one back in, and a button here was the one thing on
 // the page that typed text the user could not see whole. A notice, since it
 // waits to be read; the next Enter in the terminal takes it down
-// (dismissLastPrompt), since by then it has been. From the History tab's own
+// (dismissLastPrompt), since by then it has been. From the History column's own
 // listing (lastPrompt), not a read of its own. It goes up beside whatever
 // ws.onopen said about the reconnect -- a reload's toast, or the notice a
 // restored or duplicated tab gets -- which it used to give way to when the two

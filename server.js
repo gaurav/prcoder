@@ -76,14 +76,14 @@ const repoFacts = async () => (info ??= await repoInfo(repo));
 // opened a browser or fell off a --port pin it was never given.
 let pinnedPort = Number(process.env.PRCODER_PORT) || 0;
 let noOpen = !!process.env.PRCODER_NO_OPEN;
-// --no-history, or PRCODER_NO_HISTORY: the History tab off. The agent's name
+// --no-history, or PRCODER_NO_HISTORY: History off. The agent's name
 // is held with it, from --agent in main (cli.js, AGENTS): the history prcoder
 // reads is Claude Code's own file (history.js), so another agent has none to
 // show. PRCODER_AGENT_BIN does not change it: that names the named agent's
 // executable -- a wrapper, or the drivers' stub -- not another agent.
 let noHistory = false;
 let agent = 'claude';
-// Whether the History tab is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
+// Whether History is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
 // Code's own switch: set in the environment the `claude` child inherits, it
 // writes no history, so the tab would show the prompts from before it was set
 // and nothing after -- better hidden than half there. Both variables are read
@@ -353,7 +353,7 @@ const repaint = () => term.status(last
  * tab's listing is seconds long on a repository with many open;
  * what it writes, `.prcoder/pulls.json`, is its own file, replaced whole by
  * a rename (writePulls), and its fresh reads queue among themselves
- * (freshPulls) rather than behind everything else. The History tab's read
+ * (freshPulls) rather than behind everything else. The History column's read
  * touches neither git nor `.prcoder/`: Claude Code's own files, read only.
  * The worktree line's list is one local git call that writes nothing, and a
  * probe of each other working copy's prcoder, which can take its two seconds
@@ -538,7 +538,7 @@ const routes = {
   // `started` is what the exit bar fills its fields with: the model and effort
   // given after -- on prcoder's command line, so starting the agent again offers
   // what it was started with rather than a blank nobody remembers the meaning of.
-  // `history` is whether the History tab is there to draw (historyOn).
+  // `history` is whether the History column is there to draw (historyOn).
   // `tabs` is how many tabs are connected, each one a coding agent session:
   // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
   // with none open is likely forgotten (worktrees.js).
