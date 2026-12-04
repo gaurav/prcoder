@@ -370,11 +370,22 @@ groups how many it listed and links to the rest on github.com.
 
 *Checks* is CI, one row per check, led by the same mark and ending in `pending` or `failed` for a
 check that has not passed. Each links to its run -- or is plain text, when GitHub gave no
-link or one that is not `http(s)` ([Security.md](Security.md#the-pull-request-description)). The
-tab is there only when the pull request has any, and a poll that empties the list moves you back
-to *Detail* rather than leaving you on a tab that is no longer drawn. The checks are read on every
-poll and every ⟳, so a check that finishes shows within a minute even though nothing else on the
-pull request changed.
+link or one that is not `http(s)` ([Security.md](Security.md#the-pull-request-description)).
+
+Above them, on an open pull request, is one row that is prcoder's own: *Mergeable*, which is
+whether GitHub can merge the branch into its base. It ends in `conflicts` when it cannot, and in
+`checking` while GitHub has not worked it out, which it does when asked after a push to either
+branch, so the next poll usually has the answer. It counts with the rest, so a conflict turns the
+tab's mark into the red ✕. It is a check and not a badge beside the state in the head because
+conflicts are usually a coding agent's quick fix: one more thing between this pull request and
+done, and not the loudest thing about it. It has no link, since there is no run to read. A merged
+or closed pull request has no such row, as GitHub no longer says.
+
+So every open pull request has the tab; one that is merged or closed has it only when it has
+checks, and a poll that empties the list moves you back to *Detail* rather than leaving you on a
+tab that is no longer drawn. The checks, and whether the branch merges, are read on every poll and
+every ⟳, so a check that finishes or a base that moves shows within a minute even though nothing
+else on the pull request changed.
 
 ### The milestone viewer
 
