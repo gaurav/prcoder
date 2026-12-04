@@ -80,6 +80,12 @@ test('/api/history reads Claude Code\'s file for this working copy, and says whe
     // A limit that is not a count is the default, not an error.
     assert.equal((await post({ limit: 'all' })).prompts.length, 2);
     assert.equal((await post({ limit: -4 })).prompts.length, 2);
+    // The version held is still the one: no prompts come back. One that is
+    // not, or not a string, gets the whole listing.
+    assert.deepEqual(Object.keys(await post({ have: h.version })).sort(), ['enabled', 'read', 'unchanged', 'version']);
+    assert.equal((await post({ have: h.version })).unchanged, true);
+    assert.equal((await post({ have: 'stale' })).prompts.length, 2);
+    assert.equal((await post({ have: 7 })).prompts.length, 2);
     // Claude Code's own switch off: the child writes nothing, so the tab is hidden.
     process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY = '1';
     assert.deepEqual(await post({}), { enabled: false });
