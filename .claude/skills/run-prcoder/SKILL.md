@@ -59,7 +59,8 @@ is the page's ⟳: a poll that also searches for the branch's pull requests,
 where `GET` reads the ones `.prcoder/prs.json` remembers by URL. A page load
 also reads, with no tab clicked, `/api/history`, the last `/api/pulls`
 listing and `/api/worktrees` at once, and `/api/issues` about three seconds
-after the first status, for the tabs' counts; a `PRCODER_VERBOSE=2` log shows
+after the first status, for the tabs' counts, and `/api/history` again every
+five seconds while the queue's History tab is the one showing; a `PRCODER_VERBOSE=2` log shows
 all four.
 
 ## Verifying a change

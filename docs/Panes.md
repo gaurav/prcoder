@@ -590,10 +590,11 @@ the issue is where it lives from then on.
 
 The tabs sit in a strip of their own above the list, which scrolls under it, so a tab is always a
 click away however long the listing below it runs; a strip that does not fit the pane's width wraps
-whole tabs onto a second row rather than running off the edge. From the left: Local, then the
-tabs that read from elsewhere -- PRs, Issues, PR #N while a pull request is on screen, and History
-while there is one to read -- then Completed and Deleted (`sourcesFor` and `stripFor` in
-`public/queue.js`). Each tab keeps its own scroll
+whole tabs onto a second row rather than running off the edge. From the left: History while there is one to read, then Local -- what was sent and what is queued,
+the two the pane is opened for, set heavier than the rest -- then the tabs that read from
+elsewhere, PRs, Issues, and PR #N while a pull request is on screen, then Completed and Deleted
+(`sourcesFor` and `stripFor` in `public/queue.js`). The tab showing is remembered as the pane sizes
+are, so a page left on History opens on it. Each tab keeps its own scroll
 offset while the page is open: back from Issues, Local is where you left it, as the pull request
 pane's tabs are. A tab's own row of controls -- the search box, and the selects and ⟳ where it has
 them -- stays in sight at the top of the list as the groups scroll under it.
@@ -822,9 +823,25 @@ the prompt into the coding agent again, unsent, to edit and send -- the way back
 session died on -- ↓ copies it into Local, untagged, and ⧉ copies it to the clipboard, turning to
 ✓ for a moment. ▶ or ↓ on a prompt that held a paste then says, in a notice, that only the
 placeholder came with it and the text has to be pasted again before sending. The box above searches the
-prompts' text, leaving out a day without a match, and the tab's count is the prompts sent today,
-or the matches while searching. The file is read when the page opens, so the count is on the tab
-before a visit, and again a second after a prompt is sent from this page, whichever tab is
-showing, so the count and the list keep up with the terminal beside them; ⟳ reads it again by
-hand, and the line under the days says when it was last read, as the PRs tab's does. A read that
+prompts' text, leaving out a day without a match, and each day's badge then counts its matches.
+
+The tab's label is not a name and a count but the last stage of the work: `↺`, then the newest
+slash command sent from the working copy itself, how long ago, and how many prompts have followed
+it -- `↺ /code-review 2h +3` is a review run two hours ago and three prompts of fixing since. A
+command that only changes or shows the session (`/model`, `/fast`, `/exit` and the like; `SETTINGS`
+in `public/items.js`) is neither a stage nor counted, `/clear` is a stage, and a worktree's prompts
+under `data/` are left out as they are from the last-prompt notice. With no command sent it is
+only how long ago the last prompt was, `↺ 12m`. Hovering gives the tab's name, the command as
+typed, its time, and the last prompt's time and first words; the age is redrawn every half minute
+from what is already held, with nothing read.
+
+Showing is how the page knows the list is wanted. The file is read when the page opens, so the
+label is there before a visit, and a second after a prompt is sent from this page, whichever tab
+is showing. While the History tab is the one showing and the page is in view it is read again
+every five seconds, so a prompt typed anywhere -- another terminal, a worktree's session -- shows
+without a click, and a visit or coming back to the page reads at once. On another tab nothing asks
+on a timer. A read that finds nothing new changes only the line under the days, which says when
+the file was last read as the PRs tab's does; one that brings a prompt draws its row tinted for a
+few seconds, and with another tab showing flashes the History tab instead, as the Local tab
+flashes. ⟳ reads it again by hand. A read that
 fails says so, with a way to try again, and leaves the list as it was.
