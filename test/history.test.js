@@ -213,3 +213,26 @@ test('readHistory reads the file again only once it has changed', async () => {
   await fs.utimes(file, mtime, new Date(mtime.getTime() + 1000));
   assert.deepEqual((await readHistory(repo, { env })).prompts.map((p) => p.text), ['two', 'one']);
 });
+
+// What the page hands back to be told "unchanged": the same for as long as
+// neither the prompts nor a title has moved, and different once either has.
+test('a listing\'s version moves with a new prompt and with a new title, and not otherwise', async () => {
+  const cfg = await scratch();
+  const repo = await scratch();
+  const env = { CLAUDE_CONFIG_DIR: cfg };
+  const file = historyFile(cfg);
+  assert.match((await readHistory(repo, { env })).version, /^[0-9a-f]{16}$/, 'no file has one too');
+  await fs.writeFile(file, line({ display: 'one', timestamp: 1, project: repo }) + '\n');
+  const first = (await readHistory(repo, { env })).version;
+  assert.match(first, /^[0-9a-f]{16}$/);
+  assert.equal((await readHistory(repo, { env, now: 99 })).version, first, 'a later read of the same file');
+  const transcript = transcriptFile(cfg, repo, SESSION);
+  await fs.mkdir(path.dirname(transcript), { recursive: true });
+  await fs.writeFile(transcript, JSON.stringify({ type: 'ai-title', aiTitle: 'Named' }) + '\n');
+  const titled = (await readHistory(repo, { env })).version;
+  assert.notEqual(titled, first, 'a title landed');
+  const { mtime } = await fs.stat(file);
+  await fs.appendFile(file, line({ display: 'two', timestamp: 2, project: repo }) + '\n');
+  await fs.utimes(file, mtime, new Date(mtime.getTime() + 1000));
+  assert.notEqual((await readHistory(repo, { env })).version, titled, 'a prompt landed');
+});
