@@ -106,12 +106,15 @@ const page = await openPage(browser, port);
 // `.file` only exists once the Files tab has been clicked.
 await page.waitForSelector('#pr-head .pr-title', { timeout: 30_000 });
 await page.waitForTimeout(500);
-// Every source tab's count is on the strip before any tab is clicked: History
-// and the last pull request listing as the page opens, the issues a few
-// seconds after the first status.
-await page.waitForFunction(() => ['issues', 'pulls', 'history'].every((n) =>
-  /\(\d+\)$/.test(document.querySelector(`#queue-body .tab[data-tab="${n}"]`)?.textContent ?? '')), null, { timeout: 30_000 });
-console.log('counts: ', (await page.locator('#queue-body .tab').allTextContents()).join(' | '), '\n  (want a number on every tab before any click)');
+// Every source tab's count is on the strip before any tab is clicked: the
+// last pull request listing as the page opens, the issues a few seconds after
+// the first status. History leads the strip and says the last stage of the
+// work in place of a count.
+await page.waitForFunction(() => ['issues', 'pulls'].every((n) =>
+  /\(\d+\)$/.test(document.querySelector(`#queue-body .tab[data-tab="${n}"]`)?.textContent ?? ''))
+  && /^↺ \S/.test(document.querySelector('#queue-body .tab[data-tab="history"]')?.textContent ?? ''), null, { timeout: 30_000 });
+console.log('counts: ', (await page.locator('#queue-body .tab').allTextContents()).join(' | '),
+  '\n  (want History first, as ↺ with the newest command sent in this tree and its age, then a number on every other tab, before any click)');
 
 await page.screenshot({ path: path.join(out, 'full.png') });
 for (const pane of ['pr', 'queue']) {
@@ -382,13 +385,13 @@ await page.locator('#queue').screenshot({ path: path.join(out, 'queue-pulls.png'
 // from the fixture: three days, the first two open, a titled session, a
 // worktree's, a slash command marked, and ▶ ↓ ⧉ on every row -- ▶ types the
 // prompt back into the stub, which echoes it.
-console.log('history:', await page.locator('#queue-body .tab', { hasText: /^History/ }).innerText(), '(want History (3) before any click: the file is read when the page opens)');
-await page.locator('#queue-body .tab', { hasText: /^History/ }).click();
+console.log('history:', await page.locator('#queue-body .tab[data-tab="history"]').innerText(), '(want ↺, the newest command and its age, before any click: the file is read when the page opens)');
+await page.locator('#queue-body .tab[data-tab="history"]').click();
 await page.waitForSelector('#queue-body .fold.day');
-console.log('  days:  ', await page.locator('#queue-body .tab', { hasText: /^History/ }).innerText(), '|',
+console.log('  days:  ', await page.locator('#queue-body .tab[data-tab="history"]').innerText(), '|',
   (await page.$$eval('#queue-body .fold.day', (gs) => gs.map((g) =>
     `${g.querySelector('h3').textContent.replace(/\s+/g, ' ').trim()}${g.open ? ' (open)' : ''}: ${[...g.querySelectorAll('.session h4')].map((h) => h.textContent).join(', ')}`))).join(' | '),
-  '\n  (want History (3), Today and Yesterday open with the titled session and a "Session from" one in a worktree, a third day folded)');
+  '\n  (want the same label, Today and Yesterday open with the titled session and a "Session from" one in a worktree, a third day folded)');
 console.log('  rows:  ', (await page.$$eval('#queue-body .item.history', (ls) => ls.map((l) =>
   `${l.querySelector('.when').textContent} ${l.classList.contains('command') ? '[cmd] ' : ''}${l.querySelector('.text').textContent.slice(0, 50)} [${[...l.querySelectorAll('.actions button')].map((b) => b.textContent).join(' ')}]`))).join('\n          '),
   '\n  (want a time on every row, the /code-review and /simplify rows marked [cmd], and [▶ ↓ ⧉] on each)');
@@ -401,8 +404,8 @@ await page.waitForTimeout(400);   // the stub echoes on the PTY's own schedule
 console.log('  row ▶: ', `terminal echoed it: ${(await page.locator('#term-host').innerText()).includes(HISTORY_SENT)}`, ' (want true, and the row still on the tab)');
 await page.locator('#queue-history-search').fill('milestone');
 await page.waitForTimeout(150);
-console.log('  search:', await page.locator('#queue-body .tab', { hasText: /^History/ }).innerText(),
-  `${await page.locator('#queue-body .item.history').count()} rows`, '(want History (1) and 1 row)');
+console.log('  search:', await page.locator('#queue-body .tab[data-tab="history"]').innerText(),
+  `${await page.locator('#queue-body .item.history').count()} rows`, '(want the label as it was, and 1 row)');
 await page.locator('#queue-history-search').fill('');
 await page.locator('#queue-body .tab', { hasText: /^Local/ }).click();
 await page.waitForTimeout(150);

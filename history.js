@@ -198,7 +198,7 @@ async function sessionTitles(dir, prompts) {
 }
 
 // The last parse of the history file, by its size and mtime: the page asks
-// again every few seconds while its History column is open, and a second
+// again every few seconds while its History tab is showing, and a second
 // after every Enter in the terminal (public/history.js), which is also every
 // answer to a permission prompt and every menu pick, and the file holds every
 // prompt from every project and is never pruned. A read that finds nothing

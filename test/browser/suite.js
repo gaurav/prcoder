@@ -2760,13 +2760,19 @@ test('the History tab lists what was sent by day and session, and the last promp
   assert.match(await p.textContent(`${line} .text`), /^Last prompt, .+ \(Today 00:05\): \/code-review high$/);
   // Text only: its one button is the list's ✕, not a ▶.
   assert.equal(await p.locator(`${line} button`).count(), 1);
-  // The file is read when the page opens, so the count is on the tab before
-  // a visit, and the notice is drawn from the same read -- one, whole, with
-  // no `limit` of its own. Enter in the terminal is the next prompt, which
-  // takes the notice down and, a second later, has the file read again with
-  // the tab not showing, so the count keeps up.
-  await p.waitForFunction(() => document.querySelector('#queue-body .tab[data-tab="history"]')?.textContent === 'History (1)');
-  assert.deepEqual(reads, [null], 'one read on opening, for the tab and the notice both');
+  // The file is read when the page opens, so the tab says the last stage
+  // before a visit -- the newest command sent from the working copy itself,
+  // and how long ago -- and the notice is drawn from the same read: one,
+  // whole, with no `limit` of its own. The tab leads the strip, before Local.
+  // Enter in the terminal is the next prompt, which takes the notice down
+  // and, a second later, has the file read again with the tab not showing.
+  const tab = p.locator('#queue-body .tab[data-tab="history"]');
+  await p.waitForFunction(() => /^↺ \/code-review /.test(document.querySelector('#queue-body .tab[data-tab="history"]')?.textContent ?? ''));
+  assert.deepEqual(reads, [{}], 'one read on opening, for the tab and the notice both');
+  assert.match(await tab.textContent(), /^↺ \/code-review (now|\d+[mh])$/);
+  assert.match(await tab.getAttribute('title'), /^History: what you sent the coding agent\n\/code-review high, .+ \(Today 00:05\)$/);
+  assert.deepEqual(await p.$$eval('#queue-body .tab', (ts) => ts.slice(0, 2).map((t) => t.dataset.tab)), ['history', 'local'], 'in front of Local');
+  assert.match(await p.locator('#queue-body .tab.on').textContent(), /^Local/, 'which is still the one a fresh page shows');
   const before = reads.length;
   const again = p.waitForResponse('**/api/history');
   await p.locator('#term-host textarea').press('Enter');
@@ -2775,11 +2781,15 @@ test('the History tab lists what was sent by day and session, and the last promp
   assert.equal(reads.length, before + 1, 'one read for the prompt sent');
   assert.equal(await p.locator('#queue-body .history-pane').count(), 0, 'read with the tab not showing');
 
-  // A visit draws the listing already read.
-  await p.locator('#queue-body .tab', { hasText: /^History/ }).click();
+  // A visit reads once more, since what is held may be as old as the last
+  // one, and is remembered for the next page.
+  const visited = p.waitForResponse('**/api/history');
+  await tab.click();
+  await visited;
   await p.waitForSelector('#queue-body .fold.day');
-  assert.equal(reads.length, before + 1, 'the visit reads nothing');
-  assert.equal(await p.locator('#queue-body .tab', { hasText: /^History/ }).innerText(), 'History (1)', 'the count is today\'s prompts');
+  assert.equal(reads.length, before + 2, 'the visit reads');
+  assert.equal(await p.evaluate(() => localStorage.getItem('prcoder:queue-tab')), 'history');
+  assert.match(await tab.textContent(), /^↺ \/code-review /, 'the label is the stage on its own tab too');
   assert.match(await p.locator('#queue-body .history-pane .pull-note').innerText(), /^Read /, 'when the file was read, under the days');
   const days = await p.$$eval('#queue-body .fold.day', (gs) => gs.map((g) => ({
     label: g.querySelector('h3').firstChild.textContent, count: g.querySelector('.count').textContent, open: g.open,
@@ -2814,8 +2824,79 @@ test('the History tab lists what was sent by day and session, and the last promp
   assert.ok(await p.locator('#queue-body .fold.day').count(), 'still on the History tab');
   await p.locator('#queue-history-search').fill('milestone');
   await p.waitForFunction(() => document.querySelectorAll('#queue-body .item.history').length === 1);
-  assert.equal(await p.locator('#queue-body .tab', { hasText: /^History/ }).innerText(), 'History (1)', 'the count is the matches');
+  assert.match(await tab.textContent(), /^↺ \/code-review /, 'the label is nothing of the search');
   assert.equal(await p.locator('#queue-body .fold.day').count(), 1, 'a day without a match is left out');
+  await p.close();
+});
+
+// Showing is how the page knows the history is wanted, so only then is it
+// read on a timer: every five seconds, in a page that is in view. A read that
+// brings nothing leaves the rows alone; one that brings a prompt draws it as
+// new. On another tab nothing asks but the read after an Enter, and a prompt
+// that one finds flashes the History tab. The page opens on History because
+// the last one was left there. On Playwright's clock.
+test('the History tab reads again every five seconds while it is showing, and marks what is new', { skip }, async () => {
+  const at = Date.now() - 60_000;
+  const prompt = (n) => ({ at: at + n, text: `prompt ${n}`, session: null, where: '' });
+  let listing = { prompts: [prompt(0)], sessions: {}, read: at, skipped: 0, version: 'v0' };
+  const reads = [];
+  const p = await newPage({ clock: true, init: () => localStorage.setItem('prcoder:queue-tab', 'history'), history: (r) => {
+    const body = r.request().postDataJSON();
+    reads.push(body);
+    return r.fulfill({ json: body?.have === listing.version
+      ? { enabled: true, unchanged: true, version: listing.version, read: at }
+      : { enabled: true, ...listing } });
+  } });
+  const more = (n) => { listing = { ...listing, prompts: [prompt(n), ...listing.prompts], version: `v${n}` }; };
+  const settled = async (n) => {
+    for (let i = 0; reads.length < n && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 100));
+    return reads.length;
+  };
+  const tab = p.locator('#queue-body .tab[data-tab="history"]');
+  // On History with no click: the tab the last page was left on.
+  await p.waitForSelector('#queue-body .item.history');
+  assert.match(await tab.getAttribute('class'), /\bon\b/);
+  let n = await settled(1);
+  await p.locator('#queue-body .item.history').evaluate((e) => { e.dataset.kept = 'yes'; });
+  await p.clock.fastForward(5000);
+  assert.equal(await settled(n + 1), n + 1, 'one read for five seconds');
+  assert.deepEqual(reads.at(-1), { have: 'v0' }, 'saying what is held');
+  assert.equal(await p.locator('#queue-body .item.history').getAttribute('data-kept'), 'yes', 'an unchanged read rebuilds nothing');
+  assert.equal(await p.locator('#queue-body .item.history.new').count(), 0);
+  n += 1;
+  more(1);
+  await p.clock.fastForward(5000);
+  await p.waitForSelector('#queue-body .item.history.new');
+  assert.deepEqual(await p.locator('#queue-body .item.history.new .text').allInnerTexts(), ['prompt 1'], 'only the one that arrived');
+  n = await settled(n + 1);
+  // On Local: the timer stops. The label keeps its own time from what is
+  // held: no command was sent, so it is the age of the last prompt, and it moves.
+  await p.locator('#queue-body .tab[data-tab="local"]').click();
+  assert.equal(await tab.textContent(), '↺ 1m');
+  assert.match(await tab.getAttribute('title'), /\nLast prompt .+: prompt 1$/);
+  await p.clock.fastForward(60_000);
+  assert.equal(await tab.textContent(), '↺ 2m', 'the age moves');
+  assert.equal(await settled(n), n, 'with no reads while another tab shows');
+  // An Enter still has the file read, a second on, and what it finds flashes
+  // the tab.
+  more(2);
+  await p.locator('#term-host textarea').press('Enter');
+  await p.clock.fastForward(1000);
+  await p.waitForSelector('#queue-body .tab[data-tab="history"].flash');
+  n = await settled(n + 1);
+  // On History again, in a page out of view: nothing, until it is back.
+  await tab.click();
+  n = await settled(n + 1);
+  const view = (state) => p.evaluate((s) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await view('hidden');
+  await p.clock.fastForward(20_000);
+  assert.equal(await settled(n), n, 'no reads while the page is hidden');
+  await view('visible');
+  assert.equal(await settled(n + 1), n + 1, 'and one on coming back');
   await p.close();
 });
 
@@ -2849,7 +2930,7 @@ test('the last-prompt notice stays down when a prompt is sent before it is read'
   await p.waitForFunction(() => document.querySelector('#term-host textarea'));
   await p.locator('#term-host textarea').press('Enter');
   answer();
-  await p.waitForFunction(() => /History \(\d+\)/.test(document.querySelector('#queue-body .tab[data-tab="history"]')?.textContent ?? ''));
+  await p.waitForFunction(() => /^↺ (now|\d+[mhd])$/.test(document.querySelector('#queue-body .tab[data-tab="history"]')?.textContent ?? ''));
   await p.waitForTimeout(200);
   assert.equal(await p.locator('#notices > li[data-kind="last-prompt"]').count(), 0);
   await p.close();
@@ -2869,7 +2950,7 @@ test('▶ and ↓ on a history row that held a paste say the paste is missing', 
     return r.fulfill({ json: queue });
   });
   await p.waitForSelector('#notices > li[data-kind="last-prompt"]');
-  await p.locator('#queue-body .tab', { hasText: /^History/ }).click();
+  await p.locator('#queue-body .tab[data-tab="history"]').click();
   const row = (text) => p.locator('#queue-body .item.history', { hasText: text }).locator('.actions button');
   const missing = '#notices > li[data-kind="paste-missing"]';
   await row('no paste').nth(0).click();

@@ -548,15 +548,15 @@ const routes = {
     nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
 
   /**
-   * The History column: what was sent to the coding agent from this working
+   * The History tab: what was sent to the coding agent from this working
    * copy, read from Claude Code's own history file (readHistory) -- never
    * written, and nothing of the pastes. `limit` is how many of the newest,
    * for a caller that wants only those; the page reads the whole listing on
-   * opening, and draws both the column and the Claude pane's last-prompt
+   * opening, and draws both the tab and the Claude pane's last-prompt
    * notice from it.
    * `have` is the `version` of the listing the caller already holds: when it
    * is still the one, the answer is `unchanged` and carries no prompts, which
-   * is what lets the page ask every few seconds while the column is open.
+   * is what lets the page ask every few seconds while the tab is showing.
    * The file is looked at either way; only the answer is shorter.
    * `{ enabled: false }` with History off, so the page can tell "nothing yet"
    * from "not read".
