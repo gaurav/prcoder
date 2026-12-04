@@ -342,12 +342,12 @@ await page.locator('#queue-search').fill('');
 // when the listing was read. Nothing here is moved: a drag or a pick would
 // put a real pull request on a milestone.
 await page.locator('#queue-body .tab', { hasText: /^PRs/ }).click();
-await page.waitForFunction(() => /^Read /.test(document.querySelector('#queue-body .pull-note')?.textContent ?? '')
-  && !document.querySelector('#queue-body .pull-note').textContent.includes('updating'), null, { timeout: 60_000 });
+await page.waitForFunction(() => /^Read /.test(document.querySelector('#queue-list .pull-note')?.textContent ?? '')
+  && !document.querySelector('#queue-list .pull-note').textContent.includes('updating'), null, { timeout: 60_000 });
 console.log('pulls:  ', await page.locator('#queue-body .tab', { hasText: /^PRs/ }).innerText(), '|',
   (await page.$$eval('#queue-body .fold.milestone', (gs) => gs.map((g) =>
     `${g.querySelector('h3').textContent.replace(/\s+/g, ' ').trim()}${g.open ? ' (open)' : ''}`))).join(' | '),
-  '|', await page.locator('#queue-body .pull-note').innerText(),
+  '|', await page.locator('#queue-list .pull-note').innerText(),
   '\n  (want the open count, No milestone marked "to triage" if it has any, every open milestone in rank order with its count, the first with pull requests open, and when it was read)');
 console.log('  rows:  ', (await page.$$eval('#queue-body .item.pull', (ls) => ls.map((l) =>
   [l.querySelector('.tag.pull')?.textContent, l.querySelector('.pr-stack')?.textContent, l.querySelector('.size')?.textContent, l.querySelector('.pr-merge')?.textContent,
@@ -412,7 +412,7 @@ await page.locator('#queue-history-search').fill('');
 await historyToggle.click();
 await page.waitForTimeout(150);
 console.log('  ↺:     ', `pressed=${await historyToggle.getAttribute('aria-pressed')}`, `column shown: ${await page.locator('#queue-history').isVisible()}`,
-  '(want pressed=false and false: minimised, with the count still on the button)');
+  '(want pressed=false and false: minimised, with the stage still on the button)');
 await page.locator('#queue').screenshot({ path: path.join(out, 'queue-history-minimised.png') });
 await historyToggle.click();
 await page.waitForTimeout(150);
@@ -981,7 +981,7 @@ try {
     await queueApi({ items: on ? [...now, seed({ t: NUDGE })] : now });
   };
   const heldRow = async (dragging) => {
-    const row = await page.evaluateHandle(() => document.querySelector('#queue-body .item'));
+    const row = await page.evaluateHandle(() => document.querySelector('#queue-list .item'));
     if (dragging) await row.evaluate((el) => el.classList.add('dragging'));
     await nudge(true);
     await refresh();
