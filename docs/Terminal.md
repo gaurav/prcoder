@@ -178,7 +178,8 @@ With an order or a grouping other than the default, Enter in `prcoder choose` ta
 row -- that is what `prcoder choose --sort=effort` is for -- and says so (`[182, the first
 listed]`); with neither, it keeps to the deepest, and so it does with the default named
 (`--sort=updated`, `--group=stack`), since that lists the same rows. Over uncommitted work it
-still offers only the branch's own.
+still offers only the branch's own, and where a `--filter` has left that one out it says so
+rather than offering nothing unexplained.
 
 Two columns appear when some listed pull request has the label for them: **effort** and
 **priority**, after the size, an older spelling of the label dim. With them the columns are named
