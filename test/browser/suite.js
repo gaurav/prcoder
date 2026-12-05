@@ -2849,6 +2849,11 @@ test('the History column lists what was sent by day and session, and the last pr
   await toggle.click();
   assert.equal(await p.locator('#queue-history').isVisible(), false);
   assert.equal(await p.evaluate(() => localStorage.getItem('prcoder:history')), 'off');
+  // Alt+H presses the ↺, from the terminal too.
+  await p.locator('#term-host textarea').focus();
+  await p.keyboard.press('Alt+KeyH');
+  assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+  assert.equal(await p.locator('#queue-history').isVisible(), true);
   await p.close();
 });
 

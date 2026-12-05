@@ -188,7 +188,10 @@
            sticky strip in one scroller). One wrapper, so the fold button's
            aria-controls and every "#queue-body .tab" still name the pane's
            whole body. Beside them, History: what was sent, next to what is
-           queued, in a column of its own so neither has to be clicked to. -->
+           queued, in a column of its own so neither has to be clicked to.
+           So "#queue-body .item" or ".pull-note" finds the column's rows as
+           well as the tab's: a selector that means the tab's list starts at
+           #queue-list, and one that means the column's at #queue-history. -->
       <div id="queue-body">
         <div id="queue-main">
           <div id="queue-head"></div>
