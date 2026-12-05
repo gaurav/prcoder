@@ -1201,3 +1201,22 @@ test('prcoder list exits quietly when its reader stops early', { skip: process.p
   assert.doesNotMatch(got.stderr, /EPIPE|Error/);
   assert.equal(got.code, 0, got.stderr);
 });
+
+// stderr is the heading, for a reader; a reader of it that has gone says
+// nothing about the rows, so the listing carries on to its last row on stdout.
+// stderr is closed before the child writes to it at all, and -vv writes to it
+// (`gh repo view`) before any row is written, so its EPIPE arrives while the
+// rows are still to come.
+test('prcoder list lists every row when stderr\'s reader has gone', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const got = await withListing(3000, (dir, env) => new Promise((resolve) => {
+    const child = spawn('node', [fileURLToPath(SERVER), 'list', '-vv'], { cwd: dir, env });
+    child.stderr.destroy();
+    let stdout = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.on('close', (code, signal) => resolve({ code, signal, stdout }));
+  }));
+  assert.equal(got.code, 0);
+  assert.equal(got.stdout.trimEnd().split('\n').length, 3000);
+});

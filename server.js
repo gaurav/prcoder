@@ -1784,15 +1784,19 @@ if (import.meta.main) {
     if (cli.verbose) term.setVerbosity(cli.verbose);
     // A reader that stops early -- `| head`, an fzf picked from -- closes the
     // pipe, and the next write fails with EPIPE. Listened for, because an
-    // unhandled one is an uncaught error and a stack trace, and it is only the
-    // reader saying it has enough: the list ends there, as a success. Anything
-    // else is still a failure.
-    for (const s of [process.stdout, process.stderr]) {
-      s.on('error', (e) => {
-        if (e.code === 'EPIPE') process.exit(0);
-        throw e;
-      });
-    }
+    // unhandled one is an uncaught error and a stack trace, and on stdout it
+    // is only the reader saying it has enough: the list ends there, as a
+    // success. Any other failure on stdout ends it as the catch below would,
+    // there rather than by a rethrow, which no catch around printPulls sees.
+    // stderr's errors are let go: it carries the heading, not the rows, and
+    // a reader of it that has gone (`2> >(head -1)`) says nothing about
+    // whether stdout's wants them all.
+    process.stdout.on('error', (e) => {
+      if (e.code === 'EPIPE') process.exit(0);
+      console.error(`prcoder: ${e.message}`);
+      process.exit(2);
+    });
+    process.stderr.on('error', () => {});
     const drained = (s) => new Promise((resolve) => s.write('', resolve));
     try {
       await printPulls(repo, await repoFacts(), { view: cli.view, json: cli.json });
