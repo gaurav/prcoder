@@ -289,7 +289,7 @@ test('a filter not known, or a closed value not in its set, is refused naming th
 // A throwaway repo on `branch` with an uncommitted change, and choosePr run
 // over `pulls` with `answers` typed at each question: what it picked, what it
 // said, and the questions it asked.
-async function chooseOver(branch, pulls, answers, { setup = async () => {}, dirty = true, inUse } = {}) {
+async function chooseOver(branch, pulls, answers, { setup = async () => {}, dirty = true, inUse, view } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-choose-'));
   const said = [];
   const asked = [];
@@ -315,7 +315,7 @@ async function chooseOver(branch, pulls, answers, { setup = async () => {}, dirt
     console.log = (...a) => said.push(plain(a.join(' ')));
     // The start server.js passes, less its claim: a refusal is startOnPr's own.
     const start = (p) => startOnPr(dir, p, { inUse });
-    const got = await choosePr(dir, { nameWithOwner: 'gaurav/prcoder', defaultBranch: 'main' }, { start, input, output });
+    const got = await choosePr(dir, { nameWithOwner: 'gaurav/prcoder', defaultBranch: 'main' }, { start, view, input, output });
     return { got, said, asked };
   } finally {
     console.log = log;
@@ -354,6 +354,17 @@ test('with uncommitted work and nothing of this branch\'s, Enter offers nothing 
   const here = await withGh(() => `echo '{"url":"${fork.url}"}'`,
     () => chooseOver('someone/main', [fork], ['7']));
   assert.equal(here.got.pr.number, 7);
+});
+
+// A --filter that leaves this branch's pull request out is said to be why it
+// is not offered, rather than its being taken for a branch with none.
+test('with uncommitted work and this branch\'s filtered out, the filter is said to hide it', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { got, said, asked } = await chooseOver('topic',
+    [pull(5, 'elsewhere', 'main', 10, 'ready', 1), pull(6, 'topic', 'main', 100_000, 'ready', 2)], ['', 'q'],
+    { view: { filters: [parseFilter('size=XS')] } });
+  assert.equal(got, null);
+  assert.equal(asked[0], 'PR number, or q: ');
+  assert.ok(said.includes("1 uncommitted file on topic: this branch's pull request, #6, is left out by --filter, and another's cannot be checked out until it is committed or stashed"), said.join('\n'));
 });
 
 // A `pr-<n>` made for a pull request whose branch is gone has not the head's

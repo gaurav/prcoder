@@ -450,13 +450,19 @@ export async function choosePr(repo, facts, { start, view = {}, input = process.
   // What Enter takes: listLines's pick, or over uncommitted work this
   // branch's pull request -- the deepest elsewhere would only be refused.
   // A `pr-<n>` or a fork's branch is found by its config, as the mark is.
+  // Looked for in the whole listing too, so that one a --filter leaves out is
+  // not taken for none: the way to it is the filter, not a commit.
   const own = rows.find((r) => branchOwns(r.pr, branch, tracked));
+  const hidden = !own && (read.pulls ?? []).find((p) => branchOwns(p, branch, tracked));
   const offer = dirty.length ? own : pick;
   if (dirty.length) {
     const until = `until ${dirty.length > 1 ? 'they are' : 'it is'} committed or stashed`;
+    const another = `another's cannot be checked out ${until}`;
     console.log(own
       ? `${uncommitted(dirty, branch)}: only this branch's pull request, #${own.pr.number}, can be picked ${until}`
-      : `${uncommitted(dirty, branch)}: no pull request listed is this branch's, and another's cannot be checked out ${until}`);
+      : hidden
+        ? `${uncommitted(dirty, branch)}: this branch's pull request, #${hidden.number}, is left out by --filter, and ${another}`
+        : `${uncommitted(dirty, branch)}: no pull request listed is this branch's, and ${another}`);
   }
   const why = !offer ? '' : dirty.length ? "this branch's" : picked;
   const prompt = offer ? `PR number [${offer.pr.number}, ${why}], or q: ` : 'PR number, or q: ';
