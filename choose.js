@@ -183,10 +183,10 @@ function sectionHead({ milestone, rows }, now) {
  * branch where git has said (`below`), and as far as it goes where it has
  * not. Nothing at a depth, since the indent says it, and nothing on main.
  *
- * On a pull request, only that one: `on #203`. A root is on one only where
- * the list is flat (--group) or its base is filtered out, and there the whole
- * chain of a deep stack -- eight pull requests on this repository, 2026-11-22
- * -- left the title a word or two; `stacked (N)` already says how deep.
+ * On a pull request, only the nearest: `on #203`. A root is on one only where
+ * the list is flat (--group) or its base is filtered out, and a deep stack's
+ * whole chain there -- eight pull requests on this repository, 2026-11-22 --
+ * would leave the title a word or two; `stacked (N)` already says how deep.
  */
 const builtOn = (under, depth) => {
   if (depth || !under.nodes.length) return '';
