@@ -3,7 +3,7 @@ import { TABS, refLabel, refClass, forClaude, rankMilestones, issueMatches, pull
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
 import { tally, pieButton, staleBreakdown, several } from './milestone.js';
-import { LABEL as HISTORY_LABEL, historyList, historyCount, loadHistory, initHistory } from './history.js';
+import { initHistory } from './history.js';
 
 // The client owns the list; every change persists the whole array. Single user,
 // single repo — no ids, no diffing.
@@ -132,11 +132,6 @@ let pullGroup = 'milestone';
 // first pull request read, so the one GitHub call that is up to five pages
 // does not land on top of them.
 const ISSUES_AFTER_POLL = 3000;
-// Whether the History tab is drawn: /api/whoami's `history`, which app.js
-// hands over when it lands (setHistoryOn). Off until then, and off for good
-// under --no-history, so the tab is never drawn and then taken away.
-let historyOn = false;
-
 // Which end the input adds to. The queue is two things at once -- a backlog in
 // the order you mean to work through it, and somewhere to put the thing you
 // must not forget to do next -- so the end is the user's to choose, and the
@@ -155,19 +150,6 @@ export function setAddTo(where) {
   addTo = where;
   setPref(ADD_TO_KEY, addTo);
   paintWhere();
-}
-
-/**
- * The History tab switched on, once whoami has said it is there to read --
- * and read at once, so its count is on the tab before a visit: the file is
- * local and cheap, and the count is today's prompts, which is the question
- * on coming back.
- */
-export function setHistoryOn(on) {
-  if (historyOn === !!on) return;
-  historyOn = !!on;
-  render();
-  if (historyOn) loadHistory();
 }
 
 export async function initQueue(d) {
@@ -221,16 +203,17 @@ const save = async (url = '/api/queue', method = 'PUT', body = { items }) => {
 // short word for the listing and the number for the one, so the two tabs
 // about pull requests are never confused (they were `Pull requests` and
 // `PR` until 2026-11-08). tabName() puts the number in.
-const LABELS = { local: 'Local', pr: 'PR', issues: 'Issues', pulls: 'PRs', history: HISTORY_LABEL, done: 'Completed', deleted: 'Deleted' };
+const LABELS = { local: 'Local', pr: 'PR', issues: 'Issues', pulls: 'PRs', done: 'Completed', deleted: 'Deleted' };
 const tabName = (n) => (n === 'pr' && pr ? `PR #${pr.number}` : LABELS[n]);
 
 /**
  * The source tabs, in the strip's order: the repository's pull requests
  * first, since picking the next one is what the queue is most often opened
- * for, then its issues, then the pull request on screen when there is one,
- * then the History tab when there is a file to read. Pure, for the test.
+ * for, then its issues, then the pull request on screen when there is one.
+ * History is not among them: it is the column beside the strip (history.js).
+ * Pure, for the test.
  */
-export const sourcesFor = (prOnScreen, history) => ['pulls', 'issues', ...(prOnScreen ? ['pr'] : []), ...(history ? ['history'] : [])];
+export const sourcesFor = (prOnScreen) => ['pulls', 'issues', ...(prOnScreen ? ['pr'] : [])];
 
 // Local is always there because an *empty* Local is the thing worth seeing --
 // it is how a tidy session ends. Completed is always there because it is where
@@ -362,14 +345,13 @@ function render() {
   };
   // PRs and Issues are always there -- a repository has both whatever is
   // checked out -- and PR #N only with a pull request on screen (sourcesFor).
-  const { strip, tab: active } = stripFor(items, tab, sourcesFor(pr, historyOn));
+  const { strip, tab: active } = stripFor(items, tab, sourcesFor(pr));
   tab = active;
   // A source's count is what it still holds open; the list's own are its tabs.
   const count = (name) => (name === 'pr' ? prCount()
     : name === 'issues' ? issueCount()
       : name === 'pulls' ? pullCount()
-        : name === 'history' ? historyCount()
-          : items.filter(TABS[name]).length);
+        : items.filter(TABS[name]).length);
   const label = (n) => `${tabName(n)} (${count(n)})`;
   const shown = TABS[tab] ? items.filter(TABS[tab]) : [];
   // Most recent first on Completed and Deleted, so the item you just ticked or
@@ -390,8 +372,7 @@ function render() {
     tab === 'pr' ? prTab()
       : tab === 'issues' ? issueList()
         : tab === 'pulls' ? pullList()
-          : tab === 'history' ? historyList()
-            : h('ul', { className: 'items' }, ...shown.map((i, n) => row(i, shown[n - 1], shown[n + 1]))),
+          : h('ul', { className: 'items' }, ...shown.map((i, n) => row(i, shown[n - 1], shown[n + 1]))),
   );
   placeScroll(list, scrolled[tab] ?? 0);
   sizes?.disconnect();
@@ -474,7 +455,6 @@ const queueTab = (name, label) => tabBtn(label, tab === name, () => {
   // asked about another pull request.
   if (name === 'pr' && listingStale()) loadIssues(true);
   if (name === 'pulls') loadPulls();
-  if (name === 'history') loadHistory();
 }, '', { dataset: { tab: name } });
 
 /**
@@ -712,7 +692,7 @@ function issueList() {
     query = search.value;
     paintIssues();
   };
-  // ⟳ as the PRs and History tabs have it, `again` so that one pressed while
+  // ⟳ as the PRs tab and the History column have it, `again` so that one pressed while
   // a read is out still causes a read after it.
   const reload = btn('⟳', () => loadIssues(true), { className: 'issue-reload', title: 'read the issues again from GitHub', ariaLabel: 'read the issues again from GitHub' });
   return h('div', { className: 'issues-pane' }, h('div', { className: 'pull-controls' }, search, reload), groupsList('issue-groups', issueGroups()));
@@ -890,7 +870,7 @@ function issueGroups() {
   }
   if (!out.length) out.push(h('p', { className: 'empty' }, 'No open issues match.'));
   // When the listing was read, and that a read is out, as the PRs and
-  // History tabs say it under their groups.
+  // History column say it under their groups.
   out.push(h('p', { className: 'pull-note' },
     `Read ${age(new Date(issuesRead).toISOString())}${issuesLoading ? ' · updating…' : ''}`
     + (listing.listed < listing.total ? `. The ${listing.listed} most recently updated of ${listing.total} open issues.` : '')));
