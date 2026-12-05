@@ -114,7 +114,9 @@ export const FILTERS = {
 export function parseFilter(text) {
   const [, key, list] = /^([a-z]+)=(.+)$/i.exec(text.trim()) ?? [];
   if (!key) throw new Error(`--filter wants key=value, as in effort=S,XS; not ${text}`);
-  const known = FILTERS[key.toLowerCase()];
+  // Own keys only: `constructor` or `toString` is on every object, and found
+  // there it is no filter.
+  const known = Object.hasOwn(FILTERS, key.toLowerCase()) ? FILTERS[key.toLowerCase()] : null;
   if (!known) throw new Error(`--filter takes ${Object.keys(FILTERS).join(', ')}; not ${key}`);
   const values = list.split(/(?<!\\),/).map((v) => v.replaceAll('\\,', ',').trim()).filter(Boolean);
   const bad = known.values && values.find((v) => !known.values.some((k) => k.toLowerCase() === v.toLowerCase()));

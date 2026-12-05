@@ -277,6 +277,8 @@ test('a filter not known, or a closed value not in its set, is refused naming th
   assert.deepEqual(parseFilter('Effort=xs, S'), { key: 'effort', values: ['xs', 'S'] });
   assert.throws(() => parseFilter('effort'), /--filter wants key=value, as in effort=S,XS; not effort/);
   assert.throws(() => parseFilter('colour=red'), /--filter takes milestone, label, author, state, effort, priority, size; not colour/);
+  assert.throws(() => parseFilter('constructor=x'), /--filter takes milestone, .*; not constructor/);
+  assert.throws(() => parseFilter('toString=x'), /--filter takes milestone, .*; not toString/);
   assert.throws(() => parseFilter('effort=huge'), /--filter effort takes XS, S, M, L, XL, none; not huge/);
   assert.throws(() => parseFilter('state=merged'), /--filter state takes ready, stacked, .*; not merged/);
   assert.throws(() => parseFilter('label=,'), /--filter label takes a value; not ,/);
