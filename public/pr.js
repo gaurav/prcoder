@@ -2,7 +2,7 @@ import { withoutHtml, mention, unmarked, mdLink, bareUrl, opens, repoUrl, urlPat
 import { kids, h, btn, ext, debug, tabBtn, writeThrough, fraction, mark, stackMark, kept, fold } from './ui.js';
 import { picker, matchRows, closeOrphans } from './picker.js';
 import { fileTree, fileGroup, filesProgress, unlisted } from './filelist.js';
-import { refLabel, refClass, dueLabel, pullWord } from './items.js';
+import { refLabel, refClass, dueLabel, pullWord, stateWord } from './items.js';
 import { milestoneView, tally, tallyLabel, staleBreakdown } from './milestone.js';
 
 // Re-exported for the tests, which read the pane's view of a body through here.
@@ -519,7 +519,9 @@ const current = (here) => (here ? { ariaCurrent: 'true' } : {});
 const prRow = ({ pr: p, here }, { blocked, onSwitch }, kids) => h('li', current(here),
   h('div', { className: here ? 'pr-row here' : 'pr-row' },
     ext(p.url, `#${p.number}`, { className: 'pr-num' }),
-    p.isDraft ? badge('draft', 'draft') : null,
+    // Open by construction -- the list is of open pull requests and carries no
+    // state -- so the only word there is to say is `draft`.
+    stateWord({ state: 'OPEN', ...p }) === 'draft' ? badge('draft', 'draft') : null,
     h('span', { className: 'pr-row-title', title: p.title }, p.title),
     here ? null : btn('Switch', () => onSwitch(p.url), {
       className: 'pr-go', disabled: blocked,
@@ -807,7 +809,7 @@ function renderPrHead(pr, parsed, handlers) {
   };
   const paneTab = (name, label, extra, props) => tabBtn(label, tab === name, () => switchTo(name), extra, props);
   const ways = headLinks(pr);
-  const state = pr.isDraft ? 'draft' : pr.state.toLowerCase();
+  const state = stateWord(pr) ?? String(pr.state).toLowerCase();
   // The base is often another pull request's branch, and which one is the
   // thing you want next to it. From the list, so it costs nothing.
   const under = handlers.prs?.find((p) => !p.isCrossRepository && p.headRefName === pr.baseRefName);

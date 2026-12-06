@@ -58,6 +58,16 @@ export const refKey = (i, home) => {
 };
 
 /**
+ * The one word for a pull request's state, wherever it is said: the PR pane's
+ * badge, a row of the Stack tab, a queue tag. `merged` and `closed` come
+ * before `draft`, because `isDraft` stays true on a pull request closed while
+ * it was one (#82 here), and that one is closed: read the other way round, as
+ * the badge once did, its head said `draft` for good. Null for a state that
+ * is none of GitHub's.
+ */
+export const stateWord = (s) => ({ MERGED: 'merged', CLOSED: 'closed', OPEN: s?.isDraft ? 'draft' : 'open' }[s?.state] ?? null);
+
+/**
  * How a reference's state is drawn on a queue item's tag, from what linksFrom
  * read: `cls` colours it, `word` is said inside it, `title` is its tooltip.
  * Null for a state not read yet, which leaves the tag as it was.
@@ -74,21 +84,19 @@ export const refKey = (i, home) => {
  * list of `· open` says nothing. Every other state says its word as well as
  * showing its colour, since a colour alone is no use to someone who cannot
  * tell the two apart (docs/Panes.md, on the sync light).
- *
- * MERGED and CLOSED are tested before `isDraft`, which stays true on a pull
- * request closed while it was a draft.
  */
 export function refState(s) {
   if (!s) return null;
   if (s.missing) return { cls: '', word: '', title: 'not found on GitHub' };
-  if (s.state === 'MERGED') return { cls: 'done', word: 'merged', title: 'merged' };
-  if (s.state === 'CLOSED') {
-    if (s.kind === 'pull') return { cls: 'closed', word: 'closed', title: 'closed without merging' };
+  const word = stateWord(s);
+  if (word === 'merged') return { cls: 'done', word, title: 'merged' };
+  if (word === 'closed') {
+    if (s.kind === 'pull') return { cls: 'closed', word, title: 'closed without merging' };
     const why = { NOT_PLANNED: 'closed as not planned', DUPLICATE: 'closed as a duplicate' }[s.stateReason];
-    return why ? { cls: 'closed', word: 'closed', title: why } : { cls: 'done', word: 'closed', title: 'closed as completed' };
+    return why ? { cls: 'closed', word, title: why } : { cls: 'done', word, title: 'closed as completed' };
   }
-  if (s.state !== 'OPEN') return null;
-  return s.isDraft ? { cls: 'draft', word: 'draft', title: 'draft' } : { cls: 'open', word: '', title: 'open' };
+  if (word === 'draft') return { cls: 'draft', word, title: 'draft' };
+  return word ? { cls: 'open', word: '', title: 'open' } : null;
 }
 
 /**

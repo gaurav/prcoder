@@ -3215,6 +3215,14 @@ async function refPage(answer, queue = [], { states = null, ...opts } = {}) {
   return { fresh, add, typed, rows: () => fresh.locator('#queue-body .item') };
 }
 
+// isDraft stays true on a pull request closed while a draft, and the badge
+// read it first: #82's head said `draft`, in grey, where it is closed.
+test('a pull request closed while a draft says closed in its head, not draft', { skip }, async () => {
+  const p = await newPage({ st: { ...status, pr: { ...pr, state: 'CLOSED', isDraft: true } } });
+  assert.deepEqual(await p.locator('#pr-head .badge').first().evaluate((b) => [b.textContent, b.className]), ['closed', 'badge closed']);
+  await p.close();
+});
+
 // The state of what an item is about, on its tag: the pane's half, with
 // POST /api/queue/states mocked in the shape refStates gives (github.test.js
 // has the read, queue-local.test.js the route).

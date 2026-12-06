@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stackOrder } from '../public/pr.js';
-import { TABS, counts, forClaude, refLabel, refKey, refState, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS, fromTerminal } from '../public/items.js';
+import { TABS, counts, forClaude, refLabel, refKey, refState, stateWord, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS, fromTerminal } from '../public/items.js';
 import { stripFor, sourcesFor } from '../public/queue.js';
 
 const item = (over = {}) => ({ text: 't', done: false, issue: null, deleted: false, ...over });
@@ -159,6 +159,16 @@ test('a state is a colour and a word: open has no word, and a state not read is 
   assert.deepEqual(issue({ state: 'CLOSED', stateReason: 'DUPLICATE' }), { cls: 'closed', word: 'closed', title: 'closed as a duplicate' });
   assert.deepEqual(refState({ missing: true }), { cls: '', word: '', title: 'not found on GitHub' });
   for (const none of [undefined, null, {}, { state: null }, { state: 'WHATEVER' }]) assert.equal(refState(none), null);
+});
+
+// The PR pane's badge read isDraft first, so a pull request closed as a draft
+// said `draft` in its head for good.
+test('a pull request\'s state is one word, and merged or closed outranks draft', () => {
+  assert.equal(stateWord({ state: 'OPEN', isDraft: false }), 'open');
+  assert.equal(stateWord({ state: 'OPEN', isDraft: true }), 'draft');
+  assert.equal(stateWord({ state: 'CLOSED', isDraft: true }), 'closed');
+  assert.equal(stateWord({ state: 'MERGED', isDraft: true }), 'merged');
+  for (const none of [undefined, null, {}, { state: 'WHATEVER' }]) assert.equal(stateWord(none), null);
 });
 
 // The Issues tab's groups, in the owner's order (MILESTONES.md in
