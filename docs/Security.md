@@ -189,6 +189,10 @@ off with it.
   value -- a model has to be a name, so `--model --dangerously-skip-permissions` never becomes two
   flags. The one exception is a value equal to what prcoder's command line already gave, which is
   dropped as a repeat rather than checked: it came from whoever started prcoder, not the page.
+  The states on the queue's tags (`/api/queue/states`) take one word from the page, which of the
+  two tabs to read, and anything but `local` or `done` is refused; the numbers and repositories
+  asked about come from the queue file, and `refStates` in `github.js` sends owner and name as
+  `-f` variables and asks only about a safe positive integer.
   The milestone picker's number goes to `gh api -F`, which reads a value by its shape
   (`null`, `true`, a number, a leading `@` as a file to read), so `/api/pr/milestone` takes only a
   positive integer or null, before it looks at anything else. Then the number has to be one the

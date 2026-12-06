@@ -53,14 +53,18 @@ stdout. For a look with the user's own eyes, leave it running and hand them that
 
 API shape: the `routes` table in `server.js`, keyed `"METHOD /path"`, JSON
 in/out, errors as 500 `{error}`. Every handler but the few in `UNLOCKED` --
-whoami, the `GET` status poll, the queue's reference lookup, the Issues and
+whoami, the `GET` status poll, the queue's reference lookup and the states on its tags, the Issues and
 PRs tabs' listings, the PR pane's list of milestones, the milestone viewer's read of one, and the list of the repository's working copies -- is serialised, so one slow call delays the rest. `POST /api/status`
 is the page's ⟳: a poll that also searches for the branch's pull requests,
 where `GET` reads the ones `.prcoder/prs.json` remembers by URL. A page load
 also reads, with no tab clicked, `/api/history`, the last `/api/pulls`
 listing and `/api/worktrees` at once, and `/api/issues` about three seconds
 after the first status, for the tabs' counts; a `PRCODER_VERBOSE=2` log shows
-all four.
+all four. With an item about an issue or a pull request on Local it also reads
+`/api/queue/states`, and again with each poll while Local or Completed is up:
+real `gh`, read-only, about whatever the queue file refers to -- start with
+`--queue` (or `PRCODER_QUEUE`) naming a file under `data/` to drive it without
+the owner's own queue.
 
 ## Verifying a change
 

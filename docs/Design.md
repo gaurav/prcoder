@@ -43,6 +43,16 @@ safer route is the server — `GET /api/queue`, then `PUT /api/queue` with `{ite
 goes through the same coercion the page's writes do; whether Claude should get a channel of its own
 into prcoder is [#21](https://github.com/gaurav/prcoder/issues/21)'s question.
 
+**The state on a tag is read, not kept.** A Local or Completed item about an issue or a pull
+request shows that one's state on its tag (`queueStates` in [`server.js`](../server.js)), which
+means the server reads the queue and then asks GitHub, about once a minute while one of those tabs
+is up. It is the one thing that does both, and it is held to the rest of this section: the answer
+lives in the page and is never written to the queue file, no item is ticked, moved or reordered by
+it, and a queue with no reference in it asks nothing. Ticking a merged pull request's item for you
+was the alternative, and was turned down: a merge is not always the end of the work, and an item
+that vanished on its own is one nobody decided was done. The colour says it and leaves the tick
+where it was.
+
 **What else reaches GitHub, and only on a click or a drag:** ◎ files an item as a new issue, a file's checkbox
 marks it viewed, creating a pull request pushes the branch and opens GitHub's compare page, the
 milestone viewer's button moves the pull request on screen to the milestone being looked at, and
