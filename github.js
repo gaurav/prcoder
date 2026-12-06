@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { debug } from './term.js';
 import { mentions, repoUrl, resolveRef, printable, blocks } from './public/tasks.js';
 import { filesProgress } from './public/filelist.js';
+import { refKey, REF_STATES_MOST } from './public/items.js';
 
 // Every gh call and every git call comes through run(), so this is the whole
 // count. What it is for: two browser tabs each poll on their own timer against
@@ -1384,6 +1385,79 @@ export async function lookupRef(cwd, owner, repo, number) {
   let canonical = null;
   try { canonical = JSON.parse(out).data.repository.nameWithOwner ?? null; } catch { /* linksFrom read it */ }
   return { ...found, repo: canonical };
+}
+
+/**
+ * The state of each of `refs` (`{ repo: 'owner/name', number }`), for the tags
+ * on the queue's items: `states`, keyed as refKey has it, each
+ * `{ state, isDraft, stateReason, kind }` as linksFrom read it or
+ * `{ missing: true }`; and `unchecked`, why GitHub did not answer about some
+ * of them, or null.
+ *
+ * The same query as issueLinks, but that one is decoration for a pane that
+ * reads it once and so takes every failure for nothing found. This is read
+ * again every minute, and a tag that lost its colour whenever the network
+ * blinked would be worse than one that never had any. So three answers are
+ * told apart, as gh printed them on 2026-12-05:
+ *
+ *   - a number GitHub has none of: `"i999999":null` beside the rest of the
+ *     data, a NOT_FOUND error whose path is `["repository","i999999"]`, and
+ *     exit 1. That number is `missing`; the others are read.
+ *   - a repository GitHub has none of, or will not show this account:
+ *     `"repository":null`, a NOT_FOUND whose path is `["repository"]`, exit 1.
+ *     Every number asked of it is `missing`.
+ *   - anything else -- offline, logged out, rate-limited, timed out, a null
+ *     with no NOT_FOUND to explain it: no entry at all for those numbers, so
+ *     the pane keeps what it last knew, and the reason in `unchecked`.
+ *
+ * One call per repository per fifty numbers, all run together: fifty aliases
+ * is what a query has been seen to carry here (withLinks), and a queue is
+ * where someone lines up more than that. REF_STATES_MOST is the ceiling, and
+ * `refs` is in the order to keep, so what falls off the end is the oldest.
+ * Never throws: a reference that names no repository, or a number that is no
+ * safe positive integer (repoLinks says why), is not asked about.
+ */
+export async function refStates(cwd, refs) {
+  const asked = refs
+    .filter((r) => Number.isSafeInteger(r?.number) && r.number > 0 && /^[^/\s]+\/[^/\s]+$/.test(r.repo ?? ''))
+    .slice(0, REF_STATES_MOST);
+  const states = {};
+  const reasons = [];
+  const calls = [];
+  for (const [where, list] of Map.groupBy(asked, (r) => r.repo.toLowerCase())) {
+    const [owner, name] = where.split('/');
+    const numbers = [...new Set(list.map((r) => r.number))];
+    for (let at = 0; at < numbers.length; at += 50) calls.push({ where, owner, name, numbers: numbers.slice(at, at + 50) });
+  }
+  await Promise.all(calls.map(async ({ where, owner, name, numbers }) => {
+    let out;
+    let reason = 'GitHub answered, but not with a repository';
+    try {
+      out = await gh(linksArgs(owner, name, numbers), { cwd });
+    } catch (e) {
+      out = e.stdout;
+      reason = e.message;
+    }
+    let answer = null;
+    try { answer = JSON.parse(out || 'null'); } catch { /* not GitHub's JSON */ }
+    const gone = new Set((Array.isArray(answer?.errors) ? answer.errors : [])
+      .filter((e) => e?.type === 'NOT_FOUND' && Array.isArray(e.path))
+      .map((e) => e.path.join('/')));
+    const repository = answer?.data?.repository;
+    const noRepo = repository === null && gone.has('repository');
+    if (!noRepo && (repository === null || typeof repository !== 'object')) {
+      reasons.push(`${where}: ${reason}`);
+      return;
+    }
+    const found = noRepo ? new Map() : linksFrom(out);
+    for (const number of numbers) {
+      const key = refKey({ repo: where, issue: number });
+      const { state, isDraft, stateReason, kind } = found.get(number) ?? {};
+      if (state) states[key] = { state, isDraft, stateReason, kind };
+      else if (noRepo || gone.has(`repository/i${number}`)) states[key] = { missing: true };
+    }
+  }));
+  return { states, unchecked: reasons[0] ?? null };
 }
 
 /** The `iN: { title, url, state, isDraft, stateReason, kind, updatedAt }`
