@@ -655,7 +655,8 @@ nothing. One read covers the first 200 references on the tab, Completed's most r
 first; a tag past that stays plain. When GitHub does not answer, the tags keep what they last
 showed and nothing is said, since the next poll asks again. The states are kept in the page and
 not in the queue file, so a reload starts with plain tags until the first read lands. The PR #N
-tab's mentions say their state their own way (below), and the Deleted tab's tags say none.
+tab's mention tags take the same colours from the listing they already read (below), and the
+Deleted tab's tags say none.
 
 **Local** is the working list, and it drains as you move and finish things, so a session you
 finished tidily ends with it empty. Only Local is yours to reorder. **Completed** is what you ticked
@@ -673,7 +674,8 @@ is the issues and pull requests the description mentions without closing, the mo
 updated on GitHub first, each drawn as the Issues tab draws a row -- a pull request's tag says `PR`,
 one in another repository is tagged with that repository's name, and one no longer open is dimmed
 and followed by its state, `· closed` or `· merged`; one that is one of this repository's open
-issues is the listing's own row, body, labels and all. *Closes* is the issues the pull request
+issues is the listing's own row, body, labels and all. A mention's tag is in its state's colour,
+as Local's are, with the state as its tooltip; the word stays after the title, where it was. *Closes* is the issues the pull request
 closes, dimmed, since they are what it answers. A fold with nothing in it is left out, and one you
 close stays closed until the page is reloaded. The tab's count is what the pull request still
 points at that is open: its unticked boxes and the mentions not known to be closed -- every mention

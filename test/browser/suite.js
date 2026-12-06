@@ -449,6 +449,10 @@ test('the PR #N tab holds the checklist, the mentions and what it closes, and co
   assert.deepEqual(await closes.evaluateAll((ls) => ls.map((l) => [l.classList.contains('closes'), l.querySelector('.text').textContent, l.querySelector('.grip')?.getAttribute('draggable') ?? null, l.querySelector('.tag').textContent])),
     [[true, 'Lock per route', null, '#8']]);
   assert.equal(await fresh.locator('[data-group="mentioned"] .item.closed .text').textContent(), 'An old one · closed');
+  // The tags take their state's colour and tooltip, as Local's do, and not
+  // the word: the title has already said it.
+  assert.deepEqual(await fresh.locator('[data-group="mentioned"] .item .tag').evaluateAll((ts) => ts.map((t) => [t.textContent, t.className, t.title])),
+    [['#7', 'tag issue open', 'open'], ['#9', 'tag issue done', 'closed as completed']]);
   // A fold closed stays closed across the poll's repaint.
   await fresh.locator('[data-group="closes"] summary').click();
   await fresh.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));

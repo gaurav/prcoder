@@ -1087,7 +1087,11 @@ function mentionRow(i) {
   const own = listedAs(i);
   // Never dragged: mentions are drawn only on the PR #N tab (prParts), which
   // has no milestone lines to drop on. Move in the opened row is the way.
-  if (own) return issueRow(own, { drag: false });
+  // The tag in its state's colour, as Local's are (refState), on top of the
+  // dimmed title and its `· merged`: the word is already said there, so the
+  // tag takes the colour and the tooltip and not the word a second time. One
+  // of this repository's listed issues is open, which is what listed means.
+  if (own) return issueRow(own, { drag: false, state: refState({ state: 'OPEN', kind: 'issue' }) });
   const title = found?.title;
   const open = found?.state === 'OPEN';
   // Not in the lookup is not looked up yet: every mention it was asked
@@ -1097,6 +1101,7 @@ function mentionRow(i) {
       : open ? title : `${title} · ${found.state?.toLowerCase() ?? 'state unknown'}`;
   return issueRow({ number: i.number, url: i.url, title: text, body: null }, {
     repo, kind: found?.kind ?? null, closed: !open && !!found, text: title ?? `#${i.number}`,
+    state: title ? refState(found) : null,
   });
 }
 
@@ -1138,7 +1143,7 @@ function listedAs(i) {
  * written against this repository, with Open on GitHub under it: reading the
  * issue is the point, and the button is the way to the rest of it.
  */
-function issueRow(i, { repo = null, kind = 'issue', closed = false, closes = false, drag = true, text = i.title } = {}) {
+function issueRow(i, { repo = null, kind = 'issue', closed = false, closes = false, drag = true, text = i.title, state = null } = {}) {
   // Shared between the Issues and PR #N tabs: a row opened on one is open on
   // the other, which is the same issue either way.
   const key = `${repo ?? ''}#${i.number}`;
@@ -1159,7 +1164,7 @@ function issueRow(i, { repo = null, kind = 'issue', closed = false, closes = fal
     disclose,
     // With the repo when it is another's, as the item ↓ makes is tagged: the
     // link, ▶ and ↓ all go there, and docs/Security.md has ▶'s link match the tag.
-    ext(i.url, refLabel({ issue: i.number, kind, repo }), { className: tagClass(kind) }),
+    ext(i.url, refLabel({ issue: i.number, kind, repo }), { className: `${tagClass(kind)}${state?.cls ? ` ${state.cls}` : ''}`, ...(state ? { title: state.title } : {}) }),
     h('span', { className: 'text', textContent: i.title }),
     ...(i.labels ?? []).map((l) => h('span', { className: 'tag label' }, l)),
     actions(typeBtn(() => forClaude({ text, issue: i.number, repo, kind, issueUrl: i.url }, deps.home?.())), pullBtn(text, i.number, kind, repo)));
