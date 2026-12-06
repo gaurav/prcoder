@@ -154,6 +154,12 @@ const PARTIAL = JSON.stringify({
         url: 'https://github.com/gaurav/prcoder/pull/27', state: 'OPEN', updatedAt: '2026-09-27T04:50:06Z' },
       i86: { __typename: 'Issue', title: 'Drive the diff pane',
         url: 'https://github.com/gaurav/prcoder/issues/86', state: 'CLOSED' },
+      // As GitHub answered on 2026-12-05, once the query asked for isDraft and
+      // stateReason: a pull request closed while still a draft keeps isDraft.
+      i82: { __typename: 'PullRequest', title: '[parked] Carry queue items in the PR description',
+        url: 'https://github.com/gaurav/prcoder/pull/82', state: 'CLOSED', isDraft: true, updatedAt: '2026-10-15T19:06:31Z' },
+      i16: { __typename: 'Issue', title: 'Let Claude Code tell prcoder the PR has changed',
+        url: 'https://github.com/gaurav/prcoder/issues/16', state: 'OPEN', stateReason: null, updatedAt: '2026-10-08T23:07:36Z' },
     },
   },
   errors: [{ type: 'NOT_FOUND', path: ['repository', 'i999999'] }],
@@ -162,11 +168,27 @@ const PARTIAL = JSON.stringify({
 test('what resolved survives a NOT_FOUND on what did not, pull request URL and all', () => {
   assert.deepEqual(linksFrom(PARTIAL), new Map([[27, {
     title: 'Make the queue your own list', url: 'https://github.com/gaurav/prcoder/pull/27',
-    state: 'OPEN', kind: 'pull', updatedAt: '2026-09-27T04:50:06Z',
+    state: 'OPEN', isDraft: false, stateReason: null, kind: 'pull', updatedAt: '2026-09-27T04:50:06Z',
   }], [86, {
     title: 'Drive the diff pane', url: 'https://github.com/gaurav/prcoder/issues/86',
-    state: 'CLOSED', kind: 'issue', updatedAt: null,
+    state: 'CLOSED', isDraft: false, stateReason: null, kind: 'issue', updatedAt: null,
+  }], [82, {
+    title: '[parked] Carry queue items in the PR description', url: 'https://github.com/gaurav/prcoder/pull/82',
+    state: 'CLOSED', isDraft: true, stateReason: null, kind: 'pull', updatedAt: '2026-10-15T19:06:31Z',
+  }], [16, {
+    title: 'Let Claude Code tell prcoder the PR has changed', url: 'https://github.com/gaurav/prcoder/issues/16',
+    state: 'OPEN', isDraft: false, stateReason: null, kind: 'issue', updatedAt: '2026-10-08T23:07:36Z',
   }]]));
+});
+
+// Each field exists on one of the two types only, so each is asked for inside
+// its own fragment: `isDraft` on an Issue fails the whole query.
+test('the query asks a pull request whether it is a draft and an issue why it closed', { skip: unix }, async () => {
+  const args = await ghArgs(() => issueLinks(os.tmpdir(), 'https://github.com/o/r/pull/7', [27]));
+  const query = args.find((a) => a.startsWith('query='));
+  assert.match(query, /on Issue \{[^}]*\bstateReason\b[^}]*\}/);
+  assert.match(query, /on PullRequest \{[^}]*\bisDraft\b[^}]*\}/);
+  assert.doesNotMatch(query, /on Issue \{[^}]*\bisDraft\b/);
 });
 
 // `#1000000000000000000000` went into the query as `i1e+21`, and one alias that
@@ -346,7 +368,7 @@ test('a typed reference is looked up, and says why when GitHub has no such thing
     assert.deepEqual(await lookupRef(os.tmpdir(), 'GAURAV', 'PRCoder', 60), {
       title: 'Move checks into a Checks tab and the repository into the links row, and mark finished tabs with a green ✓ circle',
       url: 'https://github.com/gaurav/prcoder/pull/60',
-      state: 'MERGED', kind: 'pull', updatedAt: '2026-09-27T23:23:09Z', repo: 'gaurav/prcoder',
+      state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull', updatedAt: '2026-09-27T23:23:09Z', repo: 'gaurav/prcoder',
     });
   });
   await withGh(answering(answers.number, 1), () => assert.rejects(lookupRef(os.tmpdir(), 'gaurav', 'prcoder', 99999),

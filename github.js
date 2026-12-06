@@ -1332,20 +1332,24 @@ export async function milestoneItems(cwd, owner, repo, number) {
 }
 
 /**
- * The one query issueLinks and lookupRef share. Numbers only are interpolated.
- * `nameWithOwner` is GitHub's spelling of the repo, for lookupRef; linksFrom
- * passes over it, having no title.
+ * The one query issueLinks, lookupRef and refStates share. Numbers only are
+ * interpolated. `nameWithOwner` is GitHub's spelling of the repo, for
+ * lookupRef; linksFrom passes over it, having no title.
+ *
+ * `isDraft` and `stateReason` are for the queue's tags: a pull request's state
+ * is OPEN whether or not it is a draft, and an issue's is CLOSED whether it was
+ * done or turned down. Each exists on its own type only, hence the fragments.
  */
 function linksArgs(owner, repo, numbers) {
   const query = `query($owner:String!,$repo:String!){ repository(owner:$owner,name:$repo){ nameWithOwner ` +
     numbers.map((n) => `i${n}: issueOrPullRequest(number:${Number(n)})` +
-      `{ __typename ... on Issue { title url state updatedAt } ... on PullRequest { title url state updatedAt } }`).join(' ') + ` } }`;
+      `{ __typename ... on Issue { title url state stateReason updatedAt } ... on PullRequest { title url state isDraft updatedAt } }`).join(' ') + ` } }`;
   return ['api', 'graphql', '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`];
 }
 
 /**
  * One issue or pull request in any repo gh can read, for a reference typed
- * into the queue: `{ title, url, state, kind, updatedAt }` as linksFrom has it,
+ * into the queue: `{ title, url, state, kind, updatedAt, ... }` as linksFrom has it,
  * and `repo`, GitHub's own spelling of `owner/repo` -- so `CLI/CLI#1`, or a
  * repo since renamed, is stored the way GitHub will link it. (Asked for as
  * jashkenas/coffee-script on 2026-10-11, it said jashkenas/coffeescript.)
@@ -1382,12 +1386,15 @@ export async function lookupRef(cwd, owner, repo, number) {
   return { ...found, repo: canonical };
 }
 
-/** The `iN: { title, url, state, kind, updatedAt }` aliases of a response,
- *  whether or not it also carried errors. `kind` is `issue` or `pull`; `state`
- *  is GitHub's own -- OPEN or CLOSED, and MERGED for a pull request; `updatedAt`
- *  is an ISO timestamp, which any comment, label or edit moves. Anything unparseable is
- *  nothing -- these are decoration and a redirect, and a lookup that fails may
- *  not fail the pane. */
+/** The `iN: { title, url, state, isDraft, stateReason, kind, updatedAt }`
+ *  aliases of a response, whether or not it also carried errors. `kind` is
+ *  `issue` or `pull`; `state` is GitHub's own -- OPEN or CLOSED, and MERGED for
+ *  a pull request; `isDraft` is a pull request's, and stays true on one closed
+ *  as a draft (#82 here, on 2026-12-05); `stateReason` is an issue's --
+ *  COMPLETED, NOT_PLANNED, DUPLICATE or REOPENED, and null on one never
+ *  closed; `updatedAt` is an ISO timestamp, which any comment, label or edit
+ *  moves. Anything unparseable is nothing -- these are decoration and a
+ *  redirect, and a lookup that fails may not fail the pane. */
 export function linksFrom(out) {
   let repo;
   try {
@@ -1405,6 +1412,8 @@ export function linksFrom(out) {
       title: printable(v.title).trim() || alias.replace('i', '#'),
       url: v.url ?? null,
       state: v.state ?? null,
+      isDraft: v.isDraft === true,
+      stateReason: v.stateReason ?? null,
       kind: { Issue: 'issue', PullRequest: 'pull' }[v.__typename] ?? null,
       updatedAt: v.updatedAt ?? null,
     }]));
