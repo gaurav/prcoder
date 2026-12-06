@@ -14,6 +14,13 @@
      deliberately not --fail; where it is drawn it is an octagon, like the icon,
      never a bare dot that could pass for a failed check. */
   --busy: #da3633;
+  /* What an issue or a pull request's own state is coloured -- the PR pane's
+     badge and the queue's tags, which have to agree about the same pull
+     request: open, the work done (merged, or an issue closed as completed),
+     and closed without it. GitHub's three, so nothing here has to be learned. */
+  --state-open-bg: #1f4d2e; --state-open-fg: #9ae6b4;
+  --state-done-bg: #3d2a56; --state-done-fg: #d0b0f5;
+  --state-closed-bg: #4d1f24; --state-closed-fg: var(--fail);
   /* A pull request's tint: the queue's `PR #N` tag and a pull request's `#N`
      in the description, which have to read as the same kind of thing. */
   --pull-bg: color-mix(in srgb, var(--accent) 10%, transparent);
@@ -689,9 +696,9 @@ a { color: var(--accent); }
 .pr-worktree .picker { flex: 1 1 10em; padding: 1px 4px; font: inherit; }
 
 .badge { padding: 1px 6px; border-radius: 9px; background: var(--line); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
-.badge.open { background: #1f4d2e; color: #9ae6b4; }
-.badge.merged { background: #3d2a56; color: #d0b0f5; }
-.badge.closed, .badge.fail { background: #4d1f24; color: var(--fail); }
+.badge.open { background: var(--state-open-bg); color: var(--state-open-fg); }
+.badge.merged { background: var(--state-done-bg); color: var(--state-done-fg); }
+.badge.closed, .badge.fail { background: var(--state-closed-bg); color: var(--state-closed-fg); }
 .badge.pass { background: #1f4d2e; color: #9ae6b4; }
 .badge.pend { background: #4d411f; color: var(--warn); }
 
@@ -1034,6 +1041,17 @@ main.diff-off #diff-wrap { display: none; }
    and a group of five PR mentions would be five of them beside each row's
    buttons. */
 .item .tag.pull { border-color: var(--pull-line); background: var(--pull-bg); }
+/* A tag on Local or Completed once its reference's state has been read
+   (dressTag in queue.js): the PR pane's badge colours, and after the pull
+   request's tint so a state replaces it -- `PR` in the label still says which
+   kind it is. The state's word is in the tag too (`.state`), for every state
+   but open. A draft is the badge's plain grey, filled, which an issue's bare
+   outline is not. */
+.item .tag:is(.open, .draft, .done, .closed) { border-color: transparent; }
+.item .tag.open { background: var(--state-open-bg); color: var(--state-open-fg); }
+.item .tag.draft { background: var(--line); color: var(--fg); }
+.item .tag.done { background: var(--state-done-bg); color: var(--state-done-fg); }
+.item .tag.closed { background: var(--state-closed-bg); color: var(--state-closed-fg); }
 /* A mention that is no longer open -- a closed issue, or a merged or closed
    PR -- and, on the PR #N tab, an issue this pull request closes. */
 .item.source:is(.closed, .closes) .text { color: var(--dim); }

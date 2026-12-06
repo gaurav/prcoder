@@ -1,5 +1,5 @@
-import { h, btn, ext, api, toast, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
-import { TABS, refLabel, refClass, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
+import { h, btn, ext, api, toast, debug, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
+import { TABS, refLabel, refClass, refKey, refState, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR, REF_STATES_FRESH_FOR } from './items.js';
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
 import { tally, pieButton, staleBreakdown, several } from './milestone.js';
@@ -22,6 +22,101 @@ let deps = {};
 // change back until the save's own answer put it back again.
 let saving = 0;
 
+// What GitHub last said about the issue or pull request each item is about,
+// by refKey, for the tags on Local and Completed: open, a draft, merged,
+// closed. Read from /api/queue/states while one of those tabs is showing, and
+// kept here only -- it is GitHub's fact, not the item's, so it is never saved
+// with the list, and a reload starts with none. Entries are replaced by a
+// later read and never dropped: a read GitHub did not answer says nothing
+// about a reference, and the last answer is better than a bare tag.
+const states = new Map();
+const STATE_TABS = new Set(['local', 'done']);
+// Per tab, when its states were last asked for and which of its references
+// had none once the answer was in (below).
+const statesAsked = {};
+let statesReading = false;
+
+/** The references on `name` the pane has no state for, as one string to compare. */
+const stateless = (name) => {
+  const home = deps.home?.();
+  return items.filter(TABS[name]).filter((i) => i.issue).map((i) => refKey(i, home))
+    .filter((k) => !states.has(k)).sort().join(' ');
+};
+
+/**
+ * Ask for the states of the tab that is showing, if they are due. Called from
+ * render(), which every visit to a tab and every change to the list ends in,
+ * and from setItems, which the page's poll and a return to the browser tab
+ * both reach -- so the states follow the poll with no timer of their own, and
+ * stop with it when the page is hidden. Nothing is asked on any other tab.
+ *
+ * Due is REF_STATES_FRESH_FOR since the last ask, or sooner when a reference
+ * has turned up with no state: an item pulled in from another tab, or one a
+ * second browser tab added. The comparison is with the references that had
+ * none after the last answer, not before it -- or every answer would make
+ * itself stale -- and it is what keeps one that will never get a state (past
+ * the server's ceiling, or GitHub not answering) from being asked about again
+ * on every render.
+ *
+ * Not while the repository is unknown and an item is about it: the key would
+ * be a guess. The first status brings the name, and setItems comes back here.
+ */
+function loadStates() {
+  if (!STATE_TABS.has(tab) || statesReading || document.visibilityState !== 'visible') return;
+  const home = deps.home?.();
+  const about = items.filter(TABS[tab]).filter((i) => i.issue);
+  if (!about.length || about.some((i) => !refKey(i, home))) return;
+  const which = tab;
+  const last = statesAsked[which];
+  if (last && Date.now() - last.at < REF_STATES_FRESH_FOR && last.none === stateless(which)) return;
+  statesReading = true;
+  const at = Date.now();
+  api('/api/queue/states', { tab: which }).then((answer) => {
+    for (const [key, state] of Object.entries(answer?.states ?? {})) states.set(key, state);
+    // No toast: this is asked every minute, and the tags keeping what they
+    // had is the whole of what being offline should look like here.
+    if (answer?.unchecked) debug('queue states not read:', answer.unchecked);
+    paintStates();
+  }, (e) => debug('queue states not read:', e.message)).finally(() => {
+    statesReading = false;
+    statesAsked[which] = { at, none: stateless(which) };
+    // A visit to the other tab while this was out is owed its own.
+    loadStates();
+  });
+}
+
+/**
+ * A tag drawn in its reference's state: the colour, the word after the label
+ * (`PR #91 · merged`), and the tooltip (refState). The word goes inside the
+ * tag, not after the item's text, which is the owner's own words and is saved
+ * as it reads when focus leaves it. A reference with no state yet is left as
+ * the plain tag it always was.
+ */
+function dressTag(tag) {
+  // Keyed now, not when the row was drawn: the first rows are drawn from
+  // /api/queue before the first status has said which repository this is,
+  // and a key fixed then left this repository's own tags bare until something
+  // else redrew the list (seen against the real server, 2026-12-06).
+  const key = refKey({ repo: tag.dataset.repo || null, issue: Number(tag.dataset.issue) }, deps.home?.());
+  const state = refState(states.get(key));
+  tag.classList.remove('open', 'draft', 'done', 'closed');
+  tag.querySelector('.state')?.remove();
+  tag.removeAttribute('title');
+  if (!state) return tag;
+  if (state.cls) tag.classList.add(state.cls);
+  if (state.word) tag.append(h('span', { className: 'state' }, ` · ${state.word}`));
+  tag.title = state.title;
+  return tag;
+}
+
+/**
+ * The states that just arrived, put on the tags already on screen. In place
+ * rather than through render(), which rebuilds every row: that would take the
+ * caret out of an item being edited, drop a drag in progress, and move focus
+ * off a grip mid-reorder, for news that changes none of the rows.
+ */
+const paintStates = () => document.querySelectorAll('#queue-list a.tag[data-issue]').forEach(dressTag);
+
 /**
  * Replace the list, and the PR its source tabs read, from the server. Skipped
  * while a save is in flight (above); while an item is being edited, because the
@@ -35,6 +130,9 @@ let saving = 0;
  * freezing on it leaves the queue stale with nothing to unstick it.
  */
 export function setItems(next, prOnScreen = null) {
+  // Before anything below can return: the states are not the list, and a poll
+  // held back by an edit or one that brings no news is still a minute gone.
+  loadStates();
   // The Issues tab's search box is the other place a repaint lands under a
   // caret: its text is kept and put back, but the caret and a composition
   // mid-word are not. Safe to hold on by the same argument as the text above
@@ -364,6 +462,7 @@ function render() {
   // checked out -- and PR #N only with a pull request on screen (sourcesFor).
   const { strip, tab: active } = stripFor(items, tab, sourcesFor(pr, historyOn));
   tab = active;
+  loadStates();
   // A source's count is what it still holds open; the list's own are its tabs.
   const count = (name) => (name === 'pr' ? prCount()
     : name === 'issues' ? issueCount()
@@ -1494,6 +1593,19 @@ function pullRow(p, depth = 0) {
 
 const bulk = (label, fn) => btn(label, fn, { className: 'bulk' });
 
+/**
+ * An item's tag: the link to what it is about, in that one's state on the two
+ * tabs whose states are read (loadStates). Not on Deleted, where a state left
+ * over from the item's time on Local would never be read again.
+ */
+function refTag(item) {
+  const tag = ext(item.issueUrl ?? '#', refLabel(item), { className: tagClass(item.kind) });
+  if (!STATE_TABS.has(tab)) return tag;
+  tag.dataset.issue = item.issue;
+  tag.dataset.repo = item.repo ?? '';
+  return dressTag(tag);
+}
+
 function row(item, above, below) {
   const idx = items.indexOf(item);
   // Order is the backlog's meaning, and only Local is a backlog -- Completed is
@@ -1533,7 +1645,7 @@ function row(item, above, below) {
   const li = h('li', { className: 'item', draggable: ordered },
     ordered ? grip : null,
     box,
-    item.issue ? ext(item.issueUrl ?? '#', refLabel(item), { className: tagClass(item.kind) }) : null,
+    item.issue ? refTag(item) : null,
     text,
     actions(
       // Typed, not sent: the turn is left in the prompt for you to edit, which
@@ -1622,6 +1734,10 @@ export async function addItem(text) {
     if (unchecked) toast(`Added as plain text — GitHub could not be asked about it: ${unchecked}`, true);
     if (ref) {
       Object.assign(item, { issue: ref.issue, repo: ref.repo, kind: ref.kind });
+      // The lookup read its state too, so the tag is drawn in it at once
+      // rather than a poll later. Into `states`, not onto the item.
+      const key = refKey(item, deps.home?.());
+      if (key && ref.state) states.set(key, { state: ref.state, isDraft: ref.isDraft, stateReason: ref.stateReason, kind: ref.kind });
       if (ref.whole) {
         if (items.some((i) => TABS.local(i) && i.issue === ref.issue && (i.repo ?? null) === ref.repo)) {
           toast(`${refLabel(item)} is already in your queue`);
