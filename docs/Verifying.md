@@ -110,6 +110,15 @@ prints every row and the stack nested under each root, and drives the first row 
 link, a dirty tree disabling its Switch but not the link, and its Switch checking the PR out. A
 fault in a later row shows only in the printed list.
 
+**`node tools/queue-states.mjs [label]`** drives the states on the queue's tags against the real
+server and real GitHub, read-only, with a queue file of its own under `data/` (`PRCODER_QUEUE`), so
+it runs from any branch and leaves the working copy's queue alone. It checks the tags of references
+whose state cannot change -- a merged pull request, one closed as a draft, issues closed both ways,
+a number GitHub has none of -- prints the ones that can, and then waits out a poll on the Issues
+tab to see that no states are read there, so a run is a minute and a half. Run it for a change to
+`refStates`, `POST /api/queue/states` or how the pane asks: the browser suite mocks that route, and
+passed while this repository's own tags stayed plain on a first load.
+
 **`node tools/cli.mjs`** drives the terminal half in a real PTY, because the status block, the keys
 and the quit prompt all switch off when stdout is not a tty, which is what every other driver's
 server gets. It presses `t` and `f` with `PRCODER_TERMINAL` and `PRCODER_FILE_MANAGER` set to a

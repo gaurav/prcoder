@@ -64,7 +64,7 @@ all four. With an item about an issue or a pull request on Local it also reads
 `/api/queue/states`, and again with each poll while Local or Completed is up:
 real `gh`, read-only, about whatever the queue file refers to -- start with
 `--queue` (or `PRCODER_QUEUE`) naming a file under `data/` to drive it without
-the owner's own queue.
+the owner's own queue, which is what `node tools/queue-states.mjs` does.
 
 ## Verifying a change
 
