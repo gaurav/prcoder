@@ -1,7 +1,11 @@
-// The queue lives in .prcoder/ and nowhere else: no route that reads or writes
-// it may reach GitHub, or even git. That used to be false by design -- a queue
-// write rendered the list into the PR description -- and this is what says it
-// has stayed false. Driven over real HTTP, in a process of its own, because the
+// The queue lives in .prcoder/ and nowhere else: neither reading the list nor
+// writing it may reach GitHub, or even git. That used to be false by design --
+// a queue write rendered the list into the PR description -- and this is what
+// says it has stayed false. The one route that goes on from the queue to
+// GitHub reads the states its tags show (POST /api/queue/states), and is held
+// here to the rest of the promise: one kind of gh call, no git, nothing asked
+// for a queue with no reference in it, and the list left as it was. Driven
+// over real HTTP, in a process of its own, because the
 // server takes its repo from the working directory at import: this file moves
 // into a scratch directory first, so the store it writes is a throwaway one.
 //
@@ -63,4 +67,60 @@ test('adding, ticking, reordering and deleting queue items runs neither gh nor g
   // And the list is where it says it is.
   const stored = JSON.parse(await fs.readFile(path.join(dir, '.prcoder', 'queue.json'), 'utf8'));
   assert.equal(stored.items.length, 2);
+});
+
+const states = (tab) => fetch(`${base}/api/queue/states`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tab }),
+}).then(async (r) => [r.status, await r.json()]);
+
+test('the states of a queue with no reference in it are read without gh or git', { skip }, async () => {
+  const before = await calls();
+  for (const tab of ['local', 'done']) {
+    const [status, answer] = await states(tab);
+    assert.equal(status, 200);
+    assert.deepEqual([answer.states, answer.unchecked], [{}, null]);
+  }
+  assert.deepEqual(await calls(), before);
+});
+
+// The stub gh exits 1 and prints nothing, which is gh not getting an answer:
+// a 200 that says so, since this is asked every minute and an error would be
+// a line in the server's terminal each time.
+test('the states of a referenced item are one gh api call per repository, no git, and no change to the queue', { skip }, async () => {
+  const plain = { text: 'plain', done: false, issue: null, deleted: false };
+  const open = { text: 'about a pull request', done: false, issue: 7, repo: 'o/r', kind: 'pull', deleted: false };
+  const ticked = { text: 'about an issue', done: true, issue: 9, repo: 'other/repo', kind: 'issue', deleted: false };
+  const gone = { text: 'deleted', done: false, issue: 11, repo: 'o/r', kind: 'issue', deleted: true };
+  await queue([plain, open, ticked, gone]);
+  const [, stored] = await queue();
+  const before = await calls();
+  const asked = async (tab) => {
+    const from = (await calls()).length;
+    const [status, answer] = await states(tab);
+    assert.equal(status, 200);
+    assert.deepEqual(answer.states, {});
+    return { answer, lines: (await calls()).slice(from) };
+  };
+  // Local asks about the open item only: not the ticked one, not the deleted.
+  const local = await asked('local');
+  assert.match(local.answer.unchecked, /^o\/r: /);
+  assert.equal(local.lines.length, 1);
+  assert.match(local.lines[0], /^gh api graphql .*\bi7: issueOrPullRequest\(number:7\).* -f owner=o -f repo=r$/);
+  assert.doesNotMatch(local.lines[0], /\bi(9|11): /);
+  const done = await asked('done');
+  assert.equal(done.lines.length, 1);
+  assert.match(done.lines[0], /^gh api graphql .*\bi9: .* -f owner=other -f repo=repo$/);
+  assert.equal((await calls()).length, before.length + 2);
+  // Asking changed nothing.
+  assert.deepEqual((await queue())[1], stored);
+});
+
+test('states are read for the two tabs that draw them and nothing else the page names', { skip }, async () => {
+  const before = await calls();
+  for (const tab of ['deleted', 'issues', '', undefined, 7, ['local']]) {
+    const [status, answer] = await states(tab);
+    assert.equal(status, 500, String(tab));
+    assert.match(answer.error, /local or done/);
+  }
+  assert.deepEqual(await calls(), before);
 });
