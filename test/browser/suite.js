@@ -5114,8 +5114,9 @@ test('a second Alt+Q while a selection\'s reference is looked up adds nothing', 
 // Claude Code's fullscreen view turns mouse reporting on, which hands a plain
 // drag to the agent. On a Mac only Option-drag selects past that, and only
 // because the page sets macOptionClickForcesSelection; without it nothing
-// there could be selected for ⤓ at all.
-test('with the agent reporting the mouse, Option-drag on a Mac still selects for ⤓', { skip }, async () => {
+// there could be selected by xterm at all. xterm draws a selection as boxes
+// in its .xterm-selection layer, which is what is counted here.
+test('with the agent reporting the mouse, Option-drag on a Mac still selects in the terminal', { skip }, async () => {
   let sock;
   const fresh = await newPage({
     init: () => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }),
@@ -5133,11 +5134,12 @@ test('with the agent reporting the mouse, Option-drag on a Mac still selects for
     await settle(fresh);
   };
   await drag();
-  assert.equal(await fresh.locator('#queue-selection').isDisabled(), true, 'a plain drag is the agent\'s');
+  const selected = () => fresh.locator('#term-host .xterm-selection > div').count();
+  assert.equal(await selected(), 0, 'a plain drag is the agent\'s');
   await fresh.keyboard.down('Alt');
   await drag();
   await fresh.keyboard.up('Alt');
-  assert.equal(await fresh.locator('#queue-selection').isDisabled(), false, 'Option-drag selects');
+  assert.ok(await selected() > 0, 'Option-drag selects');
   await fresh.close();
 });
 
