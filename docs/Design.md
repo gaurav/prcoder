@@ -185,13 +185,13 @@ terminal answers by itself, and nothing Claude drew is looked at. Anything that 
 off limits — which is why the third state, "stopped to ask you something", is issue #51 and not a
 match against the prompt box.
 
-The one thing read back out of the pane is a selection the user drew there, for the queue's ⤓
-(`fromTerminal` in [`public/items.js`](../public/items.js)): xterm's own `getSelection()`, on a
-click or a key, and only the characters selected. Nothing is scanned for it, and the one shape of
-the TUI it assumes is the prompt marker (`❯ `, `> ` before) a triple-click on the prompt line takes
-along, which it drops. The need was a half-written prompt to park before doing something else in
-the session, which the history below cannot give: Claude Code writes a prompt there when it is
-sent, not while it is typed.
+Nothing is read back out of the pane either, not even a selection the user drew. A half-written
+prompt to park before doing something else in the session is the one need for it, which the
+history below cannot meet, since Claude Code writes a prompt there when it is sent, not while it is
+typed. But Claude Code copies what is dragged over in its pane to the clipboard, so a paste into
+the queue's input parks it at the cost of one key, and a button that took the selection would cost
+a guess at the TUI's shapes -- its prompt marker, the gutter a wrapped line sits in -- to save
+that key.
 
 **One prcoder is one working copy, and several working copies are several prcoders.** "Multi-session
 and worktree management" stood in the list above until 2026-11-14, and half of it still does: one

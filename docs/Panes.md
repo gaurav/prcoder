@@ -71,7 +71,6 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+M | presses **@** in the diff pane                                                   | a file that has one is open                      |
 | Alt+W | presses *Wrap* in the diff pane                                                  | a file is open and the pane is not folded        |
 | Alt+R | types the pull request's URL into the coding agent's prompt, unsent; copies it   | the branch has a pull request                    |
-| Alt+Q | presses the queue's ⤓: adds the text selected in the coding agent pane to Local | the coding agent pane has text selected          |
 | Alt+. | opens the pull request switcher with the caret in its search field               | the switcher is there: no uncommitted work, or the branch has pull requests of its own to pick between |
 | Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
@@ -613,19 +612,11 @@ whose keys are the ones that work everywhere but there. They always go on Local,
 is showing -- the input's placeholder says so -- and adding one from another tab leaves you there
 and flashes the Local tab instead.
 
-The ⤓ after the arrow adds whatever is selected in the coding agent pane, and Alt+Q presses it;
-it stays dimmed until something there is selected. This is how a half-written prompt is parked
-when something else has to happen first -- another prompt, a `/model` -- since Claude Code writes
-its history only when a prompt is sent, and an unsent one is nowhere else prcoder can read. The
-item goes where the arrow says, is tagged like a typed one, and keeps the selection's lines; the
-prompt's own marker (`❯ `, or `> ` in older versions of Claude Code) is dropped from the first,
-and the two-column indent Claude Code puts a wrapped line in is dropped from the rest. Nothing is
-sent to the agent, so the prompt is still in its box afterwards: clear it there yourself. The
-selection is cleared instead, to say it was taken, and the focus goes back to the terminal.
-
-Claude Code's fullscreen view takes the mouse for itself, so a plain drag in the pane goes to it
-and selects nothing ⤓ can take. Drag with Option held on a Mac, or Shift elsewhere; a triple-click
-on the prompt's row needs the same key.
+A half-written prompt that has to wait while something else happens first -- another prompt, a
+`/model` -- is parked by pasting it into the input: Claude Code copies whatever is dragged over in
+its pane to the clipboard. Its fullscreen view takes the mouse for itself, so that plain drag is
+the agent's; to make a selection of the terminal's own instead, drag with Option held on a Mac,
+or Shift elsewhere.
 
 An item can be about an issue or a pull request, in this repo or any other `gh` can read. Type
 `#91`, `prcoder#91`, `owner/repo#91` or a github.com link on its own and the item is added under
