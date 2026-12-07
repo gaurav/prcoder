@@ -6,7 +6,7 @@ import { openPicker } from './picker.js';
 import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
-import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention, canStepHunk, stepHunk } from './diff.js';
+import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention, canStepHunk, stepHunk, canFindHunk, findHunk } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
 import { historyStale, lastPrompt } from './history.js';
 import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
@@ -100,7 +100,10 @@ term.open(document.getElementById('term-host'));
 // Code's model switch. Option+] and Option+[ type ‘ and “ on a Mac, which a
 // prompt can spare; no browser takes Alt with either (back and forward are
 // Alt+← and →, or ⌘[ and ⌘] on a Mac); and Claude Code cannot bind them,
-// since ESC [ is how every other key's escape sequence starts.
+// since ESC [ is how every other key's escape sequence starts. Comma opens
+// the list of the open diff's hunks, as the key beside it opens the list of
+// pull requests: Option+, types ≤, as spare as Period's ≥, and nothing else
+// takes it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. The
@@ -113,6 +116,7 @@ const KEYS = {
   'Alt+KeyK': { fn: () => stepFile(-1), terminal: anyFiles, label: 'open the previous file' },
   'Alt+BracketRight': { fn: () => stepHunk(1), terminal: canStepHunk, label: 'scroll the diff to the next hunk' },
   'Alt+BracketLeft': { fn: () => stepHunk(-1), terminal: canStepHunk, label: 'scroll the diff to the start of this hunk, then the previous one' },
+  'Alt+Comma': { fn: findHunk, terminal: canFindHunk, label: 'find a hunk of the open diff by name or line, and scroll to it' },
   'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, label: 'mention the open file to the coding agent' },
   'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
@@ -577,7 +581,7 @@ new ResizeObserver(sync).observe(document.getElementById('term-host'));
 // The PTY keeps its size while the terminal is folded: a display:none host has
 // no height, so fit() gets NaN rows and returns without resizing, and the
 // ResizeObserver above re-fits it on the way back out. The panes that are
-// always there remember their fold, like the outline's ✕ in diff.js; the
+// always there remember their fold, like Wrap in diff.js; the
 // diff's is not stored (closeDiff says why).
 const FOLD_KEY = { term: 'prcoder:term', queue: 'prcoder:queue' };
 function foldAndStore(pane, off) {

@@ -182,7 +182,7 @@ main.diff-open:not(.term-off, .diff-off) #gut-diff { display: block; }
    under it ends in a border that looks the same. So three things say where it
    is. At rest the two row gutters carry a grip, a short pill at their middle;
    the column ones do not, since the pull request pane's edge was never the one
-   being hunted for and the outline's runs the height of the diff. Under the
+   being hunted for. Under the
    pointer, held in a drag, or focused from the keyboard, any gutter's line
    turns --accent and three pixels thick, drawn as the grab area's background
    so nothing moves. And the row gutters' grab area is 5px above the line and
@@ -919,43 +919,19 @@ a { color: var(--accent); }
    no line box at all, so a NEW file's blank lines collapsed to nothing (seen
    2026-09-19, measured at 0px against the 21px of a line with text). */
 .dl { white-space: pre; padding: 0 10px; width: max-content; min-width: 100%; min-height: 1lh; }
-/* The body and, beside it, the outline: a column of hunk names that stays put
-   while the body scrolls. `:empty` hides it, so a whole file (no hunks) and a
-   single hunk (nothing to choose between) get the full width back. */
 #diff-main { display: flex; flex: 1; min-height: 0; }
 #diff-body { flex: 1; min-width: 0; }
-/* The other gutters are 1px grid tracks that let <main>'s background through.
-   This one is a flex item inside a pane, so it has to be the line itself -- and
-   say its width, or an empty flex item shrinks to nothing. */
-#gut-outline { flex: none; width: 1px; background: var(--line); }
-/* One width for every file until the first drag, and a long label ellipsizes.
-   It was `auto` -- as wide as the longest hunk label -- so the diff beside it
-   changed width from file to file, and a long label could take 60% of the
-   pane. 26.5em is the 371px the owner settled on by dragging, at the body's
-   14px -- in em so it follows that 14px if it changes; a browser's font
-   setting doesn't reach it, since the body's size is fixed. The 50% is for a
-   narrow pane, where 371px would leave the diff a sliver even for one-letter
-   labels. The gutter writes a px width after a drag, and the max-width is
-   what keeps a drag from eating the diff. */
-#diff-side { flex: none; width: var(--w-outline, min(26.5em, 50%)); max-width: 60%; overflow: auto; padding: 6px 0; }
-/* Its own row, stuck to the top so it is still there once the hunks scroll. */
-#diff-outline-hide {
-  display: block; margin-left: auto; position: sticky; top: 0; background: var(--panel);
-  border: 0; cursor: pointer; color: var(--dim); font-size: 12px; padding: 0 8px;
-}
-#diff-outline-hide:hover { color: var(--fg); }
-/* Nothing to point at for a whole-file diff: the outline hides itself, and the
-   line and its ±3px of grab area would otherwise be left behind in mid-air.
-   Hidden is the same two elements, and is how every file opens until the
-   header's Outline button is pressed; its ✕ hides it again. The button shows
-   only when there is an outline to show. */
-#diff-main:has(#diff-outline:empty) :is(#diff-side, #gut-outline),
-#diff.outline-off :is(#diff-side, #gut-outline) { display: none; }
-#diff > header #diff-outline-show { display: none; font-size: 12px; }
-main:not(.diff-off) #diff.outline-off:has(#diff-outline:not(:empty)) > header #diff-outline-show { display: inline; }
-/* How many hunks the closed outline holds: a small raised number in the dim
-   colour, since it is a hint about the file and not something to act on. Not
-   the queue's filled .count pill, which is as loud as the label beside it, and
+/* Outline is a picker, drawn as one but for three things. It is as wide as its
+   word, where the pull request pane's switcher takes its header's spare width;
+   it has no vertical padding, which with the border would make the header
+   taller (the suite checks), and says its size, which a header's button rule
+   would otherwise set; and its list is hunk names, which are code. */
+#diff > header #diff-outline-show { flex: none; padding: 0 4px 0 6px; font-size: 12px; }
+#diff > header #diff-outline-show .picker-value { overflow: visible; }
+.picker-pop[data-picker="outline"] .picker-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+/* How many hunks the list holds: a small raised number in the dim colour,
+   since it is a hint about the file and not something to act on. Not the
+   queue's filled .count pill, which is as loud as the label beside it, and
    not "(2)", which the tabs use for progress. line-height: 0 keeps a raised
    glyph from growing the header. */
 #diff-outline-n {
@@ -963,10 +939,9 @@ main:not(.diff-off) #diff.outline-off:has(#diff-outline:not(:empty)) > header #d
   color: var(--dim); font-variant-numeric: tabular-nums;
 }
 /* Folded, the bar keeps what is about the file -- path, viewed, the links out
-   -- and loses the two that act on a body that is not shown. Outline's show
-   rule above carries the same condition, since its :has() outranks a hide. */
-main.diff-off #diff-wrap { display: none; }
-/* Wrap is a view preference, so it is a class on the pane like outline-off, and
+   -- and loses the two that act on a body that is not shown. */
+main.diff-off :is(#diff-wrap, #diff-outline-show) { display: none; }
+/* Wrap is a view preference, so it is a class on the pane, and
    a rule here rather than anything in the rows: a line-number gutter (#8) would
    be a cell beside the text, and a rendered view would hide the button under a
    class of its own. `width: auto` undoes the max-content above, which would
@@ -984,16 +959,6 @@ main.diff-off #diff-wrap { display: none; }
    vertical padding, which would make the header taller (the suite checks). */
 #diff > header #diff-wrap { font-size: 12px; padding: 0 6px; border-radius: 3px; }
 #diff > header #diff-wrap[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
-#diff-outline button {
-  display: flex; align-items: baseline; gap: 10px; width: 100%; max-width: 100%; text-align: left; background: none; border: 0; cursor: pointer;
-  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); padding: 2px 10px;
-  white-space: nowrap;
-}
-/* The name gives way, with an ellipsis; the line it starts at and its counts
-   do not, since they are what tells two hunks of one function apart. */
-#diff-outline .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-#diff-outline .nums { flex: none; display: flex; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
-#diff-outline button:hover { color: var(--fg); }
 .dl.add { color: #9ae6b4; background: #1f4d2e33; }
 .dl.del { color: var(--fail); background: #4d1f2433; }
 .dl.hunk { color: var(--accent); margin-top: 4px; }

@@ -10,15 +10,15 @@
 // `fixture/diff-views-base`, an orphan base with none of prcoder's history, so
 // it stays the same files whatever happens to main. Its description says what
 // each file is for. `src/service.js` is modified in two places (the DIFF view,
-// and an outline with two rows), `notes/old.txt` is deleted (DELETED),
+// and an Outline list with two rows), `notes/old.txt` is deleted (DELETED),
 // `src/Badge.tsx` is added (NEW, and the one .tsx file any real pull request
 // here has -- #74), and two files are renamed, one untouched and one with a
 // line changed.
 //
 // The server is this working tree's, run in a worktree on the fixture's branch
 // (onPullRequest in driver.mjs), so nothing is checked out here. Nothing
-// here writes to GitHub: it opens files and toggles the outline, and the only
-// preferences it changes it puts back.
+// here writes to GitHub: it opens files and the outline's list, and the only
+// preference it changes it puts back.
 
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -66,8 +66,7 @@ async function open(file) {
     const shown = (id) => getComputedStyle(document.getElementById(id)).display !== 'none';
     return {
       title: document.querySelector('#diff h1').innerText,
-      rows: [...document.querySelectorAll('#diff-outline button')].map((b) => `${b.querySelector('.name').textContent} [${[...b.querySelectorAll('.nums span')].map((s) => s.textContent).join(' ')}]`),
-      side: shown('diff-side'),
+      outline: shown('diff-outline-show') ? document.getElementById('diff-outline-show').textContent : null,
       at: shown('diff-mention'),
       spans: spans.length,
       classes: [...new Set(spans.flatMap((s) => [...s.classList]))].sort().join(' '),
@@ -80,72 +79,47 @@ async function open(file) {
 const mod = await open('src/service.js');
 console.log('modified:', mod.title, `(want DIFF)`, '@', mod.at ? 'shown' : 'hidden', '(want shown)');
 console.log('          ', mod.spans, 'token spans', '(want 0: only a file the PR adds is highlighted, #68)');
-console.log('outline: ', mod.rows.length, 'rows:', mod.rows.join(' | '), mod.side ? '  <-- shown' : '',
-  '\n           (want 2 rows, named by the function git puts after each @@, each with its line and counts, and not shown)');
+console.log('outline: ', JSON.stringify(mod.outline), '(want "Outline2▾": the word, the hunks raised beside it, the caret)');
 await page.locator('#diff').screenshot({ path: path.join(out, 'modified.png') });
 
-// A diff opens with its outline closed and *Outline* in the header, which
-// brings it out for every file.
-const outlineState = () => page.evaluate(() => ({
-  off: document.getElementById('diff').classList.contains('outline-off'),
-  show: getComputedStyle(document.getElementById('diff-outline-show')).display !== 'none',
-  focus: document.activeElement?.id,
-}));
-console.log('closed:  ', JSON.stringify(await outlineState()), '(want off, show button visible)');
-console.log('count:   ', JSON.stringify(await page.textContent('#diff-outline-show')), '(want "Outline2": the hunks, raised beside the label)');
 // Folded, the bar loses *Outline* with Wrap: the suite's fixture has no hunks,
-// so this is the one place the show button is there to hide.
+// so this is the one place the button is there to hide.
 await page.locator('#diff > header h1').click();
 await page.waitForSelector('main.diff-off');
 console.log('folded:  ', JSON.stringify({
   outline: await page.locator('#diff-outline-show').isVisible(), wrap: await page.locator('#diff-wrap').isVisible(),
-}), '(want both false: nothing to show or wrap on a bar)');
+}), '(want both false: nothing to list or wrap on a bar)');
 await page.locator('#diff').screenshot({ path: path.join(out, 'folded.png') });
 await page.locator('#diff > header h1').click();
 await page.waitForSelector('main:not(.diff-off)');
-await page.locator('#diff-outline-show').click();
-console.log('show:    ', JSON.stringify(await outlineState()), '(want off false, show button gone, focus on diff-outline-hide)');
-await page.locator('#diff').screenshot({ path: path.join(out, 'outline-shown.png') });
 
-// A row scrolls the body to its hunk: the second hunk's first line should be
-// at the top of the body afterwards.
-await page.locator('#diff-outline button').nth(1).click();
+// *Outline* drops a list of the hunks over the diff, named by the function git
+// puts after each @@. The list is on <body>, so the shot is the page's.
+const pop = '.picker-pop[data-picker="outline"]';
+await page.locator('#diff-outline-show').click();
+await page.waitForSelector(`${pop}:popover-open`);
+const listed = await page.locator(`${pop} [role=option]`).evaluateAll((rs) => rs.map((r) => `${r.querySelector('.picker-text').textContent} [${r.querySelector('.picker-detail')?.textContent ?? ''}]`));
+const box = await page.locator(pop).boundingBox();
+const view = page.viewportSize();
+console.log('list:    ', listed.length, 'rows:', listed.join(' | '), '\n           (want 2 rows, named by the function git puts after each @@, each with its line and counts)');
+console.log('          ', box.x >= 0 && box.x + box.width <= view.width ? 'inside the window' : `runs off the window: ${JSON.stringify(box)}`,
+  '(want inside: the button is at the pane\'s right edge)');
+await page.screenshot({ path: path.join(out, 'outline-list.png') });
+// A pick scrolls the body to its hunk and shuts the list: the second hunk's
+// first line should be at the top of the body afterwards.
+await page.locator(`${pop} [role=option]`).nth(1).click();
 await page.waitForTimeout(200);
-const scrolled = await page.evaluate(() => document.getElementById('diff-body').scrollTop);
-console.log('scroll:  ', scrolled > 0 ? 'moved' : 'did not move', '(want moved -- or 0 if the diff fits the pane)');
+console.log('pick:    ', JSON.stringify({
+  scrolled: await page.evaluate(() => document.getElementById('diff-body').scrollTop) > 0,
+  open: await page.locator(`${pop}:popover-open`).count() === 1,
+}), '(want scrolled true -- or false if the diff fits the pane -- and open false)');
 // The hunk scrolled to has its @@ line pinned at the top of the body.
 await page.locator('#diff').screenshot({ path: path.join(out, 'pinned.png') });
 
-// The gutter between the body and the outline writes a distance from <main>'s
-// right edge, which is the outline's own width. Dragged, that number has to
-// match where the cursor let go -- a drift would show as a mismatch.
-const gut = await page.locator('#gut-outline').boundingBox();
-const y = gut.y + gut.height / 2;
-await page.mouse.move(gut.x + gut.width / 2, y);
-await page.mouse.down();
-await page.mouse.move(gut.x - 80, y, { steps: 8 });
-await page.mouse.up();
-const widths = await page.evaluate(() => {
-  const main = document.querySelector('main').getBoundingClientRect();
-  const side = document.getElementById('diff-side').getBoundingClientRect();
-  return { side: Math.round(side.width), fromRight: Math.round(main.right - side.left) };
-});
-console.log('gutter:  ', `outline ${widths.side}px wide, its left edge ${widths.fromRight}px from <main>'s right`,
-  '(want the two within a gutter width of each other)');
-// Home puts it back where it was, from the keyboard, so the run leaves the
-// layout as it found it.
-await page.locator('#gut-outline').focus();
-await page.keyboard.press('Home');
-
-// Shown, it survives a reload.
-await page.reload();
-await page.waitForSelector('#pr-head .pr-title');
-await page.getByRole('button', { name: /^Files/ }).click();
-await open('src/service.js');
-console.log('reload:  ', (await outlineState()).off ? 'hidden again' : 'still shown', '(want still shown)');
-
-// Wrap folds service.js's one long line inside the pane, which is narrow
-// enough to need it only while the outline is out; pressed again it is
+// The fixture's long line fits a pane with nothing beside it, so the window
+// is narrowed until it does not.
+await page.setViewportSize({ width: 1000, height: 900 });
+// Wrap folds service.js's one long line inside the pane; pressed again it is
 // off, which is the stored default, so the run leaves the preference as found.
 const wrapRows = () => page.evaluate(() => {
   // Not the hunk headers, which are taller than a line by the gap above them.
@@ -161,14 +135,12 @@ await page.locator('#diff').screenshot({ path: path.join(out, 'wrapped.png') });
 await page.locator('#diff-wrap').click();
 console.log('unwrap:  ', await page.getAttribute('#diff-wrap', 'aria-pressed'), '(want false, the default put back)');
 
-// The outline's ✕ hides it again for every file, which is how the run found it.
-await page.locator('#diff-outline-hide').click();
-console.log('hide:    ', JSON.stringify(await outlineState()), '(want off, show button visible, focus on diff-outline-show)');
+await page.setViewportSize(view);
 
 // --- deleted ---
 
 const del = await open('notes/old.txt');
-console.log('deleted: ', del.title, `(want DELETED)`, del.rows.length, 'outline rows', '(want 0: a whole file has no hunks)');
+console.log('deleted: ', del.title, `(want DELETED)`, del.outline ? 'with Outline' : 'no Outline', '(want no Outline: a whole file has no hunks)');
 console.log('          ', '@', del.at ? 'shown' : 'hidden', '(want hidden: nothing left to attach)');
 await page.locator('#diff').screenshot({ path: path.join(out, 'deleted.png') });
 

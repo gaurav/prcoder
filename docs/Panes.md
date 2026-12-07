@@ -7,7 +7,7 @@ rule keeps its reason beside it, so a change can see what it is trading away.
 
 ## Layout
 
-Every line between the panes is a splitter, and so is the diff outline's left edge: drag it to
+Every line between the panes is a splitter: drag it to
 resize, double-click it to go back to the default. The two lines across the right-hand column --
 under the diff and over the queue -- carry a small grip at their middle so they can be found, and
 any splitter's line lights up under the pointer, while it is dragged, and when it has the keyboard's
@@ -49,10 +49,10 @@ terminal, and folding the terminal over a folded queue unfolds the queue: the pa
 stays folded. A reload that would restore both folded, or closing the diff that sat between them,
 brings the terminal back.
 
-A fold that hides the keyboard focus -- on *Wrap*, an outline entry, the terminal -- moves it to
+A fold that hides the keyboard focus -- on *Wrap*, *Outline*, the terminal -- moves it to
 that pane's ▼, the key that unfolds it.
 
-Whether the terminal is folded, whether the outline is shown, whether the diff wraps long lines,
+Whether the terminal is folded, whether the diff wraps long lines,
 and which way the queue adds are remembered the same way as the sizes, and so is the queue's fold
 when it is on. The diff's fold is not:
 nothing is open after a reload, and the next click on a file would unfold it anyway.
@@ -70,6 +70,7 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+K | opens the previous file, or the last with none open                              | the pull request has files                       |
 | Alt+] | scrolls the diff to the next hunk                                                | the open file has more than one hunk and the pane is not folded |
 | Alt+[ | scrolls the diff to the start of the hunk it is in, or from there to the previous hunk | the open file has more than one hunk and the pane is not folded |
+| Alt+, | opens *Outline*'s list of hunks with the caret in its search field             | the open file has more than one hunk and the pane is not folded |
 | Alt+M | presses **@** in the diff pane                                                   | a file that has one is open                      |
 | Alt+W | presses *Wrap* in the diff pane                                                  | a file is open and the pane is not folded        |
 | Alt+R | types the pull request's URL into the coding agent's prompt, unsent; copies it   | the branch has a pull request                    |
@@ -486,26 +487,28 @@ a file until its diff has loaded and said it was not deleted. Nor does a path wi
 control character in it, which the `@` form has no way to write yet (#124). With no agent connected it types
 nothing, says so, and leaves the focus where it was.
 
-A diff with more than one hunk has an outline, one row per hunk, named by the
-context git puts after the `@@` (the enclosing function, a heading), followed by the line it starts
-at and the lines it adds and removes, which tell two hunks in one function apart; a click scrolls to it. It is
-closed until *Outline* in the header is pressed, so the pane's width goes to the diff, and the small
-number beside *Outline* is how many hunks it holds; pressed, it
-runs down the pane's right edge for every file until its ✕ hides it again. It opens
-371px wide for every file, whatever its labels say, or half the pane when that is narrower, and
-cuts a label too long for that short with an ellipsis; drag its left edge to change that.
+A diff with more than one hunk has an outline: *Outline* in the header, with the number of hunks
+raised beside it, opens a list of them over the diff, one row per hunk, named by the context git
+puts after the `@@` (the enclosing function, a heading) or by its line where git gave none, and
+followed by the line it starts at and the lines it adds and removes, which tell two hunks in one
+function apart. Type to narrow the list to the hunks whose names have those words, or to the one
+that starts at a line; Enter or a click scrolls the diff to the
+hunk and shuts the list, and Escape shuts it and changes nothing. Alt+, opens it from anywhere, the
+terminal included, and a pick or Escape puts the focus back where it was. It is a list and not a column
+beside the diff so that it takes the pane's width only while a hunk is being chosen. A file that is
+all one hunk, or wholly added or deleted, has no *Outline*.
 
 In such a diff each hunk's `@@` line stays at the top of the pane while its hunk scrolls under it,
 so the function being read is still named a screen into it. Alt+] scrolls to the next hunk, and
 Alt+[ to the start of the one being read and then to the one before; both stop at the ends, and
-neither needs the outline open.
+neither needs the list open.
 
 A line longer than the pane runs off its right edge and scrolls sideways, until *Wrap* in the header
 is pressed (it fills in while pressed): then every line folds at the pane's edge, and the folded part is indented two characters
 so the left column still reads as the start of each line. It is off for every file until pressed,
 Markdown and plain text included -- prcoder could guess from the extension, but a setting that
 turned itself on and off by file would read as the pane changing its mind, and it is one press.
-Pressed once, it stays pressed for every file, as the outline stays open, until pressed again.
+Pressed once, it stays pressed for every file until pressed again.
 
 Four links go out to GitHub, for anything the plain rendering can't do -- comments, binary and
 oversized files, highlighting of a changed file. *Diff* comes first because it is what the pane
