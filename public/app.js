@@ -569,7 +569,7 @@ new ResizeObserver(sync).observe(document.getElementById('term-host'));
 // The PTY keeps its size while the terminal is folded: a display:none host has
 // no height, so fit() gets NaN rows and returns without resizing, and the
 // ResizeObserver above re-fits it on the way back out. The panes that are
-// always there remember their fold, like the outline's ✕ in diff.js; the
+// always there remember their fold, like Wrap in diff.js; the
 // diff's is not stored (closeDiff says why).
 const FOLD_KEY = { term: 'prcoder:term', queue: 'prcoder:queue' };
 function foldAndStore(pane, off) {

@@ -2,10 +2,8 @@
 // style.css reads out of <main>, so the whole feature is: write a number, let
 // the grid do the layout.
 //
-// Every length is a distance from one edge of <main>, including the diff
-// outline's, which is a flex item rather than a grid track: the property is set
-// on <main> and inherits down to it, so a gutter inside a pane needs nothing
-// here beyond its direction.
+// Every length is a distance from one edge of <main>, whichever edge the
+// gutter's `data-from` names.
 
 import { pref, setPref } from './ui.js';
 
@@ -113,8 +111,8 @@ for (const g of document.querySelectorAll('.gut')) {
   //
   // `grows` is which way the pane's own edge runs: the queue grows *upward*
   // from the bottom of <main>, so pressing Down there has to make its number
-  // smaller, or the separator would walk the wrong way from under the key. The
-  // outline grows leftward from the right edge and reads the same way.
+  // smaller, or the separator would walk the wrong way from under the key. A
+  // length from the right edge reads the same way.
   const grows = from === 'bottom' || from === 'right' ? -1 : 1;
   g.addEventListener('keydown', (e) => {
     if (e.key === 'Home') {

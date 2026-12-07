@@ -97,7 +97,7 @@ measures, with a comment at each check saying which regression the check catches
 
 **`node tools/diff-views.mjs`** drives the diff pane against
 [#87](https://github.com/gaurav/prcoder/pull/87), a draft fixture that is never merged: a file
-modified in two places (the DIFF view, the outline's rows, its gutter, its ✕ and *Outline*, and
+modified in two places (the DIFF view, *Outline* and the list of hunks it opens, and
 *Wrap* on its one long line), a deleted one, an added `.tsx` file highlighted by the grammar built
 on jsx and typescript, and two renames, one untouched and one with a line changed. Its base is an
 orphan branch, so the fixture stays those files whatever happens to `main`, and the driver refuses

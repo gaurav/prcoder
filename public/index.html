@@ -95,27 +95,16 @@
         </span>
         <!-- The view controls, kept apart from `viewed` above, which is a fact
              about the file on GitHub rather than a way of looking at it. Wrap is
-             pressed or not (aria-pressed); the Outline button shows only while
-             the outline is hidden and this file has one: style.css decides
-             that, and openDiff writes only the number of hunks beside it. -->
+             pressed or not (aria-pressed); Outline is a picker (picker.js) that drops
+             the list of this file's hunks over the diff; diff.js draws it
+             for each file, and hides it for one with no hunks to choose
+             between. -->
         <button id="diff-wrap" aria-pressed="false" title="wrap long lines (Alt+W)">Wrap</button>
-        <button id="diff-outline-show" title="show the hunk outline">Outline<span id="diff-outline-n"></span></button>
+        <button id="diff-outline-show" hidden>Outline</button>
         <button id="diff-close" title="close diff" aria-label="close diff">✕</button>
       </header>
       <div id="diff-main">
         <div id="diff-body" class="scroll"></div>
-        <!-- Inside the pane rather than between two of them, but the same
-             gutter: it writes a distance from <main>'s right edge, which is the
-             outline's own right edge, so the number is its width. -->
-        <div id="gut-outline" class="gut col" role="separator" aria-orientation="vertical"
-             tabindex="0" aria-label="resize the hunk outline" aria-valuemin="0" aria-valuemax="100"
-             data-var="--w-outline" data-from="right"></div>
-        <!-- One row per hunk, from the context git puts after the @@; a click
-             scrolls the body to that hunk. Empty, and so hidden, for a whole file. -->
-        <aside id="diff-side">
-          <button id="diff-outline-hide" title="hide the outline" aria-label="hide the outline">✕</button>
-          <nav id="diff-outline" aria-label="hunks in this diff"></nav>
-        </aside>
       </div>
     </section>
     <div id="gut-diff" class="gut row" role="separator" aria-orientation="horizontal"

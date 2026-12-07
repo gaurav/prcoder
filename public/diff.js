@@ -2,8 +2,9 @@
 // iframed, so the pane draws the raw patch itself and keeps a link out for
 // the fancy view.
 
-import { h, btn, ext, api, writeThrough, pref, setPref } from './ui.js';
+import { h, ext, api, writeThrough, pref, setPref } from './ui.js';
 import { fold } from './folds.js';
+import { picker } from './picker.js';
 
 // Lives outside the render because the 60s poll rebuilds #pr-body from
 // scratch; #diff itself is never repainted by the poll (queue.js does the
@@ -206,33 +207,28 @@ async function grammar(lang) {
 
 const el = (id) => document.getElementById(id);
 
-// The outline is closed until *Outline* in the header asks for it: the pane's
-// width goes to the diff, and the button says this file has one. Only a stored
-// 'on' opens it, so a browser that has never chosen gets it closed. Showing it
-// is a preference about the pane, not about one file, so it is browser-wide
-// and outlives a reload. Like Wrap's below, the choice lives here and storage
-// only seeds it, so a refused write still holds from one file to the next.
-const OUTLINE_KEY = 'prcoder:outline';
-let outlineHidden;
-const outlineOff = () => (outlineHidden ??= pref(OUTLINE_KEY) !== 'on');
-function showOutline(on) {
-  outlineHidden = !on;
-  el('diff').classList.toggle('outline-off', !on);
-  setPref(OUTLINE_KEY, on ? 'on' : 'off');
-  // The clicked control has just vanished; keep focus on the one that undoes it.
-  el(on ? 'diff-outline-hide' : 'diff-outline-show').focus();
+// The outline is a list *Outline* in the header drops over the diff, not a
+// column beside it: a column took a third of the pane for as long as it was
+// out, for something used a moment at a time, and a list takes the width only
+// while a hunk is being chosen. It is a picker (picker.js), so what is typed
+// narrows it to the hunks whose names have those words, and Enter or a click
+// scrolls to one and shuts it. The button carries the number of hunks, so a
+// file says how much there is to jump between before the list is opened, and
+// is hidden where outline() gives none. `scope` is the file: an open list
+// shuts when another file takes the pane.
+function paintOutline(scope, hunks = [], jump = () => {}) {
+  const b = picker('outline', {
+    button: el('diff-outline-show'), text: 'Outline', label: 'jump to a hunk', scope,
+    title: `jump to one of this diff's ${hunks.length} hunks`, placeholder: 'find a hunk',
+    rows: hunks.map(({ at, text }) => ({ key: String(at), text, title: text })),
+    onPick: ({ key }) => jump(Number(key)),
+  });
+  b.hidden = !hunks.length;
+  b.querySelector('.picker-value').append(h('span', { id: 'diff-outline-n' }, String(hunks.length)));
 }
 
-// *Outline* carries the number of hunks the closed outline holds, so a file
-// says how much there is to jump between before anyone opens it. The button's
-// title says it in words, which is also what a screen reader is given.
-function countHunks(n) {
-  el('diff-outline-n').textContent = n ? String(n) : '';
-  el('diff-outline-show').title = n ? `show the hunk outline (${n} hunks)` : 'show the hunk outline';
-}
-
-// Wrapping long lines is the same kind of preference: about the pane, not one
-// file, remembered browser-wide. It is a class on the pane and a CSS rule on
+// Wrapping long lines is a preference about the pane, not one file,
+// remembered browser-wide. It is a class on the pane and a CSS rule on
 // the rows (style.css), not anything written into the rows, so a line-number
 // gutter (#8) or a rendered view can be added beside it without touching how a
 // line folds. Off for every file until pressed, Markdown and plain text
@@ -348,9 +344,6 @@ export async function openDiff(f, onViewed = setViewed) {
   box.checked = f.viewed;
   writeThrough(box, (v) => onViewed(f.path, v));
 
-  el('diff').classList.toggle('outline-off', outlineOff());
-  el('diff-outline-hide').onclick = () => showOutline(false);
-  el('diff-outline-show').onclick = () => showOutline(true);
   paintWrap(wrapOn());
   el('diff-wrap').onclick = () => setWrap(!wrapOn());
 
@@ -358,8 +351,7 @@ export async function openDiff(f, onViewed = setViewed) {
   body.replaceChildren(h('div', { className: 'empty' }, 'Loading…'));
   // Emptied here, with the body: a file with no patch returns before the
   // outline is rebuilt, and kept the last file's hunks to jump to.
-  el('diff-outline').replaceChildren();
-  countHunks(0);
+  paintOutline(f.path);
   setTitle(null);
   let patch, from, deleted;
   try {
@@ -409,19 +401,17 @@ export async function openDiff(f, onViewed = setViewed) {
     return h('div', { className: `dl ${cls}` }, ...(segs?.length ? segs.map(seg) : [text]));
   });
   body.replaceChildren(...rows);
-  const hunks = outline(parsed);
-  el('diff-outline').replaceChildren(...hunks.map(({ at, text }) =>
-    btn(text, () => rows[at].scrollIntoView({ block: 'start' }), { title: text })));
-  countHunks(hunks.length);
+  paintOutline(f.path, outline(parsed), (at) => rows[at].scrollIntoView({ block: 'start' }));
 }
 
 export function closeDiff() {
   openPath = null;
   mentionable = false;
   el('diff').hidden = true;
+  paintOutline('');
   document.querySelector('main').classList.remove('diff-open');
   // A closed pane forgets its fold, so the next file opens unfolded. The fold
-  // is not stored either, unlike the terminal's, the outline and Wrap: nothing
+  // is not stored either, unlike the terminal's and Wrap: nothing
   // is open after a reload, and a click on a file unfolds it anyway, so a
   // stored value would never be read.
   fold('diff', false);
