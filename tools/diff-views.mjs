@@ -113,6 +113,8 @@ await page.locator('#diff-outline button').nth(1).click();
 await page.waitForTimeout(200);
 const scrolled = await page.evaluate(() => document.getElementById('diff-body').scrollTop);
 console.log('scroll:  ', scrolled > 0 ? 'moved' : 'did not move', '(want moved -- or 0 if the diff fits the pane)');
+// The hunk scrolled to has its @@ line pinned at the top of the body.
+await page.locator('#diff').screenshot({ path: path.join(out, 'pinned.png') });
 
 // The gutter between the body and the outline writes a distance from <main>'s
 // right edge, which is the outline's own width. Dragged, that number has to
@@ -146,7 +148,8 @@ console.log('reload:  ', (await outlineState()).off ? 'hidden again' : 'still sh
 // enough to need it only while the outline is out; pressed again it is
 // off, which is the stored default, so the run leaves the preference as found.
 const wrapRows = () => page.evaluate(() => {
-  const rows = [...document.querySelectorAll('#diff-body .dl')].map((r) => r.getBoundingClientRect().height);
+  // Not the hunk headers, which are taller than a line by the gap above them.
+  const rows = [...document.querySelectorAll('#diff-body .dl:not(.head)')].map((r) => r.getBoundingClientRect().height);
   const body = document.getElementById('diff-body');
   return { pressed: document.getElementById('diff-wrap').getAttribute('aria-pressed'),
     tallest: Math.max(...rows), typical: Math.min(...rows), sideways: body.scrollWidth > body.clientWidth };
