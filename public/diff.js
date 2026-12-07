@@ -206,13 +206,15 @@ async function grammar(lang) {
 
 const el = (id) => document.getElementById(id);
 
-// Hiding the outline is a preference about the pane, not about one file, so it
-// is browser-wide and outlives a reload. Like Wrap's below, the choice lives
-// here and storage only seeds it, so a refused write still holds from one file
-// to the next.
+// The outline is closed until *Outline* in the header asks for it: the pane's
+// width goes to the diff, and the button says this file has one. Only a stored
+// 'on' opens it, so a browser that has never chosen gets it closed. Showing it
+// is a preference about the pane, not about one file, so it is browser-wide
+// and outlives a reload. Like Wrap's below, the choice lives here and storage
+// only seeds it, so a refused write still holds from one file to the next.
 const OUTLINE_KEY = 'prcoder:outline';
 let outlineHidden;
-const outlineOff = () => (outlineHidden ??= pref(OUTLINE_KEY) === 'off');
+const outlineOff = () => (outlineHidden ??= pref(OUTLINE_KEY) !== 'on');
 function showOutline(on) {
   outlineHidden = !on;
   el('diff').classList.toggle('outline-off', !on);

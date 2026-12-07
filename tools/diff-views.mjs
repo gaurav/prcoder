@@ -80,9 +80,31 @@ async function open(file) {
 const mod = await open('src/service.js');
 console.log('modified:', mod.title, `(want DIFF)`, '@', mod.at ? 'shown' : 'hidden', '(want shown)');
 console.log('          ', mod.spans, 'token spans', '(want 0: only a file the PR adds is highlighted, #68)');
-console.log('outline: ', mod.rows.length, 'rows:', mod.rows.join(' | '), mod.side ? '' : '  <-- hidden',
-  '\n           (want 2 rows, named by the function git puts after each @@)');
+console.log('outline: ', mod.rows.length, 'rows:', mod.rows.join(' | '), mod.side ? '  <-- shown' : '',
+  '\n           (want 2 rows, named by the function git puts after each @@, and not shown)');
 await page.locator('#diff').screenshot({ path: path.join(out, 'modified.png') });
+
+// A diff opens with its outline closed and *Outline* in the header, which
+// brings it out for every file.
+const outlineState = () => page.evaluate(() => ({
+  off: document.getElementById('diff').classList.contains('outline-off'),
+  show: getComputedStyle(document.getElementById('diff-outline-show')).display !== 'none',
+  focus: document.activeElement?.id,
+}));
+console.log('closed:  ', JSON.stringify(await outlineState()), '(want off, show button visible)');
+// Folded, the bar loses *Outline* with Wrap: the suite's fixture has no hunks,
+// so this is the one place the show button is there to hide.
+await page.locator('#diff > header h1').click();
+await page.waitForSelector('main.diff-off');
+console.log('folded:  ', JSON.stringify({
+  outline: await page.locator('#diff-outline-show').isVisible(), wrap: await page.locator('#diff-wrap').isVisible(),
+}), '(want both false: nothing to show or wrap on a bar)');
+await page.locator('#diff').screenshot({ path: path.join(out, 'folded.png') });
+await page.locator('#diff > header h1').click();
+await page.waitForSelector('main:not(.diff-off)');
+await page.locator('#diff-outline-show').click();
+console.log('show:    ', JSON.stringify(await outlineState()), '(want off false, show button gone, focus on diff-outline-hide)');
+await page.locator('#diff').screenshot({ path: path.join(out, 'outline-shown.png') });
 
 // A row scrolls the body to its hunk: the second hunk's first line should be
 // at the top of the body afterwards.
@@ -112,38 +134,15 @@ console.log('gutter:  ', `outline ${widths.side}px wide, its left edge ${widths.
 await page.locator('#gut-outline').focus();
 await page.keyboard.press('Home');
 
-// ✕ hides the outline for every file, *Outline* in the header brings it back,
-// and the choice survives a reload.
-await page.locator('#diff-outline-hide').click();
-const hidden = await page.evaluate(() => ({
-  off: document.getElementById('diff').classList.contains('outline-off'),
-  show: getComputedStyle(document.getElementById('diff-outline-show')).display !== 'none',
-  focus: document.activeElement?.id,
-}));
-console.log('hide:    ', JSON.stringify(hidden), '(want off, show button visible, focus on diff-outline-show)');
-await page.locator('#diff').screenshot({ path: path.join(out, 'outline-hidden.png') });
-// Folded, the bar loses *Outline* with Wrap: the suite's fixture has no hunks,
-// so this is the one place the show button is there to hide. Left folded:
-// the reload below forgets a fold.
-await page.locator('#diff > header h1').click();
-await page.waitForSelector('main.diff-off');
-console.log('folded:  ', JSON.stringify({
-  outline: await page.locator('#diff-outline-show').isVisible(), wrap: await page.locator('#diff-wrap').isVisible(),
-}), '(want both false: nothing to show or wrap on a bar)');
-await page.locator('#diff').screenshot({ path: path.join(out, 'folded.png') });
+// Shown, it survives a reload.
 await page.reload();
 await page.waitForSelector('#pr-head .pr-title');
 await page.getByRole('button', { name: /^Files/ }).click();
 await open('src/service.js');
-console.log('reload:  ', await page.evaluate(() => document.getElementById('diff').classList.contains('outline-off'))
-  ? 'still hidden' : 'shown again', '(want still hidden)');
-await page.locator('#diff-outline-show').click();
-console.log('show:    ', await page.evaluate(() => ({
-  off: document.getElementById('diff').classList.contains('outline-off'),
-  focus: document.activeElement?.id,
-})), '(want off false, focus on diff-outline-hide)');
+console.log('reload:  ', (await outlineState()).off ? 'hidden again' : 'still shown', '(want still shown)');
 
-// Wrap folds service.js's one long line inside the pane; pressed again it is
+// Wrap folds service.js's one long line inside the pane, which is narrow
+// enough to need it only while the outline is out; pressed again it is
 // off, which is the stored default, so the run leaves the preference as found.
 const wrapRows = () => page.evaluate(() => {
   const rows = [...document.querySelectorAll('#diff-body .dl')].map((r) => r.getBoundingClientRect().height);
@@ -157,6 +156,10 @@ console.log('wrap:    ', JSON.stringify(await wrapRows()), '(want pressed true, 
 await page.locator('#diff').screenshot({ path: path.join(out, 'wrapped.png') });
 await page.locator('#diff-wrap').click();
 console.log('unwrap:  ', await page.getAttribute('#diff-wrap', 'aria-pressed'), '(want false, the default put back)');
+
+// The outline's ✕ hides it again for every file, which is how the run found it.
+await page.locator('#diff-outline-hide').click();
+console.log('hide:    ', JSON.stringify(await outlineState()), '(want off, show button visible, focus on diff-outline-show)');
 
 // --- deleted ---
 

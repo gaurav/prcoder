@@ -946,8 +946,9 @@ a { color: var(--accent); }
 #diff-outline-hide:hover { color: var(--fg); }
 /* Nothing to point at for a whole-file diff: the outline hides itself, and the
    line and its ±3px of grab area would otherwise be left behind in mid-air.
-   Hidden by its ✕ is the same two elements; the header's Outline button is the
-   way back, and shows only when there is an outline to bring back. */
+   Hidden is the same two elements, and is how every file opens until the
+   header's Outline button is pressed; its ✕ hides it again. The button shows
+   only when there is an outline to show. */
 #diff-main:has(#diff-outline:empty) :is(#diff-side, #gut-outline),
 #diff.outline-off :is(#diff-side, #gut-outline) { display: none; }
 #diff > header #diff-outline-show { display: none; font-size: 12px; }

@@ -1955,8 +1955,8 @@ test('Wrap folds a long line inside the pane, and stays pressed across a reload'
 
 // Safari's private mode throws on every write, and setPref says a refused
 // write holds for the session -- so Wrap has to toggle both ways, and Wrap and
-// a hidden outline stay as set from one file to the next, without storage ever
-// taking the choice.
+// the outline stay as set from one file to the next, shown or hidden, without
+// storage ever taking the choice.
 test('Wrap and the outline hold across files when storage refuses writes', { skip }, async () => {
   const fresh = await newPage({ st: withLong(status) });
   await fresh.addInitScript(() => {
@@ -1987,9 +1987,15 @@ test('Wrap and the outline hold across files when storage refuses writes', { ski
   await fresh.keyboard.press('Alt+KeyW');
   assert.equal(await pressed(), 'true', 'and Alt+W flips it too');
 
-  // The outline is stored the same way, and a hidden one must stay hidden.
+  // The outline is stored the same way: shown, it must stay shown, and hidden
+  // again it must stay hidden.
   const hidden = () => fresh.$eval('#diff', (el) => el.classList.contains('outline-off'));
+  assert.equal(await hidden(), true, 'closed until asked for');
+  await fresh.click('#diff-outline-show');
   await fresh.waitForSelector('#diff-outline button');
+  await open('long.txt');
+  await open('evil.js');
+  assert.equal(await hidden(), false, 'shown, it stays shown on the next file');
   await fresh.click('#diff-outline-hide');
   assert.equal(await hidden(), true, 'the outline hides');
   await open('long.txt');
@@ -4746,10 +4752,48 @@ test('◎ files one issue however quickly it is clicked twice', { skip }, async 
   await fresh.close();
 });
 
+// A diff opens with its outline closed, so the tests about the outline itself
+// start from a browser that has asked for it.
+const outlineShown = () => localStorage.setItem('prcoder:outline', 'on');
+
+// The outline takes a third of the pane from the diff, so it waits to be asked
+// for: *Outline* in the header is all a file with hunks shows of it. Asked for,
+// it stays for the next file and the next load.
+test('a diff opens with its outline closed, until Outline is pressed', { skip }, async () => {
+  const fresh = await newPage();
+  await fresh.route('**/api/diff', (r) => {
+    const { path } = r.request().postDataJSON();
+    return r.fulfill({ json: { path, patch: '@@ -1,1 +1,1 @@ first\n-a\n+b\n@@ -9,1 +9,1 @@ second\n-c\n+d' } });
+  });
+  const open = async () => {
+    await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
+    await fresh.locator('.file[data-path="evil.js"] .path').click();
+    await fresh.waitForSelector('#diff-body .dl');
+  };
+  const shown = () => fresh.evaluate(() => ({
+    off: document.getElementById('diff').classList.contains('outline-off'),
+    side: getComputedStyle(document.getElementById('diff-side')).display !== 'none',
+    button: getComputedStyle(document.getElementById('diff-outline-show')).display !== 'none',
+    focus: document.activeElement?.id,
+  }));
+  await open();
+  const closed = await shown();
+  assert.deepEqual([closed.off, closed.side, closed.button], [true, false, true], 'closed, with Outline in the header');
+  await fresh.click('#diff-outline-show');
+  assert.deepEqual(await shown(), { off: false, side: true, button: false, focus: 'diff-outline-hide' });
+  assert.equal(await fresh.locator('#diff-outline button').count(), 2);
+
+  await fresh.reload();
+  await fresh.waitForSelector('#pr-head .pr-title');
+  await open();
+  assert.equal((await shown()).side, true, 'still shown after a reload');
+  await fresh.close();
+});
+
 // A file with no patch returns before the outline is rebuilt, so opening one
 // after a file with several hunks left that file's hunks there to jump to.
 test('a file with no diff does not keep the last file\'s outline', { skip }, async () => {
-  const fresh = await newPage();
+  const fresh = await newPage({ init: outlineShown });
   await fresh.route('**/api/diff', (r) => {
     const { path } = r.request().postDataJSON();
     return r.fulfill({ json: path === 'evil.js'
@@ -4770,7 +4814,7 @@ test('a file with no diff does not keep the last file\'s outline', { skip }, asy
 // as wide as its longest label, so the diff beside it changed width from one
 // file to the next.
 test('the outline opens at the same width whatever its labels', { skip }, async () => {
-  const fresh = await newPage();
+  const fresh = await newPage({ init: outlineShown });
   const long = 'function aNameLongEnoughToHaveSetTheOutlineWidthOnItsOwn(withSomeArguments, andMore)';
   await fresh.route('**/api/diff', (r) => {
     const { path } = r.request().postDataJSON();
@@ -4801,7 +4845,7 @@ test('the outline opens at the same width whatever its labels', { skip }, async 
 // In a pane too narrow for it, 26.5em would leave the diff 40% of the pane
 // even for one-letter labels, so the outline opens at half the pane instead.
 test('the outline opens at half a narrow pane', { skip }, async () => {
-  const fresh = await newPage();
+  const fresh = await newPage({ init: outlineShown });
   await fresh.setViewportSize({ width: 900, height: 720 });
   await fresh.route('**/api/diff', (r) => {
     const { path } = r.request().postDataJSON();
