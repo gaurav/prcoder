@@ -4,7 +4,8 @@
 
 import { h, ext, api, writeThrough, pref, setPref } from './ui.js';
 import { fold } from './folds.js';
-import { picker } from './picker.js';
+import { picker, openPicker } from './picker.js';
+import { nums } from './filelist.js';
 
 // Lives outside the render because the 60s poll rebuilds #pr-body from
 // scratch; #diff itself is never repainted by the poll (queue.js does the
@@ -94,8 +95,11 @@ export function diffRows(patch, from) {
 }
 
 /**
- * Pure: the rows -> [{at, text}], one per hunk header, for the outline beside
- * the body. `at` is the row's index, which is what the click scrolls to.
+ * Pure: the rows -> [{at, text, line, additions, deletions}], one per hunk
+ * header, for the outline beside the body. `at` is the row's index, which is
+ * what the click scrolls to; `line` is where the hunk starts on the new side,
+ * which tells two hunks in one function apart, and the counts are its own
+ * added and removed lines, in the names nums() in filelist.js reads.
  *
  * The text is what git put after the second @@ -- the enclosing function, a
  * Markdown heading, whatever the funcname rule found -- so for a modified
@@ -104,9 +108,12 @@ export function diffRows(patch, from) {
  * hunks is no outline: one entry names the only place there is to be.
  */
 export function outline(rows) {
-  const hunks = rows.flatMap(({ text }, at) => {
+  const hunks = [];
+  rows.forEach(({ cls, text }, at) => {
     const m = text.match(/^@@ -\S+ \+(\d+)[^@]*@@ ?(.*)$/);
-    return m ? [{ at, text: m[2] || `line ${m[1]}` }] : [];
+    if (m) hunks.push({ at, text: m[2] || `line ${m[1]}`, line: Number(m[1]), additions: 0, deletions: 0 });
+    else if (hunks.length && cls === 'add') hunks.at(-1).additions++;
+    else if (hunks.length && cls === 'del') hunks.at(-1).deletions++;
   });
   return hunks.length > 1 ? hunks : [];
 }
@@ -215,16 +222,56 @@ const el = (id) => document.getElementById(id);
 // scrolls to one and shuts it. The button carries the number of hunks, so a
 // file says how much there is to jump between before the list is opened, and
 // is hidden where outline() gives none. `scope` is the file: an open list
-// shuts when another file takes the pane.
+// shuts when another file takes the pane. A row ends with the line its hunk
+// starts at and how much it changes, which tell two hunks of one function
+// apart, and is found by that line as well as by its name; the line is left
+// off a hunk already named by it.
 function paintOutline(scope, hunks = [], jump = () => {}) {
   const b = picker('outline', {
     button: el('diff-outline-show'), text: 'Outline', label: 'jump to a hunk', scope,
     title: `jump to one of this diff's ${hunks.length} hunks`, placeholder: 'find a hunk',
-    rows: hunks.map(({ at, text }) => ({ key: String(at), text, title: text })),
+    rows: hunks.map((k) => {
+      const named = k.text !== `line ${k.line}`;
+      const detail = [named ? String(k.line) : null, ...nums(k).map(([, n]) => n)].filter(Boolean).join(' ');
+      return { key: String(k.at), text: k.text, title: k.text, search: `${k.text} ${k.line}`, ...(detail ? { detail: { text: detail } } : {}) };
+    }),
     onPick: ({ key }) => jump(Number(key)),
   });
   b.hidden = !hunks.length;
   b.querySelector('.picker-value').append(h('span', { id: 'diff-outline-n' }, String(hunks.length)));
+}
+
+// The open diff's hunk headers, as the rows they are, in order: what a row of
+// the outline and the hunk keys scroll to. Empty where outline() gives none.
+let heads = [];
+// A hunk's header is pinned to the top of the body while its hunk is under it
+// (style.css), and every header above the scroll position is pinned there
+// with it, under the current one. So a header's own box says where it is
+// stuck, not where its hunk starts, and scrollIntoView on one already stuck
+// does nothing. The row after it is never pinned -- a hunk has at least one
+// line -- so that row's top, less the header's height, is where the hunk starts.
+const hunkTop = (head) => head.nextElementSibling.getBoundingClientRect().top - head.offsetHeight;
+function jumpTo(head) {
+  const body = el('diff-body');
+  body.scrollTop += hunkTop(head) - body.getBoundingClientRect().top;
+}
+/** Alt+,: open *Outline*'s list with the caret in its search field, while the button is there to open. */
+export const canFindHunk = () => el('diff-outline-show').checkVisibility();
+export const findHunk = () => openPicker('outline');
+/** Whether Alt+] and Alt+[ have hunks to step through: a diff with an outline, not folded away. */
+export const canStepHunk = () => heads.length > 0 && el('diff-body').checkVisibility();
+/**
+ * Alt+] and Alt+[: scroll to the next hunk, or back to the start of this one
+ * and then the one before, stopping at the ends as Alt+J and Alt+K do.
+ */
+export function stepHunk(step) {
+  if (!canStepHunk()) return;
+  const top = el('diff-body').getBoundingClientRect().top;
+  // The hunk the top of the body is in: the last that starts at or above it.
+  const here = heads.findLastIndex((head) => hunkTop(head) <= top + 1);
+  const inside = here >= 0 && hunkTop(heads[here]) < top - 1;
+  const to = heads[step > 0 ? here + 1 : inside ? here : here - 1];
+  if (to) jumpTo(to);
 }
 
 // Wrapping long lines is a preference about the pane, not one file,
@@ -352,6 +399,7 @@ export async function openDiff(f, onViewed = setViewed) {
   // Emptied here, with the body: a file with no patch returns before the
   // outline is rebuilt, and kept the last file's hunks to jump to.
   paintOutline(f.path);
+  heads = [];
   setTitle(null);
   let patch, from, deleted;
   try {
@@ -401,11 +449,17 @@ export async function openDiff(f, onViewed = setViewed) {
     return h('div', { className: `dl ${cls}` }, ...(segs?.length ? segs.map(seg) : [text]));
   });
   body.replaceChildren(...rows);
-  paintOutline(f.path, outline(parsed), (at) => rows[at].scrollIntoView({ block: 'start' }));
+  const hunks = outline(parsed);
+  // Only where there is an outline: one hunk's header says nothing the bar
+  // does not, and a whole file has none.
+  heads = hunks.map((k) => rows[k.at]);
+  heads.forEach((head) => head.classList.add('head'));
+  paintOutline(f.path, hunks, (at) => jumpTo(rows[at]));
 }
 
 export function closeDiff() {
   openPath = null;
+  heads = [];
   mentionable = false;
   el('diff').hidden = true;
   paintOutline('');

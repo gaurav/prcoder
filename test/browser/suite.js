@@ -4753,15 +4753,21 @@ test('Outline lists a diff\'s hunks, and a pick scrolls to one', { skip }, async
   assert.equal(body, main);
 
   assert.deepEqual(await pickerRows(fresh, 'outline'), ['function first() {', 'function second() {', 'line 300']);
+  // After each name, the line it starts at and what it changes; a hunk named
+  // by its line does not say the line twice. And a line finds its hunk.
+  assert.deepEqual(await fresh.locator(`${popOf('outline')} .picker-detail`).allTextContents(), ['1 +1 −1', '99 +1 −1', '+1 −1']);
+  await fresh.locator(`${popOf('outline')} .picker-search`).fill('99');
+  assert.deepEqual(await pickerRows(fresh, 'outline'), ['function second() {'], 'found by its line');
   await fresh.locator(`${popOf('outline')} .picker-search`).fill('SECOND');
   assert.deepEqual(await pickerRows(fresh, 'outline'), ['function second() {'], 'narrowed by what is typed');
   await fresh.keyboard.press('Enter');
   await fresh.waitForSelector(`${popOf('outline')}:not(:popover-open)`, { state: 'attached' });
-  // The second hunk's header is the row at the top of the body.
+  // The second hunk starts at the top of the body. Read off the row after its
+  // header: every header above the scroll position is pinned at the top.
   const top = await fresh.evaluate(() => {
     const at = document.getElementById('diff-body').getBoundingClientRect().top;
-    const row = [...document.querySelectorAll('#diff-body .dl.hunk')][1].getBoundingClientRect().top;
-    return Math.abs(row - at);
+    const head = [...document.querySelectorAll('#diff-body .dl.head')][1];
+    return Math.abs(head.nextElementSibling.getBoundingClientRect().top - head.offsetHeight - at);
   });
   assert.ok(top < 2, `the hunk is at the top of the body, not ${top}px from it`);
 
@@ -4771,9 +4777,79 @@ test('Outline lists a diff\'s hunks, and a pick scrolls to one', { skip }, async
   await openPicker(fresh, 'outline');
   await fresh.keyboard.press('Escape');
   assert.equal(await scrolled(), before);
+  // Alt+, opens it with the caret in its search field, so a hunk is the key,
+  // a word and Enter away.
+  await fresh.keyboard.press('Alt+Comma');
+  await fresh.waitForSelector(`${popOf('outline')}:popover-open`);
+  await fresh.keyboard.type('first');
+  await fresh.keyboard.press('Enter');
+  assert.ok(await scrolled() < 10, 'back at the first hunk');
   await fresh.click('#diff > header h1');
   await fresh.waitForSelector('main.diff-off');
   assert.equal(await fresh.locator('#diff-outline-show').isVisible(), false);
+  await fresh.close();
+});
+
+// A screen into a long hunk, its @@ line is still at the top of the pane to
+// say which function this is; and Alt+] and Alt+[ step through the hunks with
+// the outline closed, stopping at the ends. Where each hunk starts is read
+// off the row after its header: the header itself is wherever it is pinned.
+test('a hunk\'s header stays at the top of its hunk, and Alt+] and Alt+[ step through hunks', { skip }, async () => {
+  const fresh = await newPage();
+  const filler = Array.from({ length: 80 }, (_, i) => ` line ${i}`).join('\n');
+  const patch = ['first', 'second', 'third'].map((name, i) => `@@ -${i * 100 + 1},81 +${i * 100 + 1},81 @@ ${name}\n-a\n+b\n${filler}`).join('\n');
+  await fresh.route('**/api/diff', (r) => r.fulfill({ json: { path: r.request().postDataJSON().path, patch } }));
+  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
+  await fresh.locator('.file[data-path="evil.js"] .path').click();
+  await fresh.waitForSelector('#diff-body .dl.head');
+  // Which header is drawn at the top of the body, and how far the body's top
+  // is from the start of each hunk (0: exactly at it).
+  const at = () => fresh.evaluate(() => {
+    const body = document.getElementById('diff-body').getBoundingClientRect();
+    const heads = [...document.querySelectorAll('#diff-body .dl.head')];
+    const on = document.elementFromPoint(body.left + 40, body.top + 8);
+    return {
+      // Flush with the top of the body: a gap there shows the lines scrolling by.
+      gap: Math.round(on?.closest('.dl')?.getBoundingClientRect().top - body.top),
+      pinned: on?.closest('.dl')?.textContent.replace(/^@@.*@@ /, ''),
+      starts: heads.map((h) => Math.round(h.nextElementSibling.getBoundingClientRect().top - h.offsetHeight - body.top)),
+    };
+  });
+  const press = async (key) => {
+    await fresh.keyboard.press(key);
+    return at();
+  };
+
+  // Scrolled a screen into the first hunk, its header is what the top shows.
+  await fresh.$eval('#diff-body', (el) => { el.scrollTop = 600; });
+  let now = await at();
+  assert.deepEqual([now.pinned, now.gap], ['first', 0]);
+  assert.ok(now.starts[0] < -500, `the first hunk starts well above: ${now.starts[0]}`);
+
+  now = await press('Alt+BracketRight');
+  assert.deepEqual([now.pinned, now.starts[1]], ['second', 0], 'Alt+] is the next hunk, at the top');
+  now = await press('Alt+BracketRight');
+  assert.deepEqual([now.pinned, now.starts[2]], ['third', 0]);
+  const last = await press('Alt+BracketRight');
+  assert.deepEqual(last, now, 'and stops on the last');
+
+  // Back: first to the start of the hunk being read, then to the one before.
+  await fresh.$eval('#diff-body', (el) => { el.scrollTop += 300; });
+  now = await press('Alt+BracketLeft');
+  assert.deepEqual([now.pinned, now.starts[2]], ['third', 0], 'Alt+[ from inside a hunk is its start');
+  now = await press('Alt+BracketLeft');
+  assert.deepEqual([now.pinned, now.starts[1]], ['second', 0]);
+  now = await press('Alt+BracketLeft');
+  now = await press('Alt+BracketLeft');
+  assert.deepEqual([now.pinned, now.starts[0]], ['first', 0], 'and stops on the first');
+
+  // A pick from Outline's list jumps the same way, from a later hunk back to
+  // an earlier one whose header is pinned under the current one.
+  await fresh.keyboard.press('Alt+BracketRight');
+  await fresh.keyboard.press('Alt+BracketRight');
+  await pickRow(fresh, 'outline', '0');
+  now = await at();
+  assert.deepEqual([now.pinned, now.starts[0]], ['first', 0]);
   await fresh.close();
 });
 

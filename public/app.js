@@ -6,7 +6,7 @@ import { openPicker } from './picker.js';
 import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
-import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
+import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention, canStepHunk, stepHunk, canFindHunk, findHunk } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
 import { historyStale, lastPrompt } from './history.js';
 import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
@@ -94,7 +94,16 @@ term.open(document.getElementById('term-host'));
 // the switcher is there would take from a prompt), and Option+. types ≥, which
 // a prompt can spare. No browser, Claude Code or desktop takes Alt+. itself.
 // It fires from the terminal while the switcher is there to open, and the
-// pick hands the focus back to the terminal (picker.js).
+// pick hands the focus back to the terminal (picker.js). ] and [ step through
+// the open diff's hunks, forward and back as the brackets point: no pair of
+// letters is left, and N and P, the usual pair, are a dead key and Claude
+// Code's model switch. Option+] and Option+[ type ‘ and “ on a Mac, which a
+// prompt can spare; no browser takes Alt with either (back and forward are
+// Alt+← and →, or ⌘[ and ⌘] on a Mac); and Claude Code cannot bind them,
+// since ESC [ is how every other key's escape sequence starts. Comma opens
+// the list of the open diff's hunks, as the key beside it opens the list of
+// pull requests: Option+, types ≤, as spare as Period's ≥, and nothing else
+// takes it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. The
@@ -105,6 +114,9 @@ const KEYS = {
   'Alt+KeyX': { fn: tickAndNext, terminal: () => selectedPath() != null || nextUnviewed(last?.pr?.files, null) != null, label: 'mark the open file viewed and open the next unviewed one' },
   'Alt+KeyJ': { fn: () => stepFile(1), terminal: anyFiles, label: 'open the next file' },
   'Alt+KeyK': { fn: () => stepFile(-1), terminal: anyFiles, label: 'open the previous file' },
+  'Alt+BracketRight': { fn: () => stepHunk(1), terminal: canStepHunk, label: 'scroll the diff to the next hunk' },
+  'Alt+BracketLeft': { fn: () => stepHunk(-1), terminal: canStepHunk, label: 'scroll the diff to the start of this hunk, then the previous one' },
+  'Alt+Comma': { fn: findHunk, terminal: canFindHunk, label: 'find a hunk of the open diff by name or line, and scroll to it' },
   'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, label: 'mention the open file to the coding agent' },
   'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },

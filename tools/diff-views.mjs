@@ -98,10 +98,10 @@ await page.waitForSelector('main:not(.diff-off)');
 const pop = '.picker-pop[data-picker="outline"]';
 await page.locator('#diff-outline-show').click();
 await page.waitForSelector(`${pop}:popover-open`);
-const listed = await page.locator(`${pop} [role=option] .picker-text`).allTextContents();
+const listed = await page.locator(`${pop} [role=option]`).evaluateAll((rs) => rs.map((r) => `${r.querySelector('.picker-text').textContent} [${r.querySelector('.picker-detail')?.textContent ?? ''}]`));
 const box = await page.locator(pop).boundingBox();
 const view = page.viewportSize();
-console.log('list:    ', listed.length, 'rows:', listed.join(' | '), '\n           (want 2 rows, named by the function git puts after each @@)');
+console.log('list:    ', listed.length, 'rows:', listed.join(' | '), '\n           (want 2 rows, named by the function git puts after each @@, each with its line and counts)');
 console.log('          ', box.x >= 0 && box.x + box.width <= view.width ? 'inside the window' : `runs off the window: ${JSON.stringify(box)}`,
   '(want inside: the button is at the pane\'s right edge)');
 await page.screenshot({ path: path.join(out, 'outline-list.png') });
@@ -113,6 +113,8 @@ console.log('pick:    ', JSON.stringify({
   scrolled: await page.evaluate(() => document.getElementById('diff-body').scrollTop) > 0,
   open: await page.locator(`${pop}:popover-open`).count() === 1,
 }), '(want scrolled true -- or false if the diff fits the pane -- and open false)');
+// The hunk scrolled to has its @@ line pinned at the top of the body.
+await page.locator('#diff').screenshot({ path: path.join(out, 'pinned.png') });
 
 // The fixture's long line fits a pane with nothing beside it, so the window
 // is narrowed until it does not.
@@ -120,7 +122,8 @@ await page.setViewportSize({ width: 1000, height: 900 });
 // Wrap folds service.js's one long line inside the pane; pressed again it is
 // off, which is the stored default, so the run leaves the preference as found.
 const wrapRows = () => page.evaluate(() => {
-  const rows = [...document.querySelectorAll('#diff-body .dl')].map((r) => r.getBoundingClientRect().height);
+  // Not the hunk headers, which are taller than a line by the gap above them.
+  const rows = [...document.querySelectorAll('#diff-body .dl:not(.head)')].map((r) => r.getBoundingClientRect().height);
   const body = document.getElementById('diff-body');
   return { pressed: document.getElementById('diff-wrap').getAttribute('aria-pressed'),
     tallest: Math.max(...rows), typical: Math.min(...rows), sideways: body.scrollWidth > body.clientWidth };
