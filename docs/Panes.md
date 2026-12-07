@@ -485,7 +485,8 @@ control character in it, which the `@` form has no way to write yet (#124). With
 nothing, says so, and leaves the focus where it was.
 
 A diff with more than one hunk has an outline, one row per hunk, named by the
-context git puts after the `@@` (the enclosing function, a heading); a click scrolls to it. It is
+context git puts after the `@@` (the enclosing function, a heading), followed by the line it starts
+at and the lines it adds and removes, which tell two hunks in one function apart; a click scrolls to it. It is
 closed until *Outline* in the header is pressed, so the pane's width goes to the diff, and the small
 number beside *Outline* is how many hunks it holds; pressed, it
 runs down the pane's right edge for every file until its ✕ hides it again. It opens

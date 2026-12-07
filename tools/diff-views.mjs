@@ -66,7 +66,7 @@ async function open(file) {
     const shown = (id) => getComputedStyle(document.getElementById(id)).display !== 'none';
     return {
       title: document.querySelector('#diff h1').innerText,
-      rows: [...document.querySelectorAll('#diff-outline button')].map((b) => b.textContent),
+      rows: [...document.querySelectorAll('#diff-outline button')].map((b) => `${b.querySelector('.name').textContent} [${[...b.querySelectorAll('.nums span')].map((s) => s.textContent).join(' ')}]`),
       side: shown('diff-side'),
       at: shown('diff-mention'),
       spans: spans.length,
@@ -81,7 +81,7 @@ const mod = await open('src/service.js');
 console.log('modified:', mod.title, `(want DIFF)`, '@', mod.at ? 'shown' : 'hidden', '(want shown)');
 console.log('          ', mod.spans, 'token spans', '(want 0: only a file the PR adds is highlighted, #68)');
 console.log('outline: ', mod.rows.length, 'rows:', mod.rows.join(' | '), mod.side ? '  <-- shown' : '',
-  '\n           (want 2 rows, named by the function git puts after each @@, and not shown)');
+  '\n           (want 2 rows, named by the function git puts after each @@, each with its line and counts, and not shown)');
 await page.locator('#diff').screenshot({ path: path.join(out, 'modified.png') });
 
 // A diff opens with its outline closed and *Outline* in the header, which

@@ -32,8 +32,17 @@ test('a removed file is the same, read off a hunk to nothing', () => {
 // @@; a hunk without one is named by its new-side start line.
 test('the outline names each hunk by its context, or its line', () => {
   const rows = diffRows('@@ -1,7 +1,7 @@\n ctx\n@@ -63,22 +63,20 @@ def note(row):\n-x\n@@ -9 +10 @@ ## Heading');
-  assert.deepEqual(outline(rows), [
+  assert.deepEqual(outline(rows).map(({ at, text }) => ({ at, text })), [
     { at: 0, text: 'line 1' }, { at: 2, text: 'def note(row):' }, { at: 4, text: '## Heading' },
+  ]);
+});
+
+// Two hunks in one function have one name, so each also says where it starts
+// on the new side and how many lines it adds and removes.
+test('the outline says where each hunk starts and how much it changes', () => {
+  const rows = diffRows('@@ -1,3 +1,4 @@ def note(row):\n ctx\n-x\n+y\n+z\n@@ -63,2 +64,1 @@ def note(row):\n-x\n ctx\n\\ No newline at end of file');
+  assert.deepEqual(outline(rows).map(({ at, text, ...rest }) => rest), [
+    { line: 1, additions: 2, deletions: 1 }, { line: 64, additions: 0, deletions: 1 },
   ]);
 });
 

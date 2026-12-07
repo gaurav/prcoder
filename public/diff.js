@@ -2,8 +2,9 @@
 // iframed, so the pane draws the raw patch itself and keeps a link out for
 // the fancy view.
 
-import { h, btn, ext, api, writeThrough, pref, setPref } from './ui.js';
+import { h, ext, api, writeThrough, pref, setPref } from './ui.js';
 import { fold } from './folds.js';
+import { nums } from './filelist.js';
 
 // Lives outside the render because the 60s poll rebuilds #pr-body from
 // scratch; #diff itself is never repainted by the poll (queue.js does the
@@ -93,8 +94,11 @@ export function diffRows(patch, from) {
 }
 
 /**
- * Pure: the rows -> [{at, text}], one per hunk header, for the outline beside
- * the body. `at` is the row's index, which is what the click scrolls to.
+ * Pure: the rows -> [{at, text, line, additions, deletions}], one per hunk
+ * header, for the outline beside the body. `at` is the row's index, which is
+ * what the click scrolls to; `line` is where the hunk starts on the new side,
+ * which tells two hunks in one function apart, and the counts are its own
+ * added and removed lines, in the names nums() in filelist.js reads.
  *
  * The text is what git put after the second @@ -- the enclosing function, a
  * Markdown heading, whatever the funcname rule found -- so for a modified
@@ -103,9 +107,12 @@ export function diffRows(patch, from) {
  * hunks is no outline: one entry names the only place there is to be.
  */
 export function outline(rows) {
-  const hunks = rows.flatMap(({ text }, at) => {
+  const hunks = [];
+  rows.forEach(({ cls, text }, at) => {
     const m = text.match(/^@@ -\S+ \+(\d+)[^@]*@@ ?(.*)$/);
-    return m ? [{ at, text: m[2] || `line ${m[1]}` }] : [];
+    if (m) hunks.push({ at, text: m[2] || `line ${m[1]}`, line: Number(m[1]), additions: 0, deletions: 0 });
+    else if (hunks.length && cls === 'add') hunks.at(-1).additions++;
+    else if (hunks.length && cls === 'del') hunks.at(-1).deletions++;
   });
   return hunks.length > 1 ? hunks : [];
 }
@@ -410,8 +417,19 @@ export async function openDiff(f, onViewed = setViewed) {
   });
   body.replaceChildren(...rows);
   const hunks = outline(parsed);
-  el('diff-outline').replaceChildren(...hunks.map(({ at, text }) =>
-    btn(text, () => rows[at].scrollIntoView({ block: 'start' }), { title: text })));
+  // A row is the hunk's name, then where it starts and how much it changes:
+  // the line is left off a hunk already named by it.
+  el('diff-outline').replaceChildren(...hunks.map((k) => {
+    const size = nums(k);
+    const words = [`line ${k.line}`, ...size.map(([, n]) => n)].join(', ');
+    const b = h('button', { title: k.text === `line ${k.line}` ? words : `${k.text} (${words})` },
+      h('span', { className: 'name' }, k.text),
+      h('span', { className: 'nums' },
+        k.text === `line ${k.line}` ? null : h('span', { className: 'at' }, String(k.line)),
+        ...size.map(([cls, n]) => h('span', { className: cls }, n))));
+    b.onclick = () => rows[k.at].scrollIntoView({ block: 'start' });
+    return b;
+  }));
   countHunks(hunks.length);
 }
 

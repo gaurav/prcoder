@@ -985,10 +985,14 @@ main.diff-off #diff-wrap { display: none; }
 #diff > header #diff-wrap { font-size: 12px; padding: 0 6px; border-radius: 3px; }
 #diff > header #diff-wrap[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
 #diff-outline button {
-  display: block; width: 100%; max-width: 100%; text-align: left; background: none; border: 0; cursor: pointer;
+  display: flex; align-items: baseline; gap: 10px; width: 100%; max-width: 100%; text-align: left; background: none; border: 0; cursor: pointer;
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); padding: 2px 10px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
 }
+/* The name gives way, with an ellipsis; the line it starts at and its counts
+   do not, since they are what tells two hunks of one function apart. */
+#diff-outline .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#diff-outline .nums { flex: none; display: flex; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
 #diff-outline button:hover { color: var(--fg); }
 .dl.add { color: #9ae6b4; background: #1f4d2e33; }
 .dl.del { color: var(--fail); background: #4d1f2433; }

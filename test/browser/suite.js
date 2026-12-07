@@ -4784,6 +4784,10 @@ test('a diff opens with its outline closed, until Outline is pressed', { skip },
   await fresh.click('#diff-outline-show');
   assert.deepEqual(await shown(), { off: false, side: true, button: false, focus: 'diff-outline-hide' });
   assert.equal(await fresh.locator('#diff-outline button').count(), 2);
+  // Each row: the hunk's name, then the line it starts at and what it changes.
+  assert.deepEqual(await fresh.$$eval('#diff-outline button', (bs) => bs.map((b) =>
+    [b.querySelector('.name').textContent, ...[...b.querySelectorAll('.nums span')].map((s) => s.textContent)])),
+  [['first', '1', '+1', '−1'], ['second', '9', '+1', '−1']]);
 
   await fresh.reload();
   await fresh.waitForSelector('#pr-head .pr-title');
