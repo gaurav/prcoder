@@ -92,6 +92,7 @@ const outlineState = () => page.evaluate(() => ({
   focus: document.activeElement?.id,
 }));
 console.log('closed:  ', JSON.stringify(await outlineState()), '(want off, show button visible)');
+console.log('count:   ', JSON.stringify(await page.textContent('#diff-outline-show')), '(want "Outline2": the hunks, raised beside the label)');
 // Folded, the bar loses *Outline* with Wrap: the suite's fixture has no hunks,
 // so this is the one place the show button is there to hide.
 await page.locator('#diff > header h1').click();

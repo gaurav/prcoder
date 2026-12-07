@@ -223,6 +223,14 @@ function showOutline(on) {
   el(on ? 'diff-outline-hide' : 'diff-outline-show').focus();
 }
 
+// *Outline* carries the number of hunks the closed outline holds, so a file
+// says how much there is to jump between before anyone opens it. The button's
+// title says it in words, which is also what a screen reader is given.
+function countHunks(n) {
+  el('diff-outline-n').textContent = n ? String(n) : '';
+  el('diff-outline-show').title = n ? `show the hunk outline (${n} hunks)` : 'show the hunk outline';
+}
+
 // Wrapping long lines is the same kind of preference: about the pane, not one
 // file, remembered browser-wide. It is a class on the pane and a CSS rule on
 // the rows (style.css), not anything written into the rows, so a line-number
@@ -351,6 +359,7 @@ export async function openDiff(f, onViewed = setViewed) {
   // Emptied here, with the body: a file with no patch returns before the
   // outline is rebuilt, and kept the last file's hunks to jump to.
   el('diff-outline').replaceChildren();
+  countHunks(0);
   setTitle(null);
   let patch, from, deleted;
   try {
@@ -400,8 +409,10 @@ export async function openDiff(f, onViewed = setViewed) {
     return h('div', { className: `dl ${cls}` }, ...(segs?.length ? segs.map(seg) : [text]));
   });
   body.replaceChildren(...rows);
-  el('diff-outline').replaceChildren(...outline(parsed).map(({ at, text }) =>
+  const hunks = outline(parsed);
+  el('diff-outline').replaceChildren(...hunks.map(({ at, text }) =>
     btn(text, () => rows[at].scrollIntoView({ block: 'start' }), { title: text })));
+  countHunks(hunks.length);
 }
 
 export function closeDiff() {

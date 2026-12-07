@@ -953,6 +953,15 @@ a { color: var(--accent); }
 #diff.outline-off :is(#diff-side, #gut-outline) { display: none; }
 #diff > header #diff-outline-show { display: none; font-size: 12px; }
 main:not(.diff-off) #diff.outline-off:has(#diff-outline:not(:empty)) > header #diff-outline-show { display: inline; }
+/* How many hunks the closed outline holds: a small raised number in the dim
+   colour, since it is a hint about the file and not something to act on. Not
+   the queue's filled .count pill, which is as loud as the label beside it, and
+   not "(2)", which the tabs use for progress. line-height: 0 keeps a raised
+   glyph from growing the header. */
+#diff-outline-n {
+  font-size: .75em; vertical-align: super; line-height: 0; margin-left: 2px;
+  color: var(--dim); font-variant-numeric: tabular-nums;
+}
 /* Folded, the bar keeps what is about the file -- path, viewed, the links out
    -- and loses the two that act on a body that is not shown. Outline's show
    rule above carries the same condition, since its :has() outranks a hide. */

@@ -4779,6 +4779,8 @@ test('a diff opens with its outline closed, until Outline is pressed', { skip },
   await open();
   const closed = await shown();
   assert.deepEqual([closed.off, closed.side, closed.button], [true, false, true], 'closed, with Outline in the header');
+  assert.equal(await fresh.textContent('#diff-outline-show'), 'Outline2', 'and the number of hunks beside it');
+  assert.match(await fresh.getAttribute('#diff-outline-show', 'title'), /2 hunks/);
   await fresh.click('#diff-outline-show');
   assert.deepEqual(await shown(), { off: false, side: true, button: false, focus: 'diff-outline-hide' });
   assert.equal(await fresh.locator('#diff-outline button').count(), 2);
@@ -4807,6 +4809,7 @@ test('a file with no diff does not keep the last file\'s outline', { skip }, asy
   await fresh.locator('.file[data-path="app.tsx"] .path').click();
   await fresh.waitForSelector('#diff-body .empty >> text=No diff to show');
   assert.equal(await fresh.locator('#diff-outline button').count(), 0);
+  assert.equal(await fresh.textContent('#diff-outline-show'), 'Outline', 'nor its count of them');
   await fresh.close();
 });
 
