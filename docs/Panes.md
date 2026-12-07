@@ -613,10 +613,13 @@ is showing -- the input's placeholder says so -- and adding one from another tab
 and flashes the Local tab instead.
 
 A half-written prompt that has to wait while something else happens first -- another prompt, a
-`/model` -- is parked by pasting it into the input: Claude Code copies whatever is dragged over in
-its pane to the clipboard. Its fullscreen view takes the mouse for itself, so that plain drag is
-the agent's; to make a selection of the terminal's own instead, drag with Option held on a Mac,
-or Shift elsewhere.
+`/model` -- is parked by dragging over it in the coding agent pane and pasting it into the input,
+since whatever is dragged over there ends up on the clipboard. In Claude Code's fullscreen view the
+agent takes the mouse and copies the drag itself; the page passes that copy on to the browser's
+clipboard too (OSC 52), so it arrives even where the agent's machine has no clipboard tool.
+Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is a selection of
+the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
+matters off a Mac, where Ctrl+C goes to the agent.
 
 An item can be about an issue or a pull request, in this repo or any other `gh` can read. Type
 `#91`, `prcoder#91`, `owner/repo#91` or a github.com link on its own and the item is added under

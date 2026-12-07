@@ -585,6 +585,31 @@ term.parser.registerOscHandler(52, (data) => {
   return true;
 });
 
+// xterm's own selection -- a plain drag when the agent is not reporting the
+// mouse, Option-drag on a Mac or Shift-drag elsewhere when it is -- goes to
+// the clipboard when the button comes up, as the agent's own drag does. Then
+// "drag, then paste" holds whichever of the two made the selection, and
+// nothing needs a copy key: Ctrl+C goes to the agent on Linux and Windows, and
+// Chrome keeps Ctrl+Shift+C for its inspector. Only a press that was xterm's
+// copies, by the rule xterm forces a selection by
+// (macOptionClickForcesSelection above), so a plain drag the agent takes does
+// not copy an older selection over the agent's own copy. Decided at mousedown
+// rather than from onSelectionChange, which stays quiet when a drag selects
+// the same range as the last one did, and would leave a second identical
+// drag uncopied. On mouseup, so a drag is copied once, at its end; on the window,
+// because a drag can end outside the pane.
+let xtermPress = false;
+document.getElementById('term-host').addEventListener('mousedown', (e) => {
+  xtermPress = e.button === 0 && (term.modes.mouseTrackingMode === 'none' || (mac ? e.altKey : e.shiftKey));
+}, true);
+window.addEventListener('mouseup', () => {
+  if (!xtermPress) return;
+  xtermPress = false;
+  if (!term.hasSelection()) return;
+  navigator.clipboard.writeText(term.getSelection())
+    .catch(() => toast('The browser refused the clipboard — the selection was not copied.', true));
+});
+
 // Folding a pane to its header line (folds.js paints; this is the rules).
 // The PTY keeps its size while the terminal is folded: a display:none host has
 // no height, so fit() gets NaN rows and returns without resizing, and the

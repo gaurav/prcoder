@@ -185,12 +185,15 @@ terminal answers by itself, and nothing Claude drew is looked at. Anything that 
 off limits — which is why the third state, "stopped to ask you something", is issue #51 and not a
 match against the prompt box.
 
-Nothing is read back out of the pane either, not even a selection the user drew. A half-written
-prompt to park before doing something else in the session is the one need for it, which the
-history below cannot meet, since Claude Code writes a prompt there when it is sent, not while it is
-typed. But Claude Code copies what is dragged over in its pane to the clipboard, so a paste into
-the queue's input parks it at the cost of one key, and a button that took the selection would cost
-a guess at the TUI's shapes -- its prompt marker, the gutter a wrapped line sits in -- to save
+Nothing in the pane is read back to be acted on either. Two things read xterm's buffer, and neither
+interprets it: a link's confirm prompt quotes the row the link is drawn on (`linkHandler` in
+`app.js`), and a selection the user drew goes to the clipboard when the mouse button comes up, as
+a terminal's copy-on-select would. A half-written prompt to park before doing something else in the
+session is the one need for more, which the history below cannot meet, since Claude Code writes a
+prompt there when it is sent, not while it is typed. But a drag in the pane puts it on the clipboard
+-- Claude Code copies its own drag, and the page copies xterm's -- so a paste into the queue's
+input parks it at the cost of one key, and a button that took the selection into the queue would
+cost a guess at the TUI's shapes -- its prompt marker, the gutter a wrapped line sits in -- to save
 that key.
 
 **One prcoder is one working copy, and several working copies are several prcoders.** "Multi-session

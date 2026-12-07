@@ -5024,32 +5024,60 @@ test('the agent\'s OSC 52 copy reaches the clipboard, and a request to read it g
 // Claude Code's fullscreen view turns mouse reporting on, which hands a plain
 // drag to the agent. On a Mac only Option-drag selects past that, and only
 // because the page sets macOptionClickForcesSelection; without it nothing
-// there could be selected by xterm at all. xterm draws a selection as boxes
-// in its .xterm-selection layer, which is what is counted here.
-test('with the agent reporting the mouse, Option-drag on a Mac still selects in the terminal', { skip }, async () => {
+// there could be selected by xterm at all. Read through what the user gets:
+// the agent's mouse reports for a plain drag, and for Option-drag the row on
+// the clipboard, which the page copies when the button comes up. A plain drag
+// after that copies nothing, since the agent's own copy is the one it made.
+const dragRow = async (p, mods = []) => {
+  const box = await p.locator('#term-host .xterm-rows > div').first().boundingBox();
+  await p.mouse.move(box.x + 1, box.y + box.height / 2);
+  for (const m of mods) await p.keyboard.down(m);
+  await p.mouse.down();
+  await p.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 5 });
+  await p.mouse.up();
+  for (const m of mods) await p.keyboard.up(m);
+  await settle(p);
+};
+test('with the agent reporting the mouse, Option-drag on a Mac selects in the terminal and copies', { skip }, async () => {
   let sock;
+  const frames = [];
   const fresh = await newPage({
-    init: () => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }),
-    pty: (ws) => { sock = ws; },
+    init: `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }); (${stubClipboard})();`,
+    pty: (ws) => { sock = ws; ws.onMessage((m) => frames.push(JSON.parse(m))); },
   });
+  const reports = () => frames.filter((f) => f.type === 'input' && f.data.startsWith('\x1b[<')).length;
   // The modes 2.1.330 sets, then its prompt.
   sock.send('\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h❯ fix the clamp');
   await fresh.waitForFunction(() => document.getElementById('term-host').textContent.includes('fix the clamp'));
-  const box = await fresh.locator('#term-host .xterm-rows > div').first().boundingBox();
-  const drag = async () => {
-    await fresh.mouse.move(box.x + 1, box.y + box.height / 2);
-    await fresh.mouse.down();
-    await fresh.mouse.move(box.x + box.width - 1, box.y + box.height / 2, { steps: 5 });
-    await fresh.mouse.up();
-    await settle(fresh);
-  };
-  await drag();
-  const selected = () => fresh.locator('#term-host .xterm-selection > div').count();
-  assert.equal(await selected(), 0, 'a plain drag is the agent\'s');
-  await fresh.keyboard.down('Alt');
-  await drag();
-  await fresh.keyboard.up('Alt');
-  assert.ok(await selected() > 0, 'Option-drag selects');
+  await dragRow(fresh);
+  assert.ok(reports() > 0, 'a plain drag is the agent\'s');
+  assert.deepEqual(await copiedText(fresh), [], 'and the page copies nothing');
+  await dragRow(fresh, ['Alt']);
+  assert.deepEqual(await copiedText(fresh), ['❯ fix the clamp'], 'Option-drag selects, and the selection is copied');
+  await dragRow(fresh);
+  assert.deepEqual(await copiedText(fresh), ['❯ fix the clamp'], 'the old selection is not copied over the agent\'s');
+  await fresh.close();
+});
+
+// With the mouse not reported -- Claude Code outside fullscreen -- a plain
+// drag is xterm's, and the page copies it, so a drag and a paste work there
+// too. A click changes nothing on the clipboard.
+test('with the mouse not reported, a plain drag in the terminal copies and a click does not', { skip }, async () => {
+  let sock;
+  const fresh = await newPage({ init: stubClipboard, pty: (ws) => { sock = ws; } });
+  sock.send('> fix the clamp');
+  await fresh.waitForFunction(() => document.getElementById('term-host').textContent.includes('fix the clamp'));
+  await fresh.locator('#term-host').click();
+  await settle(fresh);
+  assert.deepEqual(await copiedText(fresh), [], 'a click copies nothing');
+  await dragRow(fresh);
+  assert.deepEqual(await copiedText(fresh), ['> fix the clamp']);
+  await dragRow(fresh);
+  assert.deepEqual(await copiedText(fresh), ['> fix the clamp', '> fix the clamp'], 'the same drag again copies again');
+  await fresh.evaluate(() => { window.refuseClipboard = true; });
+  await dragRow(fresh);
+  await fresh.waitForSelector('#toast:not([hidden])');
+  assert.match(await fresh.textContent('#toast'), /selection was not copied/, 'a refusal says so');
   await fresh.close();
 });
 
