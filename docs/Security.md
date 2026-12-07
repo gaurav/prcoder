@@ -127,6 +127,17 @@ does is open the wrong page. The rest of github.com is not all pages -- a releas
 repository archive or a raw file downloads on a click -- which is why it asks for anything else
 there; the comment on `opensUnasked` has the rest, and `test/tasks.test.js` pins it.
 
+## The clipboard, from the coding agent's pane
+
+OSC 52 lets whatever writes to the terminal ask for text to be put on the clipboard, and the page
+grants it (`registerOscHandler(52, …)` in [`public/app.js`](../public/app.js)), because that is
+one of the two ways Claude Code copies what is dragged over in its pane. So anything that reaches
+the PTY's output can set the browser's clipboard. That grants nothing new: the agent already
+runs `pbcopy` itself on a Mac, and runs any command it likes. Only writes are taken. A `?` asks
+for the clipboard back, and the answer would be typed into the session, putting whatever the
+user last copied, a password included, in front of the agent. So it is never answered, and
+`test/browser/suite.js` pins that.
+
 ## Static files
 
 Everything outside `/api/` and the `vendor` paths — xterm's four files, Prism's core and one file

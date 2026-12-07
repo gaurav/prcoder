@@ -559,6 +559,32 @@ connect();
 term.onData((d) => send({ type: 'input', data: d }));
 new ResizeObserver(sync).observe(document.getElementById('term-host'));
 
+// OSC 52, the agent asking the terminal to put text on the clipboard. Claude
+// Code copies what is dragged over in its pane (its copyOnSelect, on by
+// default) two ways at once: with the clipboard tool of the machine it runs
+// on -- pbcopy, or xclip or wl-copy on Linux, which a machine may not have --
+// and with this, which xterm drops unless a handler takes it. Taking it puts
+// the copy on the browser's clipboard whether or not that tool is there.
+// Writes only: `?` asks for the clipboard back, and an answer would type
+// whatever is on it into the session, so it gets none. An empty payload,
+// which some terminals take as "clear it", is ignored too. A refusal is left
+// to the console, since on a Mac the agent's pbcopy has usually already
+// copied it. Read from 2.1.337's bundle on 2026-12-07; `node
+// tools/tui-probe.mjs` checks that a drag still sends it.
+term.parser.registerOscHandler(52, (data) => {
+  const sep = data.indexOf(';');
+  const payload = sep < 0 ? '' : data.slice(sep + 1);
+  if (payload === '' || payload === '?') return true;
+  let text;
+  try {
+    text = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
+  } catch {
+    return true;   // not base64: nothing to copy
+  }
+  navigator.clipboard.writeText(text).catch((e) => debug('OSC 52: the browser refused the clipboard', e));
+  return true;
+});
+
 // Folding a pane to its header line (folds.js paints; this is the rules).
 // The PTY keeps its size while the terminal is folded: a display:none host has
 // no height, so fit() gets NaN rows and returns without resizing, and the
