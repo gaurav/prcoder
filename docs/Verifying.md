@@ -127,6 +127,16 @@ anything on this machine can start Firefox, with and without the workaround, and
 after a macOS, Firefox or Playwright update; [its README](../tools/firefox-runner/README.md) says
 how to read it.
 
+**`node tools/tui-probe.mjs`** is not a driver either, and is the one check here that runs the real
+agent: `claude`, logged in as you, in this repository. It types a line into the prompt box without
+sending it, drags over it the way the page passes a drag on, and checks what the coding agent pane
+assumes of Claude Code: that its fullscreen view reports the mouse, which is why the page sets
+`macOptionClickForcesSelection`, and that the drag comes back as OSC 52 with the line in it, which
+is what the page's OSC 52 handler puts on the browser's clipboard and what parking a prompt by
+pasting it rests on. On a Mac the line also lands on your clipboard through `pbcopy`. Run it after
+a Claude Code update; `--screen` prints what the agent drew. The suite cannot see either, since its
+agent is a stub that draws what the test tells it to.
+
 ## Figures worth re-measuring
 
 Each figure here names the commit and date it was measured on; when you re-measure one, write the

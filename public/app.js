@@ -36,7 +36,8 @@ const term = new Terminal({
     },
   },
   // Claude Code's fullscreen view turns on mouse reporting (?1000h, ?1002h,
-  // ?1003h, ?1006h, read from 2.1.330's output on 2026-11-22), and then a drag
+  // ?1003h, ?1006h, read from 2.1.330's output on 2026-11-22; `node
+  // tools/tui-probe.mjs` checks the current one still does), and then a drag
   // goes to the agent, not to xterm's selection. xterm forces a selection with
   // Shift-drag, except on a Mac, where it is Option-drag, as in Terminal.app
   // and iTerm2, and only with this set: without it nothing in the pane could
