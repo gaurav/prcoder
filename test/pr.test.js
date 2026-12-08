@@ -828,6 +828,20 @@ test('the Checks tab is named in words, so a failed 1/3 and a pending one differ
   assert.equal(checksName({ passed: 3, failed: 0, pending: 0 }), 'Checks (3/3)');
 });
 
+// A row with its own word -- the Mergeable row's -- is named as it reads, not
+// counted as a run that failed or is still going.
+test('the Checks tab names the Mergeable row in its own words, apart from the counts', () => {
+  const merges = (state, word, rest = [], counts = {}) => ({ passed: 0, failed: 0, pending: 0,
+    ...counts, list: [{ name: 'Mergeable', state, word, url: null }, ...rest] });
+  const ci = (state) => ({ name: 'CI / test', state, url: null });
+  assert.equal(checksName(merges('fail', 'conflicts', [ci('pass')], { passed: 1, failed: 1 })),
+    'Checks (1/2): Mergeable conflicts');
+  assert.equal(checksName(merges('pend', 'checking', [ci('fail')], { failed: 1, pending: 1 })),
+    'Checks (0/2): Mergeable checking, 1 failed');
+  assert.equal(checksName(merges('pass', undefined, [ci('pend')], { passed: 1, pending: 1 })),
+    'Checks (1/2): 1 pending');
+});
+
 // The Files tab's mark is hidden like every tab's, so what its pie says that
 // the count does not -- how much of the reviewing is by lines -- goes in the
 // name, after the label as shown. Nothing to add once every file is viewed, or
