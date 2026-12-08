@@ -2716,6 +2716,18 @@ test('a page loaded again says why the session is new, and links to the fix unle
   await p.close();
 });
 
+// With no history to read (--no-history, another agent), the ↺ is not drawn
+// at all: an ID rule's display outranks `[hidden]`, and once left a bare ↺
+// in the header that did nothing.
+test('the History button is hidden when there is no history to read', { skip }, async () => {
+  const p = await newPage();
+  await p.waitForSelector('#queue-input');
+  await p.waitForFunction(() => document.querySelector('#queue')?.classList.contains('history-off'));
+  assert.equal(await p.locator('#queue-history-toggle').isVisible(), false);
+  assert.equal(await p.locator('#queue-history').isVisible(), false);
+  await p.close();
+});
+
 // The History column and the last-prompt notice, from a listing the route
 // answers: the notice first, since it is up as soon as the agent connects,
 // sticky and text only; Enter in the terminal takes it down.
