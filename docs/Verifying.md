@@ -40,12 +40,17 @@ is what closes that.
 
 One browser test is `node --test --test-name-pattern="<part of its name>" test/browser/chromium-1.test.js`
 -- `-2` for a test below `secondHalf()`, and add the `firefox-` file of the same half for both
-engines -- but **a pattern that matches no test hangs instead of failing**, and naming the other
-half's file is the easy way to get one. `before()` still starts the server and launches the browser, the `after()` that closes
-them never runs, and the run sat with a live browser and no output for 43 minutes until it was
-killed (2026-11-17). That was a pattern run while the test it named was stashed away. Check the
-pattern against a test's name before running it, and treat a filtered run that prints nothing for a
-minute as this hang, not a slow test.
+engines. **A pattern that matches no test in a file passes it with nothing run**, and naming the
+other half's file is the easy way to get one, so count the tests the run reports before taking it
+as a pass.
+
+It exits, rather than sitting with a live browser and no output
+([#230](https://github.com/gaurav/prcoder/issues/230)), because `after()` in `suite.js` waits for
+`before()`. When no test in a file matches, `node:test` runs the `after()` hooks without waiting for
+an async `before()`, so a teardown that did not wait would close nothing, and the server and browser
+the setup went on to start would hold the process open. `test/browser/halves.test.js` runs a fully
+filtered half and fails if it does not exit. A run that prints nothing for a minute is some other
+hang: `test/CLAUDE.md` says what to capture before stopping it.
 
 To show a new browser test catches the bug it is for, stash the fix and run the test several
 times in both engines, not once. A race passes on the old code some of the time: the test for the

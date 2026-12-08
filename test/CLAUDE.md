@@ -25,3 +25,38 @@ before `cwd`, so under a hook a throwaway repo's commands land in the clone the
 suite was run from: on 2026-10-14 that rewrote `origin`, renamed the checked-out
 branch and committed to it. To try a test under such a variable, point it at a
 bare repo made in `data/`, never at this one.
+
+## A run that prints nothing
+
+A test run that has printed nothing for a minute is hung, not slow: a whole
+`npm test` takes a minute or two, and one browser half filtered by
+`--test-name-pattern` takes seconds. Don't wait it out. Open hangs are tracked
+in [#230](https://github.com/gaurav/prcoder/issues/230).
+
+First, if the run was filtered, check that the pattern matches a test in each
+file it was given (`docs/Verifying.md` has which half holds which test). A
+file where nothing matches passes with no tests run, rather than hanging,
+because `after()` in `browser/suite.js` waits for `before()`. If such a file
+hangs again, that wait has been lost, and `browser/halves.test.js` should be
+failing.
+
+Otherwise, before stopping it:
+
+1. Keep the exact command, and list what is still alive with
+   `ps -ax -o pid,ppid,etime,command | grep -E "[.]test[.]js|[c]hrome-headless-shell|[p]laywright_firefox"`.
+   Each half is a `node` process whose command line ends in its file name,
+   so this says which halves are stuck and whether their browsers are up.
+2. Stop it by PID, not by a `pkill` pattern: another session may be running
+   the suite in this clone at the same time. Kill the `node --test` runner and
+   then each half it names: a half outlives its runner, and goes on holding
+   its server and browser.
+3. Run the same command again once, and note whether it passes.
+4. Add the command, the date, the OS, `node --version`, the process list and
+   the rerun's result to #230.
+
+To see what holds a half open, run it from a file in `data/` that sets
+`PRCODER_TEST_BROWSER` and `PRCODER_TEST_HALF` as the half's file does,
+imports `../../test/browser/suite.js`, and prints
+`process.getActiveResourcesInfo()` from an `unref()`'d timer before calling
+`process.exit()`. That is how the filtered-half hang was found: a server
+socket and a browser process still open after every `after()` had run.
