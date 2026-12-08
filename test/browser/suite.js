@@ -308,7 +308,14 @@ async function openFile(p, path = 'evil.js') {
     && document.querySelectorAll('#diff-body .dl').length > 0, path);
 }
 
-before(async () => {
+// What before() is doing, for after() to wait on: when the name pattern
+// matches no test in this file, `node:test` (Node 26.14) runs the after hooks
+// without waiting for an async before() to finish. after() then found no
+// browser and a server not yet listening, closed nothing, and before() went on
+// to start both: the process never exited, and printed nothing (#230).
+let starting = null;
+before(() => (starting = start()));
+async function start() {
   if (skip) return;
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   // The drivers' way round macOS 27 keeping a terminal-launched Firefox out of
@@ -321,10 +328,12 @@ before(async () => {
   page = half === '2'
     ? new Proxy({}, { get(_, key) { throw new Error(`page.${String(key)}: the shared page is the first half's; move this test above secondHalf(), or open a page of its own with newPage()`); } })
     : await newPage();
-});
+}
 
-// Without both, `node --test` never exits.
+// Without both, `node --test` never exits. A before() that failed is its own
+// test failure, so here it only means closing whatever it got as far as.
 after(async () => {
+  await starting?.catch(() => {});
   await browser?.close();
   if (server.listening) await new Promise((res) => server.close(res));
 });
