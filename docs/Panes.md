@@ -324,9 +324,10 @@ three the biggest is a pie still mostly empty. Hover the tab for both figures. B
 the whole pull request, so where GitHub lists fewer files than it changes, the ones left out are
 unviewed and the tab is never done; a group's and a folder's count their own listed files. The Checks tab's pie
 has a yellow ring while something is still running, and turns into a red circle with a ✕ as soon as
-anything fails, which is the part a fraction alone can't tell you. Each is a shape as well as a
-colour so that it survives colour blindness, and the tab's name, read by a screen reader and shown
-on hover, says the same in words: `Checks (1/3): 1 failed, 1 pending`.
+anything fails or the branch conflicts with its base, which is the part a fraction alone can't tell
+you. Each is a shape as well as a colour so that it survives colour blindness, and the tab's name,
+read by a screen reader and shown on hover, says the same in words: `Checks (1/3): 1 failed, 1
+pending`, or `Checks (1/2): Mergeable conflicts` where it is the branch and not a run.
 
 The list of open pull requests is fetched when the page loads, when the pointer or the keyboard
 reaches the switcher or its list opens, after a checkout, and when a poll finds the pull request on screen merged,
@@ -376,10 +377,12 @@ Above them, on an open pull request, is one row that is prcoder's own: *Mergeabl
 whether GitHub can merge the branch into its base. It ends in `conflicts` when it cannot, and in
 `checking` while GitHub has not worked it out, which it does when asked after a push to either
 branch, so the next poll usually has the answer. It counts with the rest, so a conflict turns the
-tab's mark into the red ✕. It is a check and not a badge beside the state in the head because
-conflicts are usually a coding agent's quick fix: one more thing between this pull request and
-done, and not the loudest thing about it. It has no link, since there is no run to read. A merged
-or closed pull request has no such row, as GitHub no longer says.
+tab's mark into the red ✕, but the tab's name says it as the row does, `Mergeable conflicts`, and
+not as `1 failed`, which would send you looking for a run that failed. It is a check and not a
+badge beside the state in the head because conflicts are usually a coding agent's quick fix: one
+more thing between this pull request and done, and not the loudest thing about it. It has no link,
+since there is no run to read. A merged or closed pull request has no such row, as GitHub no longer
+says.
 
 So every open pull request has the tab; one that is merged or closed has it only when it has
 checks, and a poll that empties the list moves you back to *Detail* rather than leaving you on a

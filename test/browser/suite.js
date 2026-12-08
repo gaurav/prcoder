@@ -642,7 +642,7 @@ test('the Checks tab leads with whether the branch merges, in that row\'s own wo
   const p = await newPage({ st: withMerge(ci, 'CONFLICTING') });
   const tab = p.locator('#pr-head .tab', { hasText: 'Checks' });
   assert.equal(await tab.textContent(), 'Checks (1/2)');
-  assert.equal(await p.getByRole('button', { name: 'Checks (1/2): 1 failed', exact: true }).count(), 1);
+  assert.equal(await p.getByRole('button', { name: 'Checks (1/2): Mergeable conflicts', exact: true }).count(), 1);
   assert.equal(await tab.locator('.mark').getAttribute('class'), 'mark fail', 'a conflict is the tab\'s red ✕');
   await tab.click();
   const rows = () => p.locator('#pr-body .check').evaluateAll((rs) => rs.map((r) =>
@@ -660,6 +660,7 @@ test('the Checks tab leads with whether the branch merges, in that row\'s own wo
   await repoll(withMerge(ci, 'UNKNOWN'));
   await p.locator('#pr-body .check-state', { hasText: 'checking' }).waitFor();
   assert.deepEqual((await rows())[0], ['Mergeable', 'checking', 'mark pend', 'text']);
+  assert.equal(await p.getByRole('button', { name: 'Checks (1/2): Mergeable checking', exact: true }).count(), 1);
   // And with no CI, it is the tab's one row.
   await repoll(withMerge([], 'MERGEABLE'));
   await p.locator('#pr-head .tab', { hasText: 'Checks (1/1)' }).waitFor();

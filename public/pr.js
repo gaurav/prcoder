@@ -1136,6 +1136,10 @@ export const checkCount = ({ passed, failed, pending }) =>
  * colour, which a screen reader does not get, and the fraction alone cannot say
  * whether what is missing failed or is still running.
  *
+ * A row that brings its own word (checkWord) is named by it, as the row reads,
+ * and left out of the counts: `Checks (1/2): Mergeable conflicts`, since `1
+ * failed` sends a listener looking for a CI run that never failed.
+ *
  * Not the visible label. `Checks (1/3, 1 failed)` on the tab itself was tried
  * (2026-09-27) and at the pane's 375px default it wrapped every tab's label
  * onto two lines, which is the head growing back the height this pane has been
@@ -1144,7 +1148,11 @@ export const checkCount = ({ passed, failed, pending }) =>
  */
 export const checksName = (checks) => {
   const label = tabLabel('Checks', checkCount(checks));
-  const words = [checks.failed && `${checks.failed} failed`, checks.pending && `${checks.pending} pending`];
+  const own = (checks.list ?? []).filter((c) => c.word);
+  const ran = (n, s) => n - own.filter((c) => c.state === s).length;
+  const failed = ran(checks.failed, 'fail');
+  const pending = ran(checks.pending, 'pend');
+  const words = [...own.map((c) => `${c.name} ${c.word}`), failed && `${failed} failed`, pending && `${pending} pending`];
   return words.some(Boolean) ? `${label}: ${words.filter(Boolean).join(', ')}` : label;
 };
 
