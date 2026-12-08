@@ -2732,10 +2732,10 @@ test('the History button is hidden when there is no history to read', { skip }, 
 // answers: the notice first, since it is up as soon as the agent connects,
 // sticky and text only; Enter in the terminal takes it down.
 // Then the column, minimised here as a page that last left it so opens: the
-// count on the header's ↺, and one click to open it beside Local -- the days
-// by the local calendar, the titled session and the worktree's, the slash
-// command marked, every row with its time and a copy button named by words,
-// and the search narrowing the rows.
+// last stage on the header's ↺, and one click to open it beside Local -- the
+// days by the local calendar, the titled session and the worktree's, the
+// slash command marked, every row with its time and a copy button named by
+// words, and the search narrowing the rows.
 test('the History column lists what was sent by day and session, and the last prompt is a notice', { skip }, async () => {
   const S = '6f1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b';
   const T = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
@@ -2776,17 +2776,17 @@ test('the History column lists what was sent by day and session, and the last pr
   assert.match(await p.textContent(`${line} .text`), /^Last prompt, .+ \(Today 00:05\): \/code-review high$/);
   // Text only: its one button is the list's ✕, not a ▶.
   assert.equal(await p.locator(`${line} button`).count(), 1);
-  // The file is read when the page opens, so the count is on the ↺ with the
-  // column minimised, and the notice is drawn from the same read -- one,
+  // The file is read when the page opens, so the last stage is on the ↺ with
+  // the column minimised, and the notice is drawn from the same read -- one,
   // whole, with no `limit` of its own. Enter in the terminal is the next
   // prompt, which takes the notice down and, a second later, has the file
-  // read again with the column still minimised, so the count keeps up.
+  // read again with the column still minimised, so the stage keeps up.
   await p.waitForFunction(() => /^↺ \/code-review /.test(document.querySelector('#queue-history-toggle')?.textContent ?? ''));
   // The ↺ says the last stage: the newest command sent from the working copy
   // itself, how long ago, and nothing after it here; the hover has it in words.
   assert.match(await toggle.textContent(), /^↺ \/code-review (now|\d+[mh])$/);
   assert.match(await toggle.getAttribute('title'), /^show what you sent the coding agent \(Alt\+H\)\n\/code-review high, .+ \(Today 00:05\)$/);
-  assert.deepEqual(reads, [{}], 'one read on opening, for the count and the notice both');
+  assert.deepEqual(reads, [{}], 'one read on opening, for the stage and the notice both');
   assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   assert.equal(await p.locator('#queue-history').isVisible(), false, 'minimised, as it was left');
   assert.equal(await p.locator('#queue-body .tab', { hasText: /History/ }).count(), 0, 'and not a tab');

@@ -264,11 +264,11 @@ export async function lastPrompt() {
 
 /**
  * A prompt was just sent from this page: once Claude Code has written it,
- * the file is read again, so the count and the list do not wait for the
- * timer's turn -- and, with the column minimised and no timer, so the stage
- * on the ↺ keeps up with the terminal. A second, since the file is written
- * as the turn starts. Nothing when nothing has ever been read: History is
- * off, and there is no count to keep.
+ * the file is read again, so the ↺'s last stage and the list do not wait for
+ * the timer's turn -- and, with the column minimised and no timer, so the
+ * stage keeps up with the terminal. A second, since the file is written as
+ * the turn starts. Nothing when nothing has ever been read: History is off,
+ * and there is no stage to keep.
  */
 export function historyStale() {
   if (!listing && !failed && !loading) return;
