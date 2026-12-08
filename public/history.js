@@ -76,12 +76,21 @@ export function setHistoryOn(on) {
   watch();
 }
 
-/** Open or minimise the column, and remember it. Alt+H and the ↺. */
+/**
+ * Open or minimise the column, and remember it. Alt+H and the ↺.
+ *
+ * Opening repaints the rows: a CSS animation does not run under `display:
+ * none` and starts when its element is shown, so a row painted `new` while
+ * the column was minimised would take the tint whenever the column was next
+ * opened, however much later. Repainted, it is new only if it still is.
+ */
 export function showHistory(on = !shown) {
   if (!there) return;
+  const opening = !!on && !shown;
   shown = !!on;
   setPref(SHOWN_KEY, shown ? 'on' : 'off');
   place();
+  if (opening) paintHistory();
   watch();
 }
 

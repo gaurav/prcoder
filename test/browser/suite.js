@@ -2923,8 +2923,15 @@ test('the History column reads again every five seconds while it is open, and ma
   await p.clock.fastForward(1000);
   await p.waitForSelector('#queue-history-toggle.flash');
   n = await settled(n + 1);
+  // Opened once its moment has passed, the prompt that arrived minimised is
+  // not drawn as new: a tint painted into the hidden column would start only
+  // when the column was shown.
+  await p.clock.fastForward(5000);
+  assert.equal(await settled(n), n, 'still no reads while it is minimised');
   // Open again, in a page out of view: nothing, until it is back.
   await p.locator('#queue-history-toggle').click();
+  await p.waitForSelector('#queue-history .item.history >> text=prompt 2');
+  assert.equal(await p.locator('#queue-history .item.history.new').count(), 0, 'no tint for a prompt that arrived while minimised');
   n = await settled(n + 1);
   const view = (state) => p.evaluate((s) => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => s });
