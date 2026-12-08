@@ -309,7 +309,8 @@ for a list this narrow. The header's ↺ minimises it, and that one control is a
 "is this wanted now?": open, in a page in view, the file is read every five seconds; minimised,
 only after a prompt sent from the page. So there is no setting for the rate and no timer behind a
 column nobody is looking at. The read can be that frequent because one that finds nothing new is a
-`stat` on the server and a few bytes back: the page says which listing it holds (`have`) and is
+`stat` of the history file and of each transcript it names, with no file opened, and a few bytes
+back: the page says which listing it holds (`have`) and is
 told `unchanged`. The button itself says the last slash command, its age and the prompts since,
 rather than a count of the day's prompts: the stages of a round are mostly commands, so the last
 one is most of the answer to "where was I?", and it is there with the column minimised.

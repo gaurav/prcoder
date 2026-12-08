@@ -16,9 +16,10 @@ import { h, btn, api, toast, notice, kept, fold, actions, pref, setPref } from '
 import { byDay, dayLabel, timeLabel, commandOf, hasPaste, historyMatches, age, historyStage, shortAge } from './items.js';
 
 // How often the file is read again while the column is open and the page is
-// in view. A read that finds nothing new is a stat on the server and a few
-// bytes back (`have`, below), so this is set by how soon a prompt typed in
-// the terminal should show, not by what a read costs.
+// in view. A read that finds nothing new is a stat of each file on the
+// server, with none opened, and a few bytes back (`have`, below), so this is
+// set by how soon a prompt typed in the terminal should show, not by what a
+// read costs.
 export const HISTORY_EVERY = 5000;
 // How long a prompt that just arrived keeps its tint: the animation's length
 // (style.css), so a repaint inside it -- a key in the search box -- does not
