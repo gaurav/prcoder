@@ -22,8 +22,9 @@ import { byDay, dayLabel, timeLabel, commandOf, hasPaste, historyMatches, age, h
 // read costs.
 export const HISTORY_EVERY = 5000;
 // How long a prompt that just arrived keeps its tint: the animation's length
-// (style.css), so a repaint inside it -- a key in the search box -- does not
-// start it again on a row seen a minute ago.
+// (style.css). A row is drawn new only this long after the read that brought
+// it, and a repaint inside that -- a key in the search box -- picks the tint
+// up where it had got to (row), rather than starting it again.
 const NEW_FOR = 3000;
 // How often the ↺ is drawn again, so the age on it stays true. From what is
 // already held: nothing is read, so this runs minimised too.
@@ -387,6 +388,11 @@ function row(p) {
       btn('▶', () => { if (ways.type?.(p.text) && paste) pasteMissing('Typed in'); }, { title: 'type this prompt into the coding agent again, to edit and send', ariaLabel: 'type this prompt into the coding agent again, to edit and send' }),
       btn('↓', async () => { if (await ways.pull?.(p.text) && paste) pasteMissing('Added to your queue'); }, { title: 'copy into your queue', ariaLabel: 'copy this prompt into your queue' }),
       copyButton(p.text)));
+  // Every repaint builds the row afresh, and a fresh element starts its
+  // animation from the beginning, so a key in the search box two seconds in
+  // would give the tint three more. The delay, negative by the time already
+  // gone, starts it where it had got to.
+  if (isNew) li.style.animationDelay = `${freshUntil - NEW_FOR - now()}ms`;
   text.onclick = () => {
     if (!getSelection()?.isCollapsed) return;
     if (opened.has(key)) opened.delete(key); else opened.add(key);

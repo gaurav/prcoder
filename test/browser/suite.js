@@ -2943,6 +2943,13 @@ test('the History column reads again every five seconds while it is open, and ma
   await p.clock.fastForward(5000);
   await p.waitForSelector('#queue-history .item.history.new');
   assert.deepEqual(await p.locator('#queue-history .item.history.new .text').allInnerTexts(), ['prompt 1'], 'only the one that arrived');
+  // A key in the search box two seconds on rebuilds the row, which takes the
+  // tint up two seconds in rather than from the start.
+  await p.clock.fastForward(2000);
+  await p.locator('#queue-history-search').fill('prompt');
+  const delay = await p.locator('#queue-history .item.history.new').evaluate((e) => parseFloat(e.style.animationDelay));
+  assert.ok(delay <= -2000 && delay > -3000, `the tint picks up where it had got to, not from the start: ${delay}ms`);
+  await p.locator('#queue-history-search').fill('');
   n = await settled(n + 1);
   // Minimised: the timer stops. The ↺ keeps its own time from what is held:
   // no command was sent, so it is the age of the last prompt, and it moves.
