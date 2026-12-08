@@ -625,6 +625,42 @@ test('an issue is filed with the body it is given, and an empty one otherwise', 
   const plain = await filed();
   assert.equal(plain.at(-1), '--body');
 });
+// Whether the branch merges is a row of the Checks tab, not CI's: first, with
+// no run to link to, and with a word of its own, since `failed` would read as
+// a check that ran.
+test('whether the branch merges is the first check, counted with the rest', () => {
+  const ci = [{ name: 'test', conclusion: 'SUCCESS', detailsUrl: 'https://gh/run/1' }];
+  const test1 = { name: 'test', state: 'pass', url: 'https://gh/run/1' };
+  assert.deepEqual(rollup(ci, 'MERGEABLE'),
+    { passed: 2, failed: 0, pending: 0, list: [{ name: 'Mergeable', state: 'pass', url: null }, test1] });
+  assert.deepEqual(rollup(ci, 'CONFLICTING'),
+    { passed: 1, failed: 1, pending: 0, list: [{ name: 'Mergeable', state: 'fail', word: 'conflicts', url: null }, test1] });
+  assert.deepEqual(rollup(ci, 'UNKNOWN'),
+    { passed: 1, failed: 0, pending: 1, list: [{ name: 'Mergeable', state: 'pend', word: 'checking', url: null }, test1] });
+  // A value GitHub adds later is one nobody can read yet, not a pass.
+  assert.equal(rollup([], 'SOMETHING_NEW').list[0].state, 'pend');
+  // With no CI at all it is the tab's one row.
+  assert.deepEqual(rollup([], 'MERGEABLE').list, [{ name: 'Mergeable', state: 'pass', url: null }]);
+  for (const none of [undefined, null, '']) assert.deepEqual(rollup(ci, none).list, [test1]);
+});
+
+// A merged or closed pull request answers UNKNOWN for good, so only an open
+// one gets the row; and a push to the base makes a conflict without moving the
+// PR's updatedAt, so the cheap per-poll call is the one that has to ask.
+test('the cheap per-poll call asks whether an open pull request merges', { skip: unix }, async () => {
+  const answer = (state, mergeable) => JSON.stringify({ number: 1, state, mergeable, updatedAt: 'x', statusCheckRollup: [] });
+  const read = (json) => withGh((dir) => `printf '%s\\n' "$@" > "${dir}/args"\necho '${json}'`, async (dir) =>
+    ({ heads: await prHeads(os.tmpdir()), args: await fs.readFile(path.join(dir, 'args'), 'utf8') }));
+  const open = await read(answer('OPEN', 'CONFLICTING'));
+  assert.match(open.args, /\bstate\b.*\bmergeable\b/);
+  assert.equal('mergeable' in open.heads, false);
+  assert.deepEqual(open.heads.checks, { passed: 0, failed: 1, pending: 0,
+    list: [{ name: 'Mergeable', state: 'fail', word: 'conflicts', url: null }] });
+  for (const state of ['MERGED', 'CLOSED']) {
+    assert.deepEqual((await read(answer(state, 'UNKNOWN'))).heads.checks.list, [], state);
+  }
+});
+
 
 // A check finishing does not move the PR's updatedAt, so the cheap per-poll
 // call is the only one that would see it: on #120 the tab said pending after CI
@@ -1018,6 +1054,7 @@ test('the branch lookup asks every repository, open first and then all without t
     assert.equal(flag(c, '--head'), 'topic');
     assert.ok(Number(flag(c, '--limit')) > 1, c.join(' '));
     assert.equal(flag(c, '--json').includes('statusCheckRollup'), flag(c, '--state') === 'open', c.join(' '));
+    assert.equal(flag(c, '--json').includes('mergeable'), flag(c, '--state') === 'open', c.join(' '));
   }
   // Nothing to look for: no branch, or nowhere to look.
   assert.deepEqual(await branchPrs(os.tmpdir(), ['up/repo'], ''), []);

@@ -67,9 +67,14 @@ export function run(bin, args, { input, env, ...opts } = {}) {
 
 const gh = (args, opts) => run('gh', args, opts);
 
+// What the Checks tab is built from, asked for together wherever the checks
+// are read: CI's checks, and whether the branch merges, which is a row of that
+// tab (rollup). withChecks is what reads them back off the answer.
+const CHECK_FIELDS = ['statusCheckRollup', 'mergeable'];
+
 const PR_FIELDS = [
   'number', 'title', 'body', 'url', 'state', 'isDraft', 'headRefName', 'baseRefName',
-  'statusCheckRollup', 'closingIssuesReferences', 'reviewDecision', 'comments', 'reviews',
+  ...CHECK_FIELDS, 'closingIssuesReferences', 'reviewDecision', 'comments', 'reviews',
   // updatedAt gates the expensive full reload -- all but the checks, which
   // prHeads reads on every poll.
   'updatedAt', 'isCrossRepository',
@@ -171,9 +176,13 @@ export async function pullRequestFor(cwd, target, repos) {
  * Checks tab said pending until something else touched the PR. Same call, so
  * the poll's count is unchanged, but the call is heavier: gh fetches every
  * check on the head commit, on every poll. docs/Verifying.md has the figure.
+ *
+ * Whether it merges moves without the PR too -- a push to the base is what
+ * makes a conflict -- so it is read here with them, and `state` with it, since
+ * only an open pull request has an answer (rollup).
  */
 export async function prHeads(cwd, target) {
-  const heads = await viewPr(cwd, target, 'number,url,headRefOid,updatedAt,statusCheckRollup');
+  const heads = await viewPr(cwd, target, ['number', 'url', 'state', 'headRefOid', 'updatedAt', ...CHECK_FIELDS].join(','));
   return heads && withChecks(heads);
 }
 
@@ -275,7 +284,7 @@ export async function branchPrs(cwd, repos, branch, { has = async () => new Set(
       return [];
     }
   }))).flat();
-  const open = await list('open', checks ? [...BRANCH_FIELDS, 'statusCheckRollup'] : BRANCH_FIELDS);
+  const open = await list('open', checks ? [...BRANCH_FIELDS, ...CHECK_FIELDS] : BRANCH_FIELDS);
   return open.length ? open : list('all', BRANCH_FIELDS);
 }
 
@@ -323,7 +332,7 @@ export const UNREAD_FOR = 60 * 60_000;
  * when that search does not find it.
  */
 async function viewKnown(cwd, { url, repo, state }, checks) {
-  const fields = checks && state === 'OPEN' ? [...BRANCH_FIELDS, 'statusCheckRollup'] : BRANCH_FIELDS;
+  const fields = checks && state === 'OPEN' ? [...BRANCH_FIELDS, ...CHECK_FIELDS] : BRANCH_FIELDS;
   const p = headSide({ ...JSON.parse(await gh(['pr', 'view', url, '--json', fields.join(',')], { cwd })), repo });
   return 'statusCheckRollup' in p ? withChecks(p) : p;
 }
@@ -503,8 +512,13 @@ export function pickPr(list, { head, chosen, shown, repos = [] } = {}) {
  * A `gh pr view` answer with its checks summarised. prHeads and loadPr both go
  * through this, so the Checks tab gets one shape whichever of them the poll
  * read the checks from.
+ *
+ * `mergeable` goes in only for an open pull request: a merged or closed one
+ * answers UNKNOWN for good (#226, merged, 2026-12-04), which would be a row
+ * that says `checking` and never stops.
  */
-const withChecks = ({ statusCheckRollup, ...rest }) => ({ ...rest, checks: rollup(statusCheckRollup) });
+const withChecks = ({ statusCheckRollup, mergeable, ...rest }) =>
+  ({ ...rest, checks: rollup(statusCheckRollup, rest.state === 'OPEN' ? mergeable : undefined) });
 
 /**
  * A description with LF line endings. One saved from github.com's editor comes
@@ -796,6 +810,29 @@ const state = (c) => {
 };
 
 /**
+ * The one row of the Checks tab that is not CI: whether the branch merges into
+ * its base, from GitHub's `mergeable`. It is a check and not a badge in the
+ * pane's head because a conflict is a coding agent's quick fix: worth a red
+ * mark on a tab, as one more thing between this pull request and done, and no
+ * more. It goes first, being about the pull request and not a run, and has no
+ * link, since there is no run to read.
+ *
+ * `word` is what the row says in place of `failed` or `pending`, which would
+ * read as a check that ran. UNKNOWN is GitHub not having worked it out yet --
+ * it does so when asked, after a push to either branch -- so the next poll
+ * usually has the answer; a value not listed here is shown the same way.
+ *
+ * `mergeable` and not `mergeStateStatus`, which the PRs tab reads (MERGE_WORD):
+ * that one also says draft, blocked and checks not passing, and here only
+ * conflicts are the question. A draft still answers (#211, 2026-12-04).
+ */
+const MERGES = {
+  MERGEABLE: { state: 'pass' },
+  CONFLICTING: { state: 'fail', word: 'conflicts' },
+  UNKNOWN: { state: 'pend', word: 'checking' },
+};
+
+/**
  * The checks, as counts for the tab label plus one row each for the tab body.
  *
  * A CheckRun and a StatusContext are different shapes for the same thing -- a
@@ -807,21 +844,28 @@ const state = (c) => {
  * said, on any repo opened with `prcoder <pr-url>`, so it is held to the rule
  * target() in public/pr.js holds description links to: http(s) or nothing. A
  * `javascript:` URL would otherwise be a live href in the page holding /pty.
+ *
+ * Given GitHub's `mergeable`, which withChecks passes on only for an open pull
+ * request, the Mergeable row (MERGES) leads the list and is counted with the
+ * rest.
  */
 const web = (url) => (/^https?:\/\//.test(url ?? '') ? url : null);
 
-export function rollup(checks) {
+export function rollup(checks, mergeable) {
   const counts = { passed: 0, failed: 0, pending: 0 };
+  const count = (s) => { counts[{ pass: 'passed', fail: 'failed', pend: 'pending' }[s]]++; };
   const list = (checks ?? []).map((c) => {
     const s = state(c);
-    counts[{ pass: 'passed', fail: 'failed', pend: 'pending' }[s]]++;
+    count(s);
     return {
       name: [c.workflowName, c.name ?? c.context].filter(Boolean).join(' / '),
       state: s,
       url: web(c.detailsUrl ?? c.targetUrl),
     };
   });
-  return { ...counts, list };
+  const merges = mergeable ? MERGES[mergeable] ?? MERGES.UNKNOWN : null;
+  if (merges) count(merges.state);
+  return { ...counts, list: merges ? [{ name: 'Mergeable', url: null, ...merges }, ...list] : list };
 }
 
 /**

@@ -632,6 +632,42 @@ test('the Checks tab lists each check, and a poll that empties it moves you to D
   await p.close();
 });
 
+// The one row that is not CI: whether the branch merges, which rollup() puts
+// first. It is what gives a pull request with no CI a Checks tab at all, it
+// has no run to link to, and it says `conflicts` or `checking` where a check
+// says `failed` or `pending`.
+test('the Checks tab leads with whether the branch merges, in that row\'s own words', { skip }, async () => {
+  const ci = [{ workflowName: 'CI', name: 'test', conclusion: 'SUCCESS', detailsUrl: `${REPO}/actions/runs/1` }];
+  const withMerge = (list, mergeable) => ({ ...status, pr: { ...pr, checks: rollup(list, mergeable) } });
+  const p = await newPage({ st: withMerge(ci, 'CONFLICTING') });
+  const tab = p.locator('#pr-head .tab', { hasText: 'Checks' });
+  assert.equal(await tab.textContent(), 'Checks (1/2)');
+  assert.equal(await p.getByRole('button', { name: 'Checks (1/2): Mergeable conflicts', exact: true }).count(), 1);
+  assert.equal(await tab.locator('.mark').getAttribute('class'), 'mark fail', 'a conflict is the tab\'s red ✕');
+  await tab.click();
+  const rows = () => p.locator('#pr-body .check').evaluateAll((rs) => rs.map((r) =>
+    [r.querySelector('.check-name').textContent, r.querySelector('.check-state')?.textContent ?? null,
+      r.querySelector('.mark').className, r.querySelector('a.check-name') ? 'link' : 'text']));
+  assert.deepEqual(await rows(), [['Mergeable', 'conflicts', 'mark fail', 'text'], ['CI / test', null, 'mark full', 'link']]);
+
+  const repoll = async (st) => {
+    await p.route('**/api/status', (r) => r.fulfill({ json: st }));
+    const polled = p.waitForResponse('**/api/status');
+    await p.click('#pr-refresh');
+    await polled;
+  };
+  // GitHub has not worked it out yet, as after a push: a ring, and its own word for it.
+  await repoll(withMerge(ci, 'UNKNOWN'));
+  await p.locator('#pr-body .check-state', { hasText: 'checking' }).waitFor();
+  assert.deepEqual((await rows())[0], ['Mergeable', 'checking', 'mark pend', 'text']);
+  assert.equal(await p.getByRole('button', { name: 'Checks (1/2): Mergeable checking', exact: true }).count(), 1);
+  // And with no CI, it is the tab's one row.
+  await repoll(withMerge([], 'MERGEABLE'));
+  await p.locator('#pr-head .tab', { hasText: 'Checks (1/1)' }).waitFor();
+  assert.deepEqual(await rows(), [['Mergeable', null, 'mark full', 'text']]);
+  await p.close();
+});
+
 // The repository is the one link in the head with no bound on its width, which
 // is why it is last in the row: in the middle it wrapped the row and moved the
 // three lists around with it, and at the end there is nothing after it to move.

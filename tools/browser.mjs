@@ -446,6 +446,8 @@ console.log('switch ⎋:', await page.locator('.picker-pop[data-picker="pr-switc
 // This repo's own PR is the fixture, so what it says depends on what CI is
 // doing right now: the assertion is that the mark and the label agree, not
 // what either one is. test/browser/suite.js pins all three against a fixture.
+// The first row is prcoder's own, Mergeable, which every open pull request
+// has, so an open one always has the tab.
 const checksTab = page.locator('#pr-head .tab', { hasText: /^Checks/ });
 if (await checksTab.count()) {
   const label = await checksTab.innerText();
@@ -462,11 +464,11 @@ if (await checksTab.count()) {
   console.log('checks:  ', JSON.stringify(label), cls, mark,
     ` (want N/N with the ✓ circle 127,216,143, or a ring 240,220,154 while pending or a ✕ circle 245,163,163 once any failed)`);
   console.log('check rows:', rows.join(' | '), `, ${linked} of ${rows.length} link out`,
-    ' (want one row per check, each linking to its run)');
+    ' (want Mergeable first, plain text and ending in "conflicts" only if GitHub says so, then one row per check, each linking to its run)');
   await page.locator('#pr').screenshot({ path: path.join(out, 'pr-checks.png') });
   await page.locator('#pr-head .tab').nth(0).click();
 } else {
-  console.log('checks:   no tab  (want none only if this PR really has no checks)');
+  console.log('checks:   no tab  (want none only if this PR is merged or closed and has no checks)');
 }
 
 // The folds. A description this long is ten collapsed lines until you open
