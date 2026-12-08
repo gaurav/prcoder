@@ -810,19 +810,6 @@ const state = (c) => {
 };
 
 /**
- * The checks, as counts for the tab label plus one row each for the tab body.
- *
- * A CheckRun and a StatusContext are different shapes for the same thing -- a
- * name and somewhere to go and read it -- so both are flattened here and the
- * pane never sees which it got. The workflow name is kept in front of the job
- * name because `test` on its own says nothing when three workflows all have one.
- *
- * A StatusContext's `targetUrl` is whatever the integration that posted it
- * said, on any repo opened with `prcoder <pr-url>`, so it is held to the rule
- * target() in public/pr.js holds description links to: http(s) or nothing. A
- * `javascript:` URL would otherwise be a live href in the page holding /pty.
- */
-/**
  * The one row of the Checks tab that is not CI: whether the branch merges into
  * its base, from GitHub's `mergeable`. It is a check and not a badge in the
  * pane's head because a conflict is a coding agent's quick fix: worth a red
@@ -845,6 +832,23 @@ const MERGES = {
   UNKNOWN: { state: 'pend', word: 'checking' },
 };
 
+/**
+ * The checks, as counts for the tab label plus one row each for the tab body.
+ *
+ * A CheckRun and a StatusContext are different shapes for the same thing -- a
+ * name and somewhere to go and read it -- so both are flattened here and the
+ * pane never sees which it got. The workflow name is kept in front of the job
+ * name because `test` on its own says nothing when three workflows all have one.
+ *
+ * A StatusContext's `targetUrl` is whatever the integration that posted it
+ * said, on any repo opened with `prcoder <pr-url>`, so it is held to the rule
+ * target() in public/pr.js holds description links to: http(s) or nothing. A
+ * `javascript:` URL would otherwise be a live href in the page holding /pty.
+ *
+ * Given GitHub's `mergeable`, which withChecks passes on only for an open pull
+ * request, the Mergeable row (MERGES) leads the list and is counted with the
+ * rest.
+ */
 const web = (url) => (/^https?:\/\//.test(url ?? '') ? url : null);
 
 export function rollup(checks, mergeable) {
