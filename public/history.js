@@ -172,8 +172,10 @@ function watch() {
 // the groups.
 let listing = null;
 let failed = null;
-// The read out, for one asked for while another is running.
+// The read out, for one asked for while another is running, and whether
+// another is wanted once it lands (historyStale).
 let loading = null;
+let again = false;
 let query = '';
 // The prompts that arrived with the last read that brought any, and until
 // when they are drawn as new.
@@ -194,8 +196,9 @@ const keyOf = (p) => `${p.session}:${p.at}`;
 const matching = () => (listing?.prompts ?? []).filter((p) => historyMatches(p, query));
 
 /**
- * Read the history: once, unless `force` (the timer, ⟳, a prompt just sent).
- * A read already out is shared. The listing held goes back as `have`, and an
+ * Read the history: once, unless `force` (the timer, ⟳, lastPrompt). A read
+ * already out is shared; the read after an Enter is the one that cannot share
+ * it, and asks for another instead (historyStale). The listing held goes back as `have`, and an
  * answer of `unchanged` keeps it, so the rows on screen -- a selection in
  * them, a fold half read -- are not rebuilt every few seconds for nothing;
  * only the line saying when it was read moves. The groups stay until a new
@@ -230,6 +233,9 @@ export function loadHistory(force = false) {
   }).finally(() => {
     loading = null;
     if (same) paintRead(); else paintHistory();
+    if (!again) return;
+    again = false;
+    loadHistory(true);
   });
   return loading;
 }
@@ -270,10 +276,16 @@ export async function lastPrompt() {
  * stage keeps up with the terminal. A second, since the file is written as
  * the turn starts. Nothing when nothing has ever been read: History is off,
  * and there is no stage to keep.
+ *
+ * Not by joining a read already out, as loadHistory(true) would: that one may
+ * have looked at the file before the prompt was written, answer `unchanged`,
+ * and leave the prompt to the next tick -- or, minimised, with no tick, to the
+ * next Enter. So one out has another asked for once it lands, as the Issues
+ * tab's `again` does (loadIssues in queue.js).
  */
 export function historyStale() {
   if (!listing && !failed && !loading) return;
-  setTimeout(() => loadHistory(true), 1000);
+  setTimeout(() => { if (loading) again = true; else loadHistory(true); }, 1000);
 }
 
 /**

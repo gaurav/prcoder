@@ -2988,6 +2988,50 @@ test('the History column reads again every five seconds while it is open, and ma
   await p.close();
 });
 
+// The read after an Enter cannot join a read already out: that one may have
+// looked at the file before the prompt was written. Here the timer's read is
+// held, answering what the file held when it was asked, and the Enter's read
+// comes due while it is out; the prompt still shows without waiting for the
+// next tick. The clock is paused, so that tick never comes on its own: on the
+// running clock it came four seconds later, and the test passed without the
+// fix.
+test('a History read out when an Enter is sent is followed by another', { skip }, async () => {
+  const at = Date.now() - 60_000;
+  const prompt = (n) => ({ at: at + n, text: `prompt ${n}`, session: null, where: '' });
+  let listing = { prompts: [prompt(0)], sessions: {}, read: at, skipped: 0, version: 'v0' };
+  // `true` holds the next read; the route then puts its resolver here.
+  let release = null;
+  const reads = [];
+  const p = await newPage({ clock: true, history: async (r) => {
+    const body = r.request().postDataJSON();
+    reads.push(body);
+    // What the file held when the read looked, whenever it answers.
+    const json = body?.have === listing.version
+      ? { enabled: true, unchanged: true, version: listing.version, read: at }
+      : { enabled: true, ...listing };
+    if (release) await new Promise((res) => { release = res; });
+    return r.fulfill({ json });
+  } });
+  await p.waitForSelector('#queue-history .item.history');
+  for (let i = 0; i < 100 && reads.length < 1; i++) await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => setTimeout(r, 100));
+  await p.clock.pauseAt(await p.evaluate(() => Date.now() + 100));
+  const before = reads.length;
+  release = true;
+  await p.clock.fastForward(5000);
+  for (let i = 0; i < 100 && release === true; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.notEqual(release, true, 'the timer\'s read is out and held');
+  listing = { ...listing, prompts: [prompt(1), ...listing.prompts], version: 'v1' };
+  await p.locator('#term-host textarea').press('Enter');
+  await p.clock.fastForward(1000);
+  const held = release;
+  release = null;
+  held();
+  await p.waitForSelector('#queue-history .item.history >> text=prompt 1', { timeout: 5000 });
+  assert.equal(reads.length, before + 2, 'the held read, then one more');
+  await p.close();
+});
+
 // The notice is for picking a task back up, so it skips the /exit that so
 // often ended the session, and a prompt sent in a worktree under data/, which
 // is another pull request's session and not this pane's.
