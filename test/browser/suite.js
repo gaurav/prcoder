@@ -313,6 +313,8 @@ async function openFile(p, path = 'evil.js') {
 // without waiting for an async before() to finish. after() then found no
 // browser and a server not yet listening, closed nothing, and before() went on
 // to start both: the process never exited, and printed nothing (#230).
+// Node 20.20 waits; the wait can go once nodejs/node#68092 is fixed in every
+// Node this suite runs on.
 let starting = null;
 before(() => (starting = start()));
 async function start() {
