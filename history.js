@@ -107,9 +107,9 @@ export function parseHistory(text, roots, { limit = 1000 } = {}) {
   return { prompts: prompts.slice(0, limit), skipped };
 }
 
-// A transcript's title as of the last read, and the byte the read stopped at:
-// the start of the line after the last whole one, so a line still being
-// written is read again whole. A transcript is only appended to, so a refresh
+// A transcript's title as of the last read, its size then, and the byte the
+// read stopped at: the start of the line after the last whole one, so a line
+// still being written is read again whole. A transcript is only appended to, so a refresh
 // reads just what was added -- a running session's transcript grows on every
 // turn, can run to tens of megabytes, and has a title line all the way
 // through. One that is smaller than the offset was replaced, and is read from
@@ -132,18 +132,24 @@ function titleIn(line) {
  * since nearly every byte is a turn or a tool result.
  */
 async function titleOf(file) {
+  // A transcript the same size as at the last read has nothing new, and is
+  // only stat'd: the page reads every five seconds while its column is open,
+  // and the listing can name dozens of sessions, nearly all of them finished.
+  let size;
+  try { ({ size } = await fs.stat(file)); } catch { return null; }
+  let held = titles.get(file);
+  if (held?.size === size) return held.title;
   let fh;
   try { fh = await fs.open(file, 'r'); } catch { return null; }
   try {
-    const { size } = await fh.stat();
-    let held = titles.get(file);
     if (!held || size < held.offset) held = { offset: 0, title: null };
     let { title } = held;
     // `carry` is the start of a line that has not ended yet, and starts at a
     // line's first byte; `pos` is the file offset just past it.
     let carry = Buffer.alloc(0);
     let pos = held.offset;
-    const buf = Buffer.alloc(1 << 20);
+    // No bigger than what is left to read: most reads are a turn's worth.
+    const buf = Buffer.alloc(Math.min(1 << 20, size - pos));
     while (pos < size) {
       const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, size - pos), pos);
       if (!bytesRead) break;
@@ -162,7 +168,7 @@ async function titleOf(file) {
       // Copied, since `buf` is overwritten by the next read.
       carry = Buffer.from(chunk.subarray(cut));
     }
-    titles.set(file, { offset: pos - carry.length, title });
+    titles.set(file, { offset: pos - carry.length, size, title });
     return title;
   } catch {
     // Unreadable partway: no title, and nothing cached, so the next read tries again.
@@ -202,7 +208,8 @@ async function sessionTitles(dir, prompts) {
 // after every Enter in the terminal (public/history.js), which is also every
 // answer to a permission prompt and every menu pick, and the file holds every
 // prompt from every project and is never pruned. A read that finds nothing
-// new costs a stat.
+// new costs a stat of it and one of each transcript the listing names
+// (titleOf), and opens no file.
 let parsed = null;
 
 /**
