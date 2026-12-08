@@ -94,7 +94,13 @@ term.open(document.getElementById('term-host'));
 // the switcher is there would take from a prompt), and Option+. types ≥, which
 // a prompt can spare. No browser, Claude Code or desktop takes Alt+. itself.
 // It fires from the terminal while the switcher is there to open, and the
-// pick hands the focus back to the terminal (picker.js).
+// pick hands the focus back to the terminal (picker.js). H for history, the
+// second Firefox letter taken, as V is and for the same reason: no letter is
+// left free of all of the above, and H costs only Firefox's Help menu on Linux
+// and Windows, which the keydown's preventDefault is expected to keep shut
+// (#128 and #127 again). Claude Code binds no Alt+H, and Option+H types ˙ on a
+// Mac, which nobody types into a prompt; so firing from the terminal whenever
+// there is a history, which is nearly always, costs the agent nothing.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. The
