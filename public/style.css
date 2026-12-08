@@ -1024,8 +1024,11 @@ main.diff-off #diff-wrap { display: none; }
 .pane > header button.where.flash { animation: tab-flash 0.6s ease-out 2; }
 /* What it says is the last stage (paintToggle in history.js), and the command
    in it is cut at a width: a plugin's can be long, and the bar's room is the
-   input's. `pre`, since the spaces between its parts are text. */
-#queue-history-toggle { display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; white-space: pre; }
+   input's. `pre`, since the spaces between its parts are text. The display is
+   kept off a hidden button: an ID selector outranks `[hidden]` and the
+   `header button[hidden]` rule below, and the ↺ is hidden for good under
+   --no-history or another agent. */
+#queue-history-toggle:not([hidden]) { display: inline-flex; align-items: baseline; font-variant-numeric: tabular-nums; white-space: pre; }
 #queue-history-toggle .stage { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; }
 #queue-history-toggle[aria-pressed="false"]:not(:hover) { color: var(--dim); }
 #queue-head { flex: none; padding: 10px 10px 8px; border-bottom: 1px solid var(--line); }
