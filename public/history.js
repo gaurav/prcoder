@@ -177,10 +177,11 @@ let failed = null;
 let loading = null;
 let again = false;
 let query = '';
-// The prompts that arrived with the last read that brought any, and until
-// when they are drawn as new.
-let fresh = new Set();
-let freshUntil = 0;
+// The prompts that arrived lately, each with when it stops being drawn as
+// new. Each has its own time, and a read adds to them rather than replacing
+// them: a second prompt a second after the first would otherwise end the
+// first one's tint at once, on the repaint that drew the second.
+const fresh = new Map();
 // The days folded shut, kept across repaints and not across a reload, as the
 // Issues tab's groups are. Everything after the second day starts closed: the
 // question is what happened today and last night, and the rest is there to
@@ -223,8 +224,9 @@ export function loadHistory(force = false) {
     listing = h.enabled ? h : { prompts: [], sessions: {}, read: now() };
     const added = before === null ? [] : listing.prompts.filter((p) => p.at > before);
     if (added.length) {
-      fresh = new Set(added.map(keyOf));
-      freshUntil = now() + NEW_FOR;
+      const t = now();
+      for (const [key, until] of fresh) if (until <= t) fresh.delete(key);
+      for (const p of added) fresh.set(keyOf(p), t + NEW_FOR);
       if (!shown) flashToggle();
     }
   }, (e) => {
@@ -392,7 +394,8 @@ function row(p) {
   const rest = command ? p.text.trimStart().slice(command.length) : p.text;
   const text = h('div', { className: 'text', title: opened.has(key) ? 'show less' : 'show the whole prompt' },
     command ? h('span', { className: 'cmd' }, command) : null, rest);
-  const isNew = fresh.has(key) && now() < freshUntil;
+  const until = fresh.get(key) ?? 0;
+  const isNew = now() < until;
   const li = h('li', { className: `item history${command ? ' command' : ''}${opened.has(key) ? ' open' : ''}${isNew ? ' new' : ''}` },
     h('span', { className: 'when', title: new Date(p.at).toLocaleString('en', { dateStyle: 'full', timeStyle: 'short' }) }, timeLabel(p.at)),
     text,
@@ -404,7 +407,7 @@ function row(p) {
   // animation from the beginning, so a key in the search box two seconds in
   // would give the tint three more. The delay, negative by the time already
   // gone, starts it where it had got to.
-  if (isNew) li.style.animationDelay = `${freshUntil - NEW_FOR - now()}ms`;
+  if (isNew) li.style.animationDelay = `${until - NEW_FOR - now()}ms`;
   text.onclick = () => {
     if (!getSelection()?.isCollapsed) return;
     if (opened.has(key)) opened.delete(key); else opened.add(key);

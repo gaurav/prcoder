@@ -2943,25 +2943,33 @@ test('the History column reads again every five seconds while it is open, and ma
   await p.clock.fastForward(5000);
   await p.waitForSelector('#queue-history .item.history.new');
   assert.deepEqual(await p.locator('#queue-history .item.history.new .text').allInnerTexts(), ['prompt 1'], 'only the one that arrived');
+  // A second prompt a second later, through the read after an Enter, adds to
+  // what is tinted: the first keeps the rest of its three seconds.
+  more(2);
+  await p.locator('#term-host textarea').press('Enter');
+  await p.clock.fastForward(1000);
+  await p.waitForSelector('#queue-history .item.history.new >> text=prompt 2');
+  assert.deepEqual(await p.locator('#queue-history .item.history.new .text').allInnerTexts(), ['prompt 2', 'prompt 1'],
+    'the first prompt is still tinted after the second arrives');
   // A key in the search box two seconds on rebuilds the row, which takes the
   // tint up two seconds in rather than from the start.
-  await p.clock.fastForward(2000);
+  await p.clock.fastForward(1000);
   await p.locator('#queue-history-search').fill('prompt');
-  const delay = await p.locator('#queue-history .item.history.new').evaluate((e) => parseFloat(e.style.animationDelay));
+  const delay = await p.locator('#queue-history .item.history.new', { hasText: 'prompt 1' }).evaluate((e) => parseFloat(e.style.animationDelay));
   assert.ok(delay <= -2000 && delay > -3000, `the tint picks up where it had got to, not from the start: ${delay}ms`);
   await p.locator('#queue-history-search').fill('');
-  n = await settled(n + 1);
+  n = await settled(n + 2);
   // Minimised: the timer stops. The ↺ keeps its own time from what is held:
   // no command was sent, so it is the age of the last prompt, and it moves.
   await p.locator('#queue-history-toggle').click();
   assert.equal(await p.locator('#queue-history-toggle').textContent(), '↺ 1m');
-  assert.match(await p.locator('#queue-history-toggle').getAttribute('title'), /\nLast prompt .+: prompt 1$/);
+  assert.match(await p.locator('#queue-history-toggle').getAttribute('title'), /\nLast prompt .+: prompt 2$/);
   await p.clock.fastForward(60_000);
   assert.equal(await p.locator('#queue-history-toggle').textContent(), '↺ 2m', 'the age moves');
   assert.equal(await settled(n), n, 'with no reads while it is minimised');
   // An Enter still has the file read, a second on, and what it finds flashes
   // the button.
-  more(2);
+  more(3);
   await p.locator('#term-host textarea').press('Enter');
   await p.clock.fastForward(1000);
   await p.waitForSelector('#queue-history-toggle.flash');
@@ -2973,7 +2981,7 @@ test('the History column reads again every five seconds while it is open, and ma
   assert.equal(await settled(n), n, 'still no reads while it is minimised');
   // Open again, in a page out of view: nothing, until it is back.
   await p.locator('#queue-history-toggle').click();
-  await p.waitForSelector('#queue-history .item.history >> text=prompt 2');
+  await p.waitForSelector('#queue-history .item.history >> text=prompt 3');
   assert.equal(await p.locator('#queue-history .item.history.new').count(), 0, 'no tint for a prompt that arrived while minimised');
   n = await settled(n + 1);
   const view = (state) => p.evaluate((s) => {
