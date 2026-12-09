@@ -32,7 +32,12 @@ test('a PRCODER_TEST_HALF that is neither half stops the suite at import', () =>
 // engine, since the bug is a browser outliving the teardown; skipped without
 // one. `spawn` in its own process group, not spawnSync: on a timeout the
 // whole group is killed, so a regression fails here rather than hanging too.
+// Playwright starts the browser in a process group of its own, out of reach
+// of that kill, but it still goes: it talks to Playwright over a pipe, and
+// quits when the killed half's end closes. POSIX only: Windows has no process
+// groups to kill.
 test('a half with no test matching the name pattern exits', { timeout: 120_000 }, async (t) => {
+  if (process.platform === 'win32') return t.skip('needs POSIX process groups');
   let chromium;
   try { ({ chromium } = await import('playwright')); } catch { /* not installed */ }
   if (!chromium || !existsSync(chromium.executablePath())) return t.skip('Chromium is not installed');
@@ -40,10 +45,13 @@ test('a half with no test matching the name pattern exits', { timeout: 120_000 }
   // run as one of its own.
   const { NODE_TEST_CONTEXT, ...env } = process.env;
   const child = spawn(process.execPath, ['--test', '--test-name-pattern=no test has this name',
-    fileURLToPath(new URL('./chromium-2.test.js', import.meta.url))], { env, detached: true, stdio: 'ignore' });
+    fileURLToPath(new URL('./chromium-2.test.js', import.meta.url))], { env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  child.stdout.on('data', (d) => (output += d));
+  child.stderr.on('data', (d) => (output += d));
   const timer = setTimeout(() => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } }, 60_000);
   const [code, signal] = await once(child, 'exit');
   clearTimeout(timer);
-  assert.equal(signal, null, 'killed after 60 s: the half never exited');
-  assert.equal(code, 0);
+  assert.equal(signal, null, `killed after 60 s: the half never exited\n${output}`);
+  assert.equal(code, 0, output);
 });
