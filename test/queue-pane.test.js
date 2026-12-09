@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stackOrder } from '../public/pr.js';
-import { TABS, counts, forClaude, refLabel, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS, fromTerminal } from '../public/items.js';
+import { TABS, counts, forClaude, refLabel, refKey, refState, stateWord, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS, fromTerminal } from '../public/items.js';
 import { stripFor, sourcesFor } from '../public/queue.js';
 
 const item = (over = {}) => ({ text: 't', done: false, issue: null, deleted: false, ...over });
@@ -130,6 +130,45 @@ test('the tag says PR for a pull request, and nothing for an issue or an unknown
   assert.equal(refLabel(item({ issue: 123, repo: 'cli/cli', kind: 'pull' })), 'PR cli/cli#123');
   assert.equal(refLabel(item({ issue: 91, kind: 'issue' })), '#91');
   assert.equal(refLabel(item({ issue: 91, kind: null })), '#91');
+});
+
+// The server files a state under the repo an item stores and the pane looks
+// it up under the same, so the two must agree whatever the spelling.
+test('a reference is keyed by its repo and number, case-blind, and by home when it names none', () => {
+  assert.equal(refKey(item({ issue: 91 }), 'Gaurav/PRCoder'), 'gaurav/prcoder#91');
+  assert.equal(refKey(item({ issue: 123, repo: 'CLI/cli' }), 'gaurav/prcoder'), 'cli/cli#123');
+  // No home yet (the first status has not landed) and no repo of its own.
+  assert.equal(refKey(item({ issue: 91 }), undefined), null);
+  assert.equal(refKey(item({ text: 'plain' }), 'gaurav/prcoder'), null);
+});
+
+test('a state is a colour and a word: open has no word, and a state not read is nothing', () => {
+  const pull = (o) => refState({ kind: 'pull', ...o });
+  const issue = (o) => refState({ kind: 'issue', ...o });
+  assert.deepEqual(pull({ state: 'OPEN' }), { cls: 'open', word: '', title: 'open' });
+  assert.deepEqual(pull({ state: 'OPEN', isDraft: true }), { cls: 'draft', word: 'draft', title: 'draft' });
+  assert.deepEqual(pull({ state: 'MERGED' }), { cls: 'done', word: 'merged', title: 'merged' });
+  assert.deepEqual(pull({ state: 'CLOSED' }), { cls: 'closed', word: 'closed', title: 'closed without merging' });
+  // isDraft stays true on a pull request closed as a draft: it is closed.
+  assert.equal(pull({ state: 'CLOSED', isDraft: true }).cls, 'closed');
+  assert.deepEqual(issue({ state: 'OPEN', stateReason: 'REOPENED' }), { cls: 'open', word: '', title: 'open' });
+  // An issue that was done is the done colour; one turned down is the closed one.
+  assert.deepEqual(issue({ state: 'CLOSED', stateReason: 'COMPLETED' }), { cls: 'done', word: 'closed', title: 'closed as completed' });
+  assert.deepEqual(issue({ state: 'CLOSED', stateReason: null }), { cls: 'done', word: 'closed', title: 'closed as completed' });
+  assert.deepEqual(issue({ state: 'CLOSED', stateReason: 'NOT_PLANNED' }), { cls: 'closed', word: 'closed', title: 'closed as not planned' });
+  assert.deepEqual(issue({ state: 'CLOSED', stateReason: 'DUPLICATE' }), { cls: 'closed', word: 'closed', title: 'closed as a duplicate' });
+  assert.deepEqual(refState({ missing: true }), { cls: '', word: '', title: 'not found on GitHub' });
+  for (const none of [undefined, null, {}, { state: null }, { state: 'WHATEVER' }]) assert.equal(refState(none), null);
+});
+
+// The PR pane's badge read isDraft first, so a pull request closed as a draft
+// said `draft` in its head for good.
+test('a pull request\'s state is one word, and merged or closed outranks draft', () => {
+  assert.equal(stateWord({ state: 'OPEN', isDraft: false }), 'open');
+  assert.equal(stateWord({ state: 'OPEN', isDraft: true }), 'draft');
+  assert.equal(stateWord({ state: 'CLOSED', isDraft: true }), 'closed');
+  assert.equal(stateWord({ state: 'MERGED', isDraft: true }), 'merged');
+  for (const none of [undefined, null, {}, { state: 'WHATEVER' }]) assert.equal(stateWord(none), null);
 });
 
 // The Issues tab's groups, in the owner's order (MILESTONES.md in

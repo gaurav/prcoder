@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
-import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems } from './github.js';
+import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, refStates, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems } from './github.js';
 import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
@@ -22,6 +22,7 @@ import { choosePr, githubPulls } from './choose.js';
 import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
 import { toggleTask, refs, wholeRef, resolveRef } from './public/tasks.js';
+import { TABS } from './public/items.js';
 import { grammars } from './public/diff.js';
 import { QUIT_CODE } from './public/ui.js';
 
@@ -346,6 +347,9 @@ const repaint = () => term.status(last
  * The queue's reference lookup is a GitHub round trip that reads and writes
  * nothing of prcoder's -- the item is saved by a later PUT, which does take
  * the lock -- so it does not hold up the poll, saves and ticks behind it. The
+ * states on the queue's tags are the same, read every minute while their tab
+ * is up: a read of the queue file, which is only ever replaced whole by a
+ * rename, and a round trip per repository. The
  * Issues tab's listing is the same and much longer: up to five pages of a
  * hundred issues with their bodies, on every visit to the tab. The PR pane's
  * list of milestones to pick from is the same and short, and so is the
@@ -359,7 +363,7 @@ const repaint = () => term.status(last
  * probe of each other working copy's prcoder, which can take its two seconds
  * over a port that never answers -- two seconds the poll should not wait out.
  */
-const UNLOCKED = new Set(['GET /api/whoami', 'GET /api/status', 'POST /api/queue/ref', 'GET /api/issues', 'POST /api/milestones', 'POST /api/milestone', 'POST /api/pulls', 'POST /api/history', 'GET /api/worktrees']);
+const UNLOCKED = new Set(['GET /api/whoami', 'GET /api/status', 'POST /api/queue/ref', 'POST /api/queue/states', 'GET /api/issues', 'POST /api/milestones', 'POST /api/milestone', 'POST /api/pulls', 'POST /api/history', 'GET /api/worktrees']);
 
 /**
  * Status polls that arrive while one is still waiting for the lock share it:
@@ -373,6 +377,32 @@ const poll = () => (queuedPoll ??= serial(() => {
   queuedPoll = null;
   return status();
 }));
+
+/**
+ * The states on a queue tab's tags (POST /api/queue/states), one read per tab
+ * at a time: two browser tabs, or a poll landing on a visit to the tab, share
+ * the read already on its way, as status polls share `queuedPoll`.
+ *
+ * Which references to ask about is read from the queue file here, not sent by
+ * the page, so nothing the page says reaches gh's arguments. Completed is
+ * asked newest first, as the tab lists it, so that past refStates' ceiling it
+ * is the oldest ticks that go unread. An item that names no repository is
+ * this one's, which only a file from before items stored links has; with the
+ * repository not known either, it is not asked about.
+ *
+ * With nothing to ask about, nothing is spawned: a queue of plain text never
+ * reaches GitHub, which test/queue-local.test.js holds it to.
+ */
+const STATE_TABS = new Set(['local', 'done']);
+const readingStates = {};
+const queueStates = (tab) => (readingStates[tab] ??= (async () => {
+  const home = info?.nameWithOwner;
+  const items = (await readQueue(repo, home)).filter(TABS[tab]).filter((i) => i.issue);
+  if (tab === 'done') items.sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
+  const asked = items.map((i) => ({ repo: i.repo ?? home, number: i.issue })).filter((r) => r.repo);
+  const { states, unchecked } = asked.length ? await refStates(repo, asked) : { states: {}, unchecked: null };
+  return { read: Date.now(), states, unchecked };
+})().finally(() => { readingStates[tab] = null; }));
 
 // What the Issues tab was last shown (GET /api/issues), for a route that acts
 // on one of its rows: numbers and milestones, without the bodies of up to 500
@@ -896,6 +926,10 @@ const routes = {
    *
    * The repo is GitHub's spelling from the answer, not the typed one, so a
    * `CLI/CLI#1` or a renamed repo is stored the way GitHub will link it.
+   *
+   * `state`, `isDraft` and `stateReason` are for the new item's tag, which is
+   * drawn in its state at once rather than at the next read of the states.
+   * The pane keeps them in memory; they are not part of the item it saves.
    */
   'POST /api/queue/ref': async ({ text }) => {
     let home, first, other, number, found;
@@ -917,7 +951,27 @@ const routes = {
       repo: canonical.toLowerCase() === home?.toLowerCase() ? null : canonical,
       kind: found.kind,
       title: found.title,
+      state: found.state,
+      isDraft: found.isDraft,
+      stateReason: found.stateReason,
     } };
+  },
+
+  /**
+   * The GitHub state of every issue and pull request the items on `tab` are
+   * about -- `local` or `done`, the two tabs that draw it on their tags -- as
+   * `{ read, states, unchecked }`: `states` keyed by refKey, as refStates
+   * returns it. The pane asks while that tab is showing and no oftener than
+   * REF_STATES_FRESH_FOR.
+   *
+   * A read, of the queue and of GitHub: nothing is ticked, moved or stored.
+   * GitHub not answering is a 200 with the reason in `unchecked` and no entry
+   * for what was not read, so the pane keeps the states it had: an error here
+   * would be a line in the server's terminal every minute someone is offline.
+   */
+  'POST /api/queue/states': ({ tab } = {}) => {
+    if (!STATE_TABS.has(tab)) throw new Error('states are read for the queue\'s local or done tab');
+    return queueStates(tab);
   },
 
   /**

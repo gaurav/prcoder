@@ -261,6 +261,14 @@ async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', be
     return below ? r.fulfill({ json: below }) : r.abort();
   });
   await p.route('**/api/queue', (r) => r.fulfill({ json: [] }));
+  // The states on the queue's tags. `**/api/queue` above does not match it,
+  // and unmocked it reaches the real route: this clone's own queue file, and
+  // real gh for whatever it refers to. Nothing read unless a test sets
+  // `p.states`; what was asked is kept on the page, as `belowAsked` is.
+  await p.route('**/api/queue/states', (r) => {
+    (p.statesAsks ??= []).push(r.request().postDataJSON());
+    return r.fulfill({ json: p.states ?? { read: 0, states: {}, unchecked: null } });
+  });
   await p.route('**/api/issues', (r) => r.fulfill({ json: EMPTY_ISSUES }));
   await p.route('**/api/milestones', (r) => r.fulfill({ json: MILESTONES }));
   // The viewer's read of one milestone, with what was asked kept on the page.
@@ -441,6 +449,10 @@ test('the PR #N tab holds the checklist, the mentions and what it closes, and co
   assert.deepEqual(await closes.evaluateAll((ls) => ls.map((l) => [l.classList.contains('closes'), l.querySelector('.text').textContent, l.querySelector('.grip')?.getAttribute('draggable') ?? null, l.querySelector('.tag').textContent])),
     [[true, 'Lock per route', null, '#8']]);
   assert.equal(await fresh.locator('[data-group="mentioned"] .item.closed .text').textContent(), 'An old one · closed');
+  // The tags take their state's colour and tooltip, as Local's do, and not
+  // the word: the title has already said it.
+  assert.deepEqual(await fresh.locator('[data-group="mentioned"] .item .tag').evaluateAll((ts) => ts.map((t) => [t.textContent, t.className, t.title])),
+    [['#7', 'tag issue open', 'open'], ['#9', 'tag issue done', 'closed as completed']]);
   // A fold closed stays closed across the poll's repaint.
   await fresh.locator('[data-group="closes"] summary').click();
   await fresh.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -3218,8 +3230,9 @@ test('adding from another tab stays on it and flashes Local', { skip }, async ()
 // A reference typed into the queue is looked up before it is added. This is
 // the pane's half: what it does with the route's answer, which is mocked here
 // with the shape POST /api/queue/ref gives (github.test.js has the lookup).
-async function refPage(answer, queue = []) {
-  const fresh = await newPage();
+async function refPage(answer, queue = [], { states = null, ...opts } = {}) {
+  const fresh = await newPage(opts);
+  if (states) fresh.states = { read: 0, states, unchecked: null };
   const typed = [];
   await fresh.routeWebSocket('**/pty', (ws) => ws.onMessage((m) => {
     const msg = JSON.parse(m);
@@ -3241,6 +3254,180 @@ async function refPage(answer, queue = []) {
   };
   return { fresh, add, typed, rows: () => fresh.locator('#queue-body .item') };
 }
+
+// isDraft stays true on a pull request closed while a draft, and the badge
+// read it first: #82's head said `draft`, in grey, where it is closed.
+test('a pull request closed while a draft says closed in its head, not draft', { skip }, async () => {
+  const p = await newPage({ st: { ...status, pr: { ...pr, state: 'CLOSED', isDraft: true } } });
+  assert.deepEqual(await p.locator('#pr-head .badge').first().evaluate((b) => [b.textContent, b.className]), ['closed', 'badge closed']);
+  await p.close();
+});
+
+// The state of what an item is about, on its tag: the pane's half, with
+// POST /api/queue/states mocked in the shape refStates gives (github.test.js
+// has the read, queue-local.test.js the route).
+const about = (issue, kind, o = {}) => ({ text: `item ${issue}`, done: false, issue, repo: null, kind, deleted: false,
+  issueUrl: `https://github.com/gaurav/prcoder/${kind === 'pull' ? 'pull' : 'issues'}/${issue}`, ...o });
+const there = (n) => `gaurav/prcoder#${n}`;
+// What was asked, once it settles on `want`: the asks happen in the page's own
+// time, and a test under a stopped clock cannot wait on the page for them.
+const asksAre = async (p, want) => {
+  const tabs = () => (p.statesAsks ?? []).map((a) => a.tab);
+  for (let n = 0; n < 150 && JSON.stringify(tabs()) !== JSON.stringify(want); n++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(tabs(), want);
+};
+
+test('a tag on Local is drawn in its reference\'s state: the badge\'s colours, and the word for all but open', { skip }, async () => {
+  const queue = [about(1, 'pull'), about(2, 'pull'), about(3, 'pull'), about(4, 'pull'), about(5, 'issue'), about(6, 'issue'),
+    about(7, 'issue'), about(8, 'issue'), about(9, 'pull', { repo: 'CLI/cli', issueUrl: 'https://github.com/CLI/cli/pull/9' })];
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), queue, { states: {
+    [there(1)]: { state: 'OPEN', isDraft: false, stateReason: null, kind: 'pull' },
+    [there(2)]: { state: 'OPEN', isDraft: true, stateReason: null, kind: 'pull' },
+    [there(3)]: { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' },
+    [there(4)]: { state: 'CLOSED', isDraft: true, stateReason: null, kind: 'pull' },
+    [there(5)]: { state: 'CLOSED', isDraft: false, stateReason: 'COMPLETED', kind: 'issue' },
+    [there(6)]: { state: 'CLOSED', isDraft: false, stateReason: 'NOT_PLANNED', kind: 'issue' },
+    [there(7)]: { missing: true },
+    // Nothing for #8: GitHub was not asked, or did not say. Keyed case-blind.
+    'cli/cli#9': { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' },
+  } });
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  const tags = await rows().locator('.tag').evaluateAll((all) => all.map((a) =>
+    [a.textContent, ['open', 'draft', 'done', 'closed'].filter((c) => a.classList.contains(c)).join(' '), a.title]));
+  assert.deepEqual(tags, [
+    ['PR #1', 'open', 'open'],
+    ['PR #2 · draft', 'draft', 'draft'],
+    ['PR #3 · merged', 'done', 'merged'],
+    ['PR #4 · closed', 'closed', 'closed without merging'],
+    ['#5 · closed', 'done', 'closed as completed'],
+    ['#6 · closed', 'closed', 'closed as not planned'],
+    ['#7', '', 'not found on GitHub'],
+    ['#8', '', ''],
+    ['PR CLI/cli#9 · merged', 'done', 'merged'],
+  ]);
+  // The state is in the tag, not in the words beside it, which are the owner's.
+  assert.deepEqual(await rows().locator('.text').allTextContents(), queue.map((i) => i.text));
+  // One pull request, one colour: the open tag is the PR pane's open badge.
+  const bg = (sel) => styleOf(fresh, sel, 'background-color');
+  assert.equal(await bg('#queue-body .item .tag.open'), await bg('#pr-head .badge.open'));
+  assert.equal(await bg('#queue-body .item .tag.done'), 'rgb(61, 42, 86)');
+  assert.equal(await bg('#queue-body .item .tag.closed'), 'rgb(77, 31, 36)');
+  // A draft is filled, which a tag with no state is not.
+  assert.notEqual(await bg('#queue-body .item .tag.draft'), await bg('#queue-body .item .tag.issue:not([title])'));
+  await asksAre(fresh, ['local']);
+  await fresh.close();
+});
+
+// The page's poll is every 60 s and the states are used for 30 (items.js), so
+// 61 s on is one poll and one read due.
+test('the states are asked for on Local and Completed only, and no oftener than they go stale', { skip }, async () => {
+  const merged = { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' };
+  const queue = [about(1, 'pull'), about(2, 'pull', { done: true, doneAt: 1000 })];
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), queue,
+    { clock: true, states: { [there(1)]: merged, [there(2)]: merged } });
+  const tab = (name) => fresh.locator('#queue-body .tab', { hasText: name }).click();
+  await asksAre(fresh, ['local']);
+  // On another tab a poll asks nothing.
+  await tab('Issues');
+  await fresh.clock.fastForward(61_000);
+  await asksAre(fresh, ['local']);
+  // Completed is asked on its first visit, and its tags are drawn the same.
+  await tab('Completed');
+  await asksAre(fresh, ['local', 'done']);
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  assert.deepEqual(await rows().locator('.tag').allTextContents(), ['PR #2 · merged']);
+  // Back on Local, whose states are a minute old by now.
+  await tab('Local');
+  await asksAre(fresh, ['local', 'done', 'local']);
+  // Both are fresh: going to and fro asks nothing.
+  await tab('Completed');
+  await tab('Local');
+  await fresh.clock.fastForward(10_000);
+  await asksAre(fresh, ['local', 'done', 'local']);
+  // And the next poll, on Local, reads Local's again.
+  await fresh.clock.fastForward(51_000);
+  await asksAre(fresh, ['local', 'done', 'local', 'local']);
+  await fresh.close();
+});
+
+test('a read GitHub did not answer leaves the tags as they were, and says nothing', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')],
+    { clock: true, states: { [there(1)]: { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' } } });
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  fresh.states = { read: 0, states: {}, unchecked: 'gaurav/prcoder: error connecting to api.github.com' };
+  await fresh.clock.fastForward(61_000);
+  await asksAre(fresh, ['local', 'local']);
+  // A failed request is the same as an answer with nothing in it.
+  await fresh.route('**/api/queue/states', (r) => {
+    fresh.statesAsks.push(r.request().postDataJSON());
+    return r.fulfill({ status: 500, json: { error: 'no' } });
+  });
+  await fresh.clock.fastForward(61_000);
+  await asksAre(fresh, ['local', 'local', 'local']);
+  assert.deepEqual(await rows().locator('.tag').allTextContents(), ['PR #1 · merged']);
+  // The toast may hold the page's own news (a reload's does); not this.
+  assert.doesNotMatch(await fresh.locator('#toast').textContent(), /api\.github\.com|^no$/);
+  await fresh.close();
+});
+
+// The states land on the tags in place. A repaint of the list would do it too,
+// and take the caret and the unsaved words with it.
+test('states arriving while an item is being edited change its tag and leave the edit alone', { skip }, async () => {
+  const state = (s) => ({ read: 0, unchecked: null, states: { [there(1)]: { state: s, isDraft: false, stateReason: null, kind: 'pull' } } });
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')], { clock: true, states: state('OPEN').states });
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  const text = rows().locator('.text');
+  await text.click();
+  await fresh.keyboard.press('End');
+  await fresh.keyboard.type(' and more');
+  fresh.states = state('MERGED');
+  await fresh.clock.fastForward(61_000);
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #1 · merged');
+  assert.equal(await text.textContent(), 'item 1 and more');
+  assert.ok(await text.evaluate((e) => document.activeElement === e), 'the item still has focus');
+  await fresh.keyboard.type('!');
+  assert.equal(await text.textContent(), 'item 1 and more!');
+  await fresh.close();
+});
+
+// The list is drawn before the page knows which repository it is in, when the
+// first status has not said: the rows are there, with nothing to key this
+// repository's references by. The states asked for once it does say have to
+// find those rows. Mocked suites gave the name at once, and the real server,
+// started on a branch with no pull request, did not (2026-12-06).
+test('rows drawn before the repository is known are drawn in their states once it is', { skip }, async () => {
+  const fresh = await newPage({ clock: true });
+  const queue = [about(3, 'pull'), about(9, 'issue', { repo: 'cli/cli', issueUrl: 'https://github.com/cli/cli/issues/9' })];
+  let home = null;
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: home, queue } }));
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
+  const merged = { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' };
+  fresh.states = { read: 0, unchecked: null, states: { [there(3)]: merged, 'cli/cli#9': { ...merged, kind: 'issue', state: 'CLOSED' } } };
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.pull');
+  // Nothing is asked while a reference's repository would be a guess.
+  await asksAre(fresh, []);
+  home = 'gaurav/prcoder';
+  await fresh.clock.fastForward(61_000);
+  await fresh.waitForSelector('#queue-body .item .tag.pull.done');
+  assert.deepEqual(await fresh.locator('#queue-body .item .tag').allTextContents(), ['PR #3 · merged', 'cli/cli#9 · closed']);
+  await asksAre(fresh, ['local']);
+  await fresh.close();
+});
+
+test('an item just added is drawn in the state its lookup read, without waiting for the states', { skip }, async () => {
+  const { fresh, add, rows } = await refPage(() => ({ json: { ref: {
+    whole: true, issue: 91, repo: null, kind: 'pull', title: 'Make the queue read references',
+    state: 'MERGED', isDraft: false, stateReason: null } } }));
+  await add('#91');
+  await fresh.waitForSelector('#queue-body .item .tag.pull.done');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #91 · merged');
+  // The state is the pane's to remember, not the item's to store.
+  const saved = await fresh.evaluate(() => fetch('/api/queue').then((r) => r.json()));
+  assert.deepEqual(Object.keys(saved[0]).filter((k) => /state|draft/i.test(k)), []);
+  await fresh.close();
+});
 
 // The arrow button's choice from the keyboard, for the item being typed: the
 // input is the one place bindKeys never fires, so this is the input's own key.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { rollup, linkedIssues, linksFrom, parsePrUrl, run, issueNumber, lf, setViewed, listPrs, loadPr, prHeads, branchPrs, lookupPrs, ownPrs, SEARCH_EVERY, UNREAD_FOR, pickPr, lookupRef, issueLinks, createIssue, repoIssues, setIssueMilestone, pullRequestFor, repoMilestones, repoPulls, pullRow, MERGE_WORD, milestoneItems } from '../github.js';
+import { rollup, linkedIssues, linksFrom, parsePrUrl, run, issueNumber, lf, setViewed, listPrs, loadPr, prHeads, branchPrs, lookupPrs, ownPrs, SEARCH_EVERY, UNREAD_FOR, pickPr, lookupRef, issueLinks, refStates, createIssue, repoIssues, setIssueMilestone, pullRequestFor, repoMilestones, repoPulls, pullRow, MERGE_WORD, milestoneItems } from '../github.js';
 import { taskLines } from '../public/tasks.js';
 import { withGh, ghArgs, ghCalls, unix } from './stub-gh.js';
 
@@ -154,6 +154,12 @@ const PARTIAL = JSON.stringify({
         url: 'https://github.com/gaurav/prcoder/pull/27', state: 'OPEN', updatedAt: '2026-09-27T04:50:06Z' },
       i86: { __typename: 'Issue', title: 'Drive the diff pane',
         url: 'https://github.com/gaurav/prcoder/issues/86', state: 'CLOSED' },
+      // As GitHub answered on 2026-12-05, once the query asked for isDraft and
+      // stateReason: a pull request closed while still a draft keeps isDraft.
+      i82: { __typename: 'PullRequest', title: '[parked] Carry queue items in the PR description',
+        url: 'https://github.com/gaurav/prcoder/pull/82', state: 'CLOSED', isDraft: true, updatedAt: '2026-10-15T19:06:31Z' },
+      i16: { __typename: 'Issue', title: 'Let Claude Code tell prcoder the PR has changed',
+        url: 'https://github.com/gaurav/prcoder/issues/16', state: 'OPEN', stateReason: null, updatedAt: '2026-10-08T23:07:36Z' },
     },
   },
   errors: [{ type: 'NOT_FOUND', path: ['repository', 'i999999'] }],
@@ -162,11 +168,27 @@ const PARTIAL = JSON.stringify({
 test('what resolved survives a NOT_FOUND on what did not, pull request URL and all', () => {
   assert.deepEqual(linksFrom(PARTIAL), new Map([[27, {
     title: 'Make the queue your own list', url: 'https://github.com/gaurav/prcoder/pull/27',
-    state: 'OPEN', kind: 'pull', updatedAt: '2026-09-27T04:50:06Z',
+    state: 'OPEN', isDraft: false, stateReason: null, kind: 'pull', updatedAt: '2026-09-27T04:50:06Z',
   }], [86, {
     title: 'Drive the diff pane', url: 'https://github.com/gaurav/prcoder/issues/86',
-    state: 'CLOSED', kind: 'issue', updatedAt: null,
+    state: 'CLOSED', isDraft: false, stateReason: null, kind: 'issue', updatedAt: null,
+  }], [82, {
+    title: '[parked] Carry queue items in the PR description', url: 'https://github.com/gaurav/prcoder/pull/82',
+    state: 'CLOSED', isDraft: true, stateReason: null, kind: 'pull', updatedAt: '2026-10-15T19:06:31Z',
+  }], [16, {
+    title: 'Let Claude Code tell prcoder the PR has changed', url: 'https://github.com/gaurav/prcoder/issues/16',
+    state: 'OPEN', isDraft: false, stateReason: null, kind: 'issue', updatedAt: '2026-10-08T23:07:36Z',
   }]]));
+});
+
+// Each field exists on one of the two types only, so each is asked for inside
+// its own fragment: `isDraft` on an Issue fails the whole query.
+test('the query asks a pull request whether it is a draft and an issue why it closed', { skip: unix }, async () => {
+  const args = await ghArgs(() => issueLinks(os.tmpdir(), 'https://github.com/o/r/pull/7', [27]));
+  const query = args.find((a) => a.startsWith('query='));
+  assert.match(query, /on Issue \{[^}]*\bstateReason\b[^}]*\}/);
+  assert.match(query, /on PullRequest \{[^}]*\bisDraft\b[^}]*\}/);
+  assert.doesNotMatch(query, /on Issue \{[^}]*\bisDraft\b/);
 });
 
 // `#1000000000000000000000` went into the query as `i1e+21`, and one alias that
@@ -346,7 +368,7 @@ test('a typed reference is looked up, and says why when GitHub has no such thing
     assert.deepEqual(await lookupRef(os.tmpdir(), 'GAURAV', 'PRCoder', 60), {
       title: 'Move checks into a Checks tab and the repository into the links row, and mark finished tabs with a green ✓ circle',
       url: 'https://github.com/gaurav/prcoder/pull/60',
-      state: 'MERGED', kind: 'pull', updatedAt: '2026-09-27T23:23:09Z', repo: 'gaurav/prcoder',
+      state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull', updatedAt: '2026-09-27T23:23:09Z', repo: 'gaurav/prcoder',
     });
   });
   await withGh(answering(answers.number, 1), () => assert.rejects(lookupRef(os.tmpdir(), 'gaurav', 'prcoder', 99999),
@@ -366,6 +388,65 @@ test('a typed reference reaches GitHub as variables, not inside the query', { sk
   assert.equal(args[args.indexOf('repo=x"){ viewer') - 1], '-f');
   assert.ok(args.find((a) => a.startsWith('query=')).includes('issueOrPullRequest(number:7)'));
   assert.ok(args.find((a) => a.startsWith('query=')).includes('nameWithOwner'));
+});
+
+// What gh printed on 2026-12-05 for #16, #82 and #999999 of this repo in one
+// query, exit 1: the two that exist, a null for the one that does not, and a
+// NOT_FOUND naming its alias. Titles shortened.
+const mixed = `{"data":{"repository":{"nameWithOwner":"gaurav/prcoder","i16":{"__typename":"Issue","title":"Let Claude Code tell","url":"https://github.com/gaurav/prcoder/issues/16","state":"OPEN","stateReason":null,"updatedAt":"2026-10-08T23:07:36Z"},"i82":{"__typename":"PullRequest","title":"[parked] Carry queue items","url":"https://github.com/gaurav/prcoder/pull/82","state":"CLOSED","isDraft":true,"updatedAt":"2026-10-15T19:06:31Z"},"i999999":null}},"errors":[{"type":"NOT_FOUND","path":["repository","i999999"],"locations":[{"line":1,"column":411}],"message":"Could not resolve to an issue or pull request with the number of 999999."}]}`;
+const ref = (repo, number) => ({ repo, number });
+
+test('the states of a queue\'s references: read, missing, and keyed case-blind', { skip: unix }, async () => {
+  await withGh(answering(mixed, 1), async () => {
+    assert.deepEqual(await refStates(os.tmpdir(), [ref('Gaurav/PRCoder', 16), ref('gaurav/prcoder', 82), ref('gaurav/prcoder', 999999)]), {
+      states: {
+        'gaurav/prcoder#16': { state: 'OPEN', isDraft: false, stateReason: null, kind: 'issue' },
+        'gaurav/prcoder#82': { state: 'CLOSED', isDraft: true, stateReason: null, kind: 'pull' },
+        'gaurav/prcoder#999999': { missing: true },
+      },
+      unchecked: null,
+    });
+  });
+  // A repository GitHub has none of: every number asked of it is missing.
+  await withGh(answering(answers.repo, 1), async () => {
+    assert.deepEqual(await refStates(os.tmpdir(), [ref('gaurav/nope', 1), ref('gaurav/nope', 2)]),
+      { states: { 'gaurav/nope#1': { missing: true }, 'gaurav/nope#2': { missing: true } }, unchecked: null });
+  });
+});
+
+// The difference from issueLinks, which takes all of these for nothing found:
+// read every minute, that would strip every tag whenever the network blinked.
+test('no answer about a reference is no entry for it, and a reason', { skip: unix }, async () => {
+  const none = async (script) => withGh(() => script, () => refStates(os.tmpdir(), [ref('o/r', 1)]));
+  assert.deepEqual(await none(`echo 'error connecting to api.github.com' >&2\nexit 1`),
+    { states: {}, unchecked: 'o/r: error connecting to api.github.com' });
+  // JSON, but with no repository in it and no NOT_FOUND to say why.
+  for (const out of ['{}', '{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}', '{"data":{"repository":null}}', '[]', '']) {
+    const { states, unchecked } = await none(`cat <<'JSON'\n${out}\nJSON\nexit 1`);
+    assert.deepEqual(states, {}, out);
+    assert.match(unchecked, /^o\/r: /, out);
+  }
+  // A null alias with no NOT_FOUND of its own is not known to be missing.
+  const forbidden = `{"data":{"repository":{"i1":null}},"errors":[{"type":"FORBIDDEN","path":["repository","i1"]}]}`;
+  assert.deepEqual(await none(`cat <<'JSON'\n${forbidden}\nJSON\nexit 1`), { states: {}, unchecked: null });
+});
+
+test('references are asked about a repository at a time, fifty to a call, up to a ceiling', { skip: unix }, async () => {
+  const numbersOf = (call) => [...call.find((a) => a.startsWith('query=')).matchAll(/\bi(\d+): /g)].map(([, n]) => Number(n));
+  const refs = [...Array.from({ length: 51 }, (_, i) => ref('o/r', i + 1)), ref('Other/Repo', 7), ref('o/r', 1)];
+  const { calls } = await ghCalls("echo '{}'", () => refStates(os.tmpdir(), refs));
+  const byRepo = Map.groupBy(calls, (c) => c.find((a) => a.startsWith('repo=')));
+  assert.deepEqual(byRepo.get('repo=r').map((c) => numbersOf(c).length).sort(), [1, 50]);
+  assert.deepEqual(byRepo.get('repo=repo').map(numbersOf), [[7]]);
+  // Owner and name go as variables, as lookupRef's do.
+  for (const c of calls) assert.equal(c[c.findIndex((a) => a.startsWith('owner=')) - 1], '-f');
+  // 250 in, 200 asked about, the first 200.
+  const many = await ghCalls("echo '{}'", () => refStates(os.tmpdir(), Array.from({ length: 250 }, (_, i) => ref('o/r', i + 1))));
+  assert.deepEqual(many.calls.flatMap(numbersOf).sort((a, b) => a - b), Array.from({ length: 200 }, (_, i) => i + 1));
+  // Nothing worth asking is no call: no repo, a repo that is not owner/name, no real number.
+  const nothing = await ghCalls("echo '{}'", () => refStates(os.tmpdir(),
+    [ref(null, 1), ref('just-a-name', 1), ref('o/r/x', 1), ref('o/r', 0), ref('o/r', 1e21), ref('o/r', 1.5), null]));
+  assert.deepEqual([nothing.out, nothing.calls], [{ states: {}, unchecked: null }, []]);
 });
 
 // The repository's open issues and milestones, as GitHub answered for
