@@ -417,6 +417,26 @@ test('the queue\'s PR #N tab names each box by its line, and its ▶ types the l
   await fresh.close();
 });
 
+// Alt+P, I and L press the queue's PR #N, Issues and Local tabs from the
+// page, but never from the terminal, where Claude Code's prompt switches model
+// with Alt+P.
+test('Alt+P, Alt+I and Alt+L switch the queue\'s tab, except from the terminal', { skip }, async () => {
+  const fresh = await newPage();
+  const prTab = fresh.locator('#queue-body .tab[data-tab="pr"]');
+  await prTab.waitFor();
+  await fresh.locator('#term-host textarea').focus();
+  await fresh.keyboard.press('Alt+KeyP');
+  assert.equal(await fresh.locator('#queue-body .tab.on[data-tab="pr"]').count(), 0, 'the terminal keeps Alt+P');
+  await fresh.locator('#term-host textarea').evaluate((t) => t.blur());
+  await fresh.keyboard.press('Alt+KeyP');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="pr"]');
+  await fresh.keyboard.press('Alt+KeyI');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="issues"]');
+  await fresh.keyboard.press('Alt+KeyL');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="local"]');
+  await fresh.close();
+});
+
 // The PR #N tab is everything the description points at, in three folds: the
 // checklist, the mentions as the Issues tab draws them, and the issues it
 // closes, dimmed and with nothing to drag. Its count is the unticked boxes

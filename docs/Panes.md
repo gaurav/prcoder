@@ -74,6 +74,9 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+R | types the pull request's URL into the coding agent's prompt, unsent; copies it   | the branch has a pull request                    |
 | Alt+Q | presses the queue's ⤓: adds the text selected in the coding agent pane to Local | the coding agent pane has text selected          |
 | Alt+H | presses the queue's ↺: opens the History column, or minimises it                | there is a prompt history to read                |
+| Alt+L | switches the queue to its Local tab, unfolding the queue if it is folded         | never                                            |
+| Alt+I | switches the queue to its Issues tab, likewise                                   | never                                            |
+| Alt+P | switches the queue to its PR #N tab, likewise, when there is one                 | never                                            |
 | Alt+. | opens the pull request switcher with the caret in its search field               | the switcher is there: no uncommitted work, or the branch has pull requests of its own to pick between |
 | Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
@@ -87,6 +90,8 @@ deleted one, Alt+J with no pull request -- the key goes to the agent as if it we
 The column is the whole test, not whether this press would change anything: Alt+J on the last
 file and Alt+K on the first do nothing, and the agent does not get them either, since a step that
 runs off the end of the list is still a step, and typing ∆ or ESC j into the prompt is worse.
+Alt+L, Alt+I and Alt+P, the queue's tabs, are the keys that never fire from the terminal: Claude
+Code's prompt switches model with Alt+P, and Option+I starts an accent on a Mac.
 
 Alt+J, Alt+K and Alt+X open a file the way a click does: the diff unfolds, and the row scrolls
 into view if the Files tab is showing. They also open the group and directory the row is in, if
