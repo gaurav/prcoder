@@ -308,12 +308,25 @@ async function openFile(p, path = 'evil.js') {
     && document.querySelectorAll('#diff-body .dl').length > 0, path);
 }
 
-before(async () => {
+// What before() is doing, for after() to wait on: when the name pattern
+// matches no test in this file, `node:test` runs the after hooks without
+// waiting for an async before() to finish. after() then found no browser and
+// a server not yet listening, closed nothing, and before() went on to start
+// both: the process never exited, and printed nothing (#230). Seen in Node
+// 26.13 and 26.14; 22 and 24, which package.json's engines also allow, are
+// unchecked. The wait can go once nodejs/node#68092 is fixed in every Node
+// those engines allow (#239, which has a file that shows whether a Node has
+// the bug, and what else to change when the wait goes).
+let starting = null;
+before(() => (starting = start()));
+async function start() {
   if (skip) return;
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   // The drivers' way round macOS 27 keeping a terminal-launched Firefox out of
-  // its own app data (tools/driver.mjs); #80 is when it comes out.
-  browser = await engine.launch(engineName === 'firefox' ? { env: { ...process.env, ...firefoxEnv() } } : {});
+  // its own app data (tools/driver.mjs); #80 is when it comes out. The timeout
+  // is what bounds after()'s wait on this: a launch that stalls fails before()
+  // in a minute, rather than holding both hooks for Playwright's default three.
+  browser = await engine.launch({ timeout: 60_000, ...(engineName === 'firefox' ? { env: { ...process.env, ...firefoxEnv() } } : {}) });
   // The shared page is the first half's: a test after secondHalf() that
   // reaches for it fails, saying where it has to go, rather than passing on
   // a page none of the tests before it has touched. Such a test passes in a
@@ -321,10 +334,12 @@ before(async () => {
   page = half === '2'
     ? new Proxy({}, { get(_, key) { throw new Error(`page.${String(key)}: the shared page is the first half's; move this test above secondHalf(), or open a page of its own with newPage()`); } })
     : await newPage();
-});
+}
 
-// Without both, `node --test` never exits.
+// Without both, `node --test` never exits. A before() that failed is its own
+// test failure, so here it only means closing whatever it got as far as.
 after(async () => {
+  await starting?.catch(() => {});
   await browser?.close();
   if (server.listening) await new Promise((res) => server.close(res));
 });
