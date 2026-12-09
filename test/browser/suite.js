@@ -2902,6 +2902,12 @@ test('the History column lists what was sent by day and session, and the last pr
   await p.keyboard.press('Alt+KeyH');
   assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
   assert.equal(await p.locator('#queue-history').isVisible(), true);
+  // Minimised from a row's button, the focus moves to the ↺ rather than
+  // staying on a button that is no longer shown.
+  await p.locator('#queue-history .item.history button').first().focus();
+  await p.keyboard.press('Alt+KeyH');
+  assert.equal(await p.locator('#queue-history').isVisible(), false);
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'queue-history-toggle', 'the focus is on the ↺');
   await p.close();
 });
 

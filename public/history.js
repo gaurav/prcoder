@@ -84,12 +84,18 @@ export function setHistoryOn(on) {
  * none` and starts when its element is shown, so a row painted `new` while
  * the column was minimised would take the tint whenever the column was next
  * opened, however much later. Repainted, it is new only if it still is.
+ *
+ * Minimising moves the focus to the ↺ first when it is inside the column --
+ * a row's ▶ ↓ ⧉ or the ⟳, where Alt+H fires -- since an element under
+ * `display: none` keeps no focus: the next key would go nowhere, and a
+ * screen reader would announce nothing.
  */
 export function showHistory(on = !shown) {
   if (!there) return;
   const opening = !!on && !shown;
   shown = !!on;
   setPref(SHOWN_KEY, shown ? 'on' : 'off');
+  if (!shown && column().contains(document.activeElement)) toggle().focus();
   place();
   if (opening) paintHistory();
   watch();
