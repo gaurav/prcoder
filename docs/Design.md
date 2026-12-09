@@ -293,7 +293,7 @@ block). Every mechanism that would close it — a `--settings` JSON carrying a h
 to take rather than a patch to write.
 
 **What prcoder reads of Claude Code's own files, and why it reads rather than records.** The queue
-pane's History tab -- what you sent the agent, with when -- is for coming back after a break and
+pane's History column -- what you sent the agent, with when -- is for coming back after a break and
 not knowing whether the tests are written or `/code-review` has been run, and Claude Code has no
 scrollbar to find out with. The first design was for prcoder to capture it: a `UserPromptSubmit`
 hook through `--settings`, or the keystrokes into the PTY reassembled into lines. Neither was
@@ -306,9 +306,26 @@ not published, so the reader checks each and skips what it does not recognise. I
 default because it makes no new record: the file is already on the machine, written by the agent
 the user chose to run, and prcoder shows it to the same user on the same machine, less the pasted
 text. `--no-history` and `PRCODER_NO_HISTORY` are for anyone who would rather it did not, and
-Claude Code's own `CLAUDE_CODE_SKIP_PROMPT_HISTORY` hides the tab too, since under it the file
+Claude Code's own `CLAUDE_CODE_SKIP_PROMPT_HISTORY` hides the column too, since under it the file
 stops. The agent's name is the other switch: the file is Claude Code's, so another agent (#30) has
-no tab until it has a record of its own to read.
+no column until it has a record of its own to read.
+
+**Why History is a column beside the queue's tabs, and why only an open one is polled.** In use it
+turned out to be less a thing to visit after a break than the running account of a pull request's
+round -- write, `/clear`, review, fix, wrap -- since it is the session seen as only what was typed,
+which the terminal's own scrollback buries. That is read together with Local, what is next, so it
+sits beside the tabs rather than among them, where showing one hid the other; on the right, where a
+list of short rows leaves the pane empty, as the diff's outline sits beside the diff. A column
+across the whole page, opposite the pull request pane, would have taken width from the terminal
+for a list this narrow. The header's ↺ minimises it, and that one control is also the answer to
+"is this wanted now?": open, in a page in view, the file is read every five seconds; minimised,
+only after a prompt sent from the page. So there is no setting for the rate and no timer behind a
+column nobody is looking at. The read can be that frequent because one that finds nothing new is a
+`stat` of the history file and of each transcript it names, with no file opened, and a few bytes
+back: the page says which listing it holds (`have`) and is
+told `unchanged`. The button itself says the last slash command, its age and the prompts since,
+rather than a count of the day's prompts: the stages of a round are mostly commands, so the last
+one is most of the answer to "where was I?", and it is there with the column minimised.
 
 **The pane shows what is checked out.** The pull request pane only ever shows a pull request of
 the branch the working copy is on, and changes when the branch does: the switcher, `prcoder

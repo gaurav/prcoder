@@ -59,7 +59,8 @@ is the page's ⟳: a poll that also searches for the branch's pull requests,
 where `GET` reads the ones `.prcoder/prs.json` remembers by URL. A page load
 also reads, with no tab clicked, `/api/history`, the last `/api/pulls`
 listing and `/api/worktrees` at once, and `/api/issues` about three seconds
-after the first status, for the tabs' counts; a `PRCODER_VERBOSE=2` log shows
+after the first status, for the tabs' counts, and then `/api/history` again
+every five seconds while the History column is open, which it is by default; a `PRCODER_VERBOSE=2` log shows
 all four.
 
 ## Verifying a change
@@ -120,13 +121,13 @@ Two rules for them, and for any script after them:
   cursor probe a real session sends. `/bin/cat` is enough for the terminal half
   only -- anything that reads the PTY's timing passes against it for the wrong
   reason (tools/CLAUDE.md).
-- **Point `CLAUDE_CONFIG_DIR` at a fixture.** The queue's History tab and the
+- **Point `CLAUDE_CONFIG_DIR` at a fixture.** The queue's History column and the
   Claude pane's last-prompt notice read Claude Code's own `history.jsonl`,
   the owner's real prompts, and a screenshot would carry them. `serverEnv` in
   `tools/driver.mjs` sets the variable to a made-up history `claudeConfig`
   writes under `data/claude-config/<port>/` and removes on exit; a server
   started by hand for the owner's own look should read the real one, and
-  `--no-history` turns the tab off.
+  `--no-history` turns the column off.
 
   `tools/tui-probe.mjs` breaks both on purpose: what it checks is the real
   agent's screen, which needs your login. It starts no server, kills its one

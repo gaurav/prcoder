@@ -25,3 +25,7 @@ before `cwd`, so under a hook a throwaway repo's commands land in the clone the
 suite was run from: on 2026-10-14 that rewrote `origin`, renamed the checked-out
 branch and committed to it. To try a test under such a variable, point it at a
 bare repo made in `data/`, never at this one.
+
+A test run that has printed nothing for a minute is hung, not slow: don't
+wait it out. "A run that prints nothing" in `docs/Verifying.md` says what to
+check and capture before stopping it.
