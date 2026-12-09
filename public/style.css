@@ -911,7 +911,7 @@ a { color: var(--accent); }
 #diff header .sep { color: var(--dim); margin: 0 2px; }
 /* 14px to match the terminal under it (app.js sets xterm to 14), which is the
    other monospace pane and the one this is read against. */
-#diff-body { font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 0; }
+#diff-body { --pad: 6px; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: var(--pad) 0; }
 /* `max-content`: a block div is as wide as the pane, not as its line, so the
    +/- tint used to stop at the first viewport's edge once a wide diff was
    scrolled right. `min-width` keeps a short line's tint reaching the edge. */
@@ -946,12 +946,22 @@ a { color: var(--accent); }
 #diff-outline-hide:hover { color: var(--fg); }
 /* Nothing to point at for a whole-file diff: the outline hides itself, and the
    line and its ±3px of grab area would otherwise be left behind in mid-air.
-   Hidden by its ✕ is the same two elements; the header's Outline button is the
-   way back, and shows only when there is an outline to bring back. */
+   Hidden is the same two elements, and is how every file opens until the
+   header's Outline button is pressed; its ✕ hides it again. The button shows
+   only when there is an outline to show. */
 #diff-main:has(#diff-outline:empty) :is(#diff-side, #gut-outline),
 #diff.outline-off :is(#diff-side, #gut-outline) { display: none; }
 #diff > header #diff-outline-show { display: none; font-size: 12px; }
 main:not(.diff-off) #diff.outline-off:has(#diff-outline:not(:empty)) > header #diff-outline-show { display: inline; }
+/* How many hunks the closed outline holds: a small raised number in the dim
+   colour, since it is a hint about the file and not something to act on. Not
+   the queue's filled .count pill, which is as loud as the label beside it, and
+   not "(2)", which the tabs use for progress. line-height: 0 keeps a raised
+   glyph from growing the header. */
+#diff-outline-n {
+  font-size: .75em; vertical-align: super; line-height: 0; margin-left: 2px;
+  color: var(--dim); font-variant-numeric: tabular-nums;
+}
 /* Folded, the bar keeps what is about the file -- path, viewed, the links out
    -- and loses the two that act on a body that is not shown. Outline's show
    rule above carries the same condition, since its :has() outranks a hide. */
@@ -975,14 +985,30 @@ main.diff-off #diff-wrap { display: none; }
 #diff > header #diff-wrap { font-size: 12px; padding: 0 6px; border-radius: 3px; }
 #diff > header #diff-wrap[aria-pressed="true"] { color: var(--bg); background: var(--accent); }
 #diff-outline button {
-  display: block; width: 100%; max-width: 100%; text-align: left; background: none; border: 0; cursor: pointer;
+  display: flex; align-items: baseline; gap: 10px; width: 100%; max-width: 100%; text-align: left; background: none; border: 0; cursor: pointer;
   font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dim); padding: 2px 10px;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap;
 }
+/* The name gives way, with an ellipsis; the line it starts at and its counts
+   do not, since they are what tells two hunks of one function apart. */
+#diff-outline .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#diff-outline .nums { flex: none; display: flex; gap: 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
 #diff-outline button:hover { color: var(--fg); }
 .dl.add { color: #9ae6b4; background: #1f4d2e33; }
 .dl.del { color: var(--fail); background: #4d1f2433; }
 .dl.hunk { color: var(--accent); margin-top: 4px; }
+/* A hunk's header in a diff with more than one stays at the top of the body
+   while its hunk scrolls under it, so the function being read is still named
+   a screen into it, as an editor pins the enclosing scope. Every header is
+   pinned at the same place and a later one is drawn over an earlier, so the
+   one showing is the hunk the top of the body is in. The gap above it is
+   padding here, not the margin: a pinned row's margin would be a strip of
+   the scrolling lines showing over it. So would the body's own padding, which
+   a pinned row is measured from the inside of: hence the negative top. */
+.dl.head {
+  position: sticky; top: calc(-1 * var(--pad)); z-index: 1; margin-top: 0; padding-top: 4px;
+  background: var(--panel); box-shadow: 0 1px 0 var(--line);
+}
 /* Token colours for a highlighted NEW file (highlightLines in diff.js). The
    classes are prcoder's own `tok-` names, not Prism's, so nothing else on the
    page can pick them up; a token with no rule here reads in the body colour. */
