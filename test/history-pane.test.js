@@ -68,6 +68,9 @@ test('a prompt that starts with a slash command is marked by that command', () =
   assert.equal(commandOf('/wrap\nand then some'), '/wrap');
   assert.equal(commandOf('/plugin:skill args'), '/plugin:skill');
   assert.equal(commandOf('fix /tmp/thing'), null);
+  assert.equal(commandOf('/Users/me/shot.png what is this?'), null, 'a path is not the command /Users');
+  assert.equal(commandOf('/tmp/thing'), null);
+  assert.equal(commandOf('/tmp'), '/tmp');
   assert.equal(commandOf('/ not a command'), null);
   assert.equal(commandOf('//comment'), null);
   assert.equal(commandOf(''), null);
@@ -107,6 +110,9 @@ test('historyStage is the newest slash command sent here, and what followed it',
   const mixed = historyStage([p('/wrap', 0, 'data/wt-1'), p('typed here', 1), p('/simplify', 2)]);
   assert.deepEqual([mixed.command, mixed.since, mixed.last.text], ['/simplify', 1, 'typed here']);
   assert.deepEqual(historyStage([p('one', 0), p('two', 1)]), { command: null, text: null, at: null, since: 2, last: p('one', 0) });
+  // A dragged-in file is not a stage.
+  const path = historyStage([p('/Users/me/err.png why does this fail', 0), p('/code-review', 1)]);
+  assert.deepEqual([path.command, path.since], ['/code-review', 1], 'a prompt that starts with a path is not a command');
   assert.equal(historyStage([p('/wrap', 0, 'data/wt-1')]), null);
   assert.equal(historyStage([]), null);
 });

@@ -333,10 +333,14 @@ export function byDay(prompts, now = Date.now()) {
 
 /**
  * The slash command a prompt starts with, `/code-review`, or null: what the
- * tab marks, since "did I review this yet" is answered by seeing one. A path
- * typed on its own, `/tmp`, is marked too, which costs nothing.
+ * tab marks, since "did I review this yet" is answered by seeing one. The
+ * name has to end at a space or the end of the prompt, so a prompt that
+ * starts with a path -- a file dragged into the terminal,
+ * `/Users/me/shot.png what is this?` -- is not taken for the command
+ * `/Users`, which would also make it the ↺'s stage (historyStage). A path
+ * typed on its own, `/tmp`, is still marked, which costs nothing.
  */
-export const commandOf = (text) => /^\/[A-Za-z][\w:-]*/.exec(String(text ?? '').trimStart())?.[0] ?? null;
+export const commandOf = (text) => /^\/[A-Za-z][\w:-]*(?=\s|$)/.exec(String(text ?? '').trimStart())?.[0] ?? null;
 
 /**
  * Whether a prompt held a paste: Claude Code's history keeps it as a
