@@ -364,7 +364,9 @@ const SETTINGS = new Set(['/model', '/fast', '/config', '/help', '/status', '/co
  * Where the work has got to, for the History column's button: the newest
  * slash command sent from the working copy itself (`command`, the whole
  * prompt as `text`, sent `at`), how many prompts followed it (`since`), and
- * the newest prompt of all (`last`). A pull request's round is mostly
+ * the newest prompt (`last`): the newest of those counted in `since` when
+ * there are any, so the hover never quotes a `/exit` after "2 prompts
+ * since", and otherwise the newest of all. A pull request's round is mostly
  * commands -- /clear, /code-review, /wrap -- so the last one says which part
  * of it this is, and the count says how much fixing has gone on since.
  * `command` is null when none has been sent, and the answer is null when
@@ -378,7 +380,7 @@ export function historyStage(prompts) {
   const work = here.filter((p) => !SETTINGS.has(commandOf(p.text)));
   const n = work.findIndex((p) => commandOf(p.text));
   const stage = n < 0 ? null : work[n];
-  return { command: stage ? commandOf(stage.text) : null, text: stage?.text ?? null, at: stage?.at ?? null, since: n < 0 ? work.length : n, last: here[0] };
+  return { command: stage ? commandOf(stage.text) : null, text: stage?.text ?? null, at: stage?.at ?? null, since: n < 0 ? work.length : n, last: n > 0 ? work[0] : here[0] };
 }
 
 /** How long ago, in as few letters as say it: `now`, `5m`, `2h`, `3d`. */

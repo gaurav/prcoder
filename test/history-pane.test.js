@@ -106,6 +106,8 @@ test('historyStage is the newest slash command sent here, and what followed it',
   assert.equal(historyStage([p('/clear', 0), p('/code-review', 1)]).since, 0);
   const left = historyStage([p('/exit', 0), p('/model opus', 1), p('/wrap', 2)]);
   assert.deepEqual([left.command, left.since, left.last.text], ['/wrap', 0, '/exit'], 'leaving is not a stage, though it is the last prompt');
+  const exited = historyStage([p('/exit', 0), p('fix B', 1), p('fix A', 2), p('/code-review', 3)]);
+  assert.deepEqual([exited.since, exited.last.text], [2, 'fix B'], 'the last prompt quoted is one of those counted');
   // A worktree's session is another pull request's.
   const mixed = historyStage([p('/wrap', 0, 'data/wt-1'), p('typed here', 1), p('/simplify', 2)]);
   assert.deepEqual([mixed.command, mixed.since, mixed.last.text], ['/simplify', 1, 'typed here']);
