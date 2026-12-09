@@ -50,12 +50,41 @@ It exits, rather than sitting with a live browser and no output
 an async `before()`, so a teardown that did not wait would close nothing, and the server and browser
 the setup went on to start would hold the process open. `test/browser/halves.test.js` runs a fully
 filtered half and fails if it does not exit. A run that prints nothing for a minute is some other
-hang: `test/CLAUDE.md` says what to capture before stopping it.
+hang: [A run that prints nothing](#a-run-that-prints-nothing) says what to capture before stopping it.
 
 To show a new browser test catches the bug it is for, stash the fix and run the test several
 times in both engines, not once. A race passes on the old code some of the time: the test for the
 queue's clamped scroll offset failed on the old code in Firefox one run in three, and was
 rewritten to fail every time (2026-11-23).
+
+## A run that prints nothing
+
+A test run that has printed nothing for a minute is hung, not slow: a whole `npm test` takes a
+minute or two, and one browser half filtered by `--test-name-pattern` takes seconds. Don't wait it
+out. Open hangs are tracked in [#230](https://github.com/gaurav/prcoder/issues/230).
+
+First, if the run was filtered, check that the pattern matches a test in each file it was given. A
+file where nothing matches should pass with nothing run, as described above; if one hangs,
+`after()`'s wait has been lost, and `test/browser/halves.test.js` should be failing.
+
+Otherwise, before stopping it:
+
+1. Keep the exact command, and list what is still alive with
+   `ps -ax -o pid,ppid,etime,command | grep -E "[.]test[.]js|[c]hrome-headless-shell|[p]laywright_firefox"`.
+   Each half is a `node` process whose command line ends in its file name, so this says which
+   halves are stuck and whether their browsers are up.
+2. Stop it by PID, not by a `pkill` pattern: another session may be running the suite in this
+   clone at the same time. Kill the `node --test` runner and then each half it names: a half
+   outlives its runner, and goes on holding its server and browser.
+3. Run the same command again once, and note whether it passes.
+4. Add the command, the date, the OS, `node --version`, the process list and the rerun's result to
+   #230.
+
+To see what holds a half open, run it from a file in `data/` that sets `PRCODER_TEST_BROWSER` and
+`PRCODER_TEST_HALF` as the half's file does, imports `../../test/browser/suite.js`, and prints
+`process.getActiveResourcesInfo()` from an `unref()`'d timer before calling `process.exit()`. That
+is how the filtered-half hang was found: a server socket and a browser process still open after
+every `after()` had run.
 
 ## Reading the CSS is not verification
 
