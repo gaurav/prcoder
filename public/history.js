@@ -208,6 +208,9 @@ const matching = () => (listing?.prompts ?? []).filter((p) => historyMatches(p, 
  * A prompt newer than the newest held is drawn as new for a moment, and
  * flashes the ↺ when the column is minimised: it is the one thing a read can
  * bring that is worth a glance. Not on the first read, when everything is.
+ * The flash is only for a prompt sent from the working copy itself, the only
+ * kind the ↺'s label counts (historyStage): a worktree's prompt flashing it
+ * would leave the label after the flash saying just what it said before.
  */
 export function loadHistory(force = false) {
   if (loading) return loading;
@@ -227,7 +230,7 @@ export function loadHistory(force = false) {
       const t = now();
       for (const [key, until] of fresh) if (until <= t) fresh.delete(key);
       for (const p of added) fresh.set(keyOf(p), t + NEW_FOR);
-      if (!shown) flashToggle();
+      if (!shown && added.some((p) => p.where === '')) flashToggle();
     }
   }, (e) => {
     failed = e.message;

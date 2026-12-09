@@ -2912,7 +2912,7 @@ test('the History column lists what was sent by day and session, and the last pr
 // one finds flashes the ↺. On Playwright's clock.
 test('the History column reads again every five seconds while it is open, and marks what is new', { skip }, async () => {
   const at = Date.now() - 60_000;
-  const prompt = (n) => ({ at: at + n, text: `prompt ${n}`, session: null, where: '' });
+  const prompt = (n, where = '') => ({ at: at + n, text: `prompt ${n}`, session: null, where });
   let listing = { prompts: [prompt(0)], sessions: {}, read: at, skipped: 0, version: 'v0' };
   const reads = [];
   const p = await newPage({ clock: true, history: (r) => {
@@ -2922,7 +2922,7 @@ test('the History column reads again every five seconds while it is open, and ma
       ? { enabled: true, unchanged: true, version: listing.version, read: at }
       : { enabled: true, ...listing } });
   } });
-  const more = (n) => { listing = { ...listing, prompts: [prompt(n), ...listing.prompts], version: `v${n}` }; };
+  const more = (n, where) => { listing = { ...listing, prompts: [prompt(n, where), ...listing.prompts], version: `v${n}` }; };
   const settled = async (n) => {
     for (let i = 0; reads.length < n && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
     await new Promise((r) => setTimeout(r, 100));
@@ -2967,9 +2967,14 @@ test('the History column reads again every five seconds while it is open, and ma
   await p.clock.fastForward(60_000);
   assert.equal(await p.locator('#queue-history-toggle').textContent(), '↺ 2m', 'the age moves');
   assert.equal(await settled(n), n, 'with no reads while it is minimised');
-  // An Enter still has the file read, a second on, and what it finds flashes
-  // the button.
-  more(3);
+  // An Enter still has the file read, a second on. A worktree's prompt does
+  // not flash the button, whose label leaves it out; one from here does.
+  more(3, 'data/wt-1');
+  await p.locator('#term-host textarea').press('Enter');
+  await p.clock.fastForward(1000);
+  n = await settled(n + 1);
+  assert.equal(await p.locator('#queue-history-toggle.flash').count(), 0, 'no flash for a worktree prompt');
+  more(4);
   await p.locator('#term-host textarea').press('Enter');
   await p.clock.fastForward(1000);
   await p.waitForSelector('#queue-history-toggle.flash');
@@ -2981,7 +2986,7 @@ test('the History column reads again every five seconds while it is open, and ma
   assert.equal(await settled(n), n, 'still no reads while it is minimised');
   // Open again, in a page out of view: nothing, until it is back.
   await p.locator('#queue-history-toggle').click();
-  await p.waitForSelector('#queue-history .item.history >> text=prompt 3');
+  await p.waitForSelector('#queue-history .item.history >> text=prompt 4');
   assert.equal(await p.locator('#queue-history .item.history.new').count(), 0, 'no tint for a prompt that arrived while minimised');
   n = await settled(n + 1);
   const view = (state) => p.evaluate((s) => {

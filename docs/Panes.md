@@ -860,5 +860,6 @@ anywhere -- another terminal, a worktree's session -- shows without a click, and
 column or coming back to the page reads at once. Minimised, nothing asks on a timer. A read that
 finds nothing new changes only the line under the days, which says when the file was last read as
 the PRs tab's does; one that brings a prompt draws its row tinted for a few seconds, and with the
-column minimised flashes the ↺ instead, as the Local tab flashes. ⟳ reads it again by hand. A read that
+column minimised flashes the ↺ instead, as the Local tab flashes -- for a prompt from the working
+copy itself only, since a worktree's would leave the label just as it was. ⟳ reads it again by hand. A read that
 fails says so, with a way to try again, and leaves the list as it was.
