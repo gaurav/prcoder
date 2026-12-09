@@ -106,12 +106,15 @@ const page = await openPage(browser, port);
 // `.file` only exists once the Files tab has been clicked.
 await page.waitForSelector('#pr-head .pr-title', { timeout: 30_000 });
 await page.waitForTimeout(500);
-// Every source tab's count is on the strip before any tab is clicked: History
-// and the last pull request listing as the page opens, the issues a few
-// seconds after the first status.
-await page.waitForFunction(() => ['issues', 'pulls', 'history'].every((n) =>
-  /\(\d+\)$/.test(document.querySelector(`#queue-body .tab[data-tab="${n}"]`)?.textContent ?? '')), null, { timeout: 30_000 });
-console.log('counts: ', (await page.locator('#queue-body .tab').allTextContents()).join(' | '), '\n  (want a number on every tab before any click)');
+// Every source tab's count is on the strip before any tab is clicked: the
+// last pull request listing as the page opens, the issues a few seconds after
+// the first status. History's last stage is on the header's ↺, and its column is open
+// beside the tabs with no click at all.
+await page.waitForFunction(() => ['issues', 'pulls'].every((n) =>
+  /\(\d+\)$/.test(document.querySelector(`#queue-body .tab[data-tab="${n}"]`)?.textContent ?? ''))
+  && /^↺ \S/.test(document.querySelector('#queue-history-toggle')?.textContent ?? ''), null, { timeout: 30_000 });
+console.log('counts: ', (await page.locator('#queue-body .tab').allTextContents()).join(' | '), '|', await page.locator('#queue-history-toggle').textContent(),
+  '\n  (want a number on every tab, the last command and its age on the ↺ before any click, and no History tab)');
 
 await page.screenshot({ path: path.join(out, 'full.png') });
 for (const pane of ['pr', 'queue']) {
@@ -339,12 +342,12 @@ await page.locator('#queue-search').fill('');
 // when the listing was read. Nothing here is moved: a drag or a pick would
 // put a real pull request on a milestone.
 await page.locator('#queue-body .tab', { hasText: /^PRs/ }).click();
-await page.waitForFunction(() => /^Read /.test(document.querySelector('#queue-body .pull-note')?.textContent ?? '')
-  && !document.querySelector('#queue-body .pull-note').textContent.includes('updating'), null, { timeout: 60_000 });
+await page.waitForFunction(() => /^Read /.test(document.querySelector('#queue-list .pull-note')?.textContent ?? '')
+  && !document.querySelector('#queue-list .pull-note').textContent.includes('updating'), null, { timeout: 60_000 });
 console.log('pulls:  ', await page.locator('#queue-body .tab', { hasText: /^PRs/ }).innerText(), '|',
   (await page.$$eval('#queue-body .fold.milestone', (gs) => gs.map((g) =>
     `${g.querySelector('h3').textContent.replace(/\s+/g, ' ').trim()}${g.open ? ' (open)' : ''}`))).join(' | '),
-  '|', await page.locator('#queue-body .pull-note').innerText(),
+  '|', await page.locator('#queue-list .pull-note').innerText(),
   '\n  (want the open count, No milestone marked "to triage" if it has any, every open milestone in rank order with its count, the first with pull requests open, and when it was read)');
 console.log('  rows:  ', (await page.$$eval('#queue-body .item.pull', (ls) => ls.map((l) =>
   [l.querySelector('.tag.pull')?.textContent, l.querySelector('.pr-stack')?.textContent, l.querySelector('.size')?.textContent, l.querySelector('.pr-merge')?.textContent,
@@ -379,32 +382,39 @@ if (await openPull.count()) {
 await page.locator('#queue').screenshot({ path: path.join(out, 'queue-pulls.png') });
 
 // History is what was sent to the coding agent from this working copy, read
-// from the fixture: three days, the first two open, a titled session, a
-// worktree's, a slash command marked, and ▶ ↓ ⧉ on every row -- ▶ types the
-// prompt back into the stub, which echoes it.
-console.log('history:', await page.locator('#queue-body .tab', { hasText: /^History/ }).innerText(), '(want History (3) before any click: the file is read when the page opens)');
-await page.locator('#queue-body .tab', { hasText: /^History/ }).click();
-await page.waitForSelector('#queue-body .fold.day');
-console.log('  days:  ', await page.locator('#queue-body .tab', { hasText: /^History/ }).innerText(), '|',
-  (await page.$$eval('#queue-body .fold.day', (gs) => gs.map((g) =>
+// from the fixture, in a column at the right of the queue that is open from
+// the start: three days, the first two open, a titled session, a worktree's,
+// a slash command marked, and ▶ ↓ ⧉ on every row -- ▶ types the prompt back
+// into the stub, which echoes it. The header's ↺ minimises it and brings it
+// back, lit while it is open.
+const historyToggle = page.locator('#queue-history-toggle');
+await page.locator('#queue-body .tab', { hasText: /^Local/ }).click();
+await page.waitForSelector('#queue-history .fold.day');
+console.log('history:', await historyToggle.textContent(), `pressed=${await historyToggle.getAttribute('aria-pressed')}`, '|',
+  (await page.$$eval('#queue-history .fold.day', (gs) => gs.map((g) =>
     `${g.querySelector('h3').textContent.replace(/\s+/g, ' ').trim()}${g.open ? ' (open)' : ''}: ${[...g.querySelectorAll('.session h4')].map((h) => h.textContent).join(', ')}`))).join(' | '),
-  '\n  (want History (3), Today and Yesterday open with the titled session and a "Session from" one in a worktree, a third day folded)');
-console.log('  rows:  ', (await page.$$eval('#queue-body .item.history', (ls) => ls.map((l) =>
+  '\n  (want ↺ with the newest command sent in this tree and its age, pressed=true, Today and Yesterday open with the titled session and a "Session from" one in a worktree, a third day folded)');
+console.log('  rows:  ', (await page.$$eval('#queue-history .item.history', (ls) => ls.map((l) =>
   `${l.querySelector('.when').textContent} ${l.classList.contains('command') ? '[cmd] ' : ''}${l.querySelector('.text').textContent.slice(0, 50)} [${[...l.querySelectorAll('.actions button')].map((b) => b.textContent).join(' ')}]`))).join('\n          '),
   '\n  (want a time on every row, the /code-review and /simplify rows marked [cmd], and [▶ ↓ ⧉] on each)');
 await page.locator('#queue').screenshot({ path: path.join(out, 'queue-history.png') });
 // ▶ on the newest row types its prompt into the stub, unsent: the stub echoes
 // it, so the terminal is the evidence, as for the Local row's ▶ above.
 const HISTORY_SENT = 'milestone line says when it is due';
-await page.locator('#queue-body .item.history', { hasText: HISTORY_SENT }).locator('.actions button').first().click();
+await page.locator('#queue-history .item.history', { hasText: HISTORY_SENT }).locator('.actions button').first().click();
 await page.waitForTimeout(400);   // the stub echoes on the PTY's own schedule
-console.log('  row ▶: ', `terminal echoed it: ${(await page.locator('#term-host').innerText()).includes(HISTORY_SENT)}`, ' (want true, and the row still on the tab)');
+console.log('  row ▶: ', `terminal echoed it: ${(await page.locator('#term-host').innerText()).includes(HISTORY_SENT)}`, ' (want true, and the row still in the column)');
 await page.locator('#queue-history-search').fill('milestone');
 await page.waitForTimeout(150);
-console.log('  search:', await page.locator('#queue-body .tab', { hasText: /^History/ }).innerText(),
-  `${await page.locator('#queue-body .item.history').count()} rows`, '(want History (1) and 1 row)');
+console.log('  search:', await historyToggle.textContent(),
+  `${await page.locator('#queue-history .item.history').count()} rows`, '(want the ↺ as it was, and 1 row)');
 await page.locator('#queue-history-search').fill('');
-await page.locator('#queue-body .tab', { hasText: /^Local/ }).click();
+await historyToggle.click();
+await page.waitForTimeout(150);
+console.log('  ↺:     ', `pressed=${await historyToggle.getAttribute('aria-pressed')}`, `column shown: ${await page.locator('#queue-history').isVisible()}`,
+  '(want pressed=false and false: minimised, with the stage still on the button)');
+await page.locator('#queue').screenshot({ path: path.join(out, 'queue-history-minimised.png') });
+await historyToggle.click();
 await page.waitForTimeout(150);
 
 // The tabs, and what each says about the others. `Detail (3/10)` /
@@ -973,7 +983,7 @@ try {
     await queueApi({ items: on ? [...now, seed({ t: NUDGE })] : now });
   };
   const heldRow = async (dragging) => {
-    const row = await page.evaluateHandle(() => document.querySelector('#queue-body .item'));
+    const row = await page.evaluateHandle(() => document.querySelector('#queue-list .item'));
     if (dragging) await row.evaluate((el) => el.classList.add('dragging'));
     await nudge(true);
     await refresh();
