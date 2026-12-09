@@ -323,8 +323,10 @@ async function start() {
   if (skip) return;
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   // The drivers' way round macOS 27 keeping a terminal-launched Firefox out of
-  // its own app data (tools/driver.mjs); #80 is when it comes out.
-  browser = await engine.launch(engineName === 'firefox' ? { env: { ...process.env, ...firefoxEnv() } } : {});
+  // its own app data (tools/driver.mjs); #80 is when it comes out. The timeout
+  // is what bounds after()'s wait on this: a launch that stalls fails before()
+  // in a minute, rather than holding both hooks for Playwright's default three.
+  browser = await engine.launch({ timeout: 60_000, ...(engineName === 'firefox' ? { env: { ...process.env, ...firefoxEnv() } } : {}) });
   // The shared page is the first half's: a test after secondHalf() that
   // reaches for it fails, saying where it has to go, rather than passing on
   // a page none of the tests before it has touched. Such a test passes in a
