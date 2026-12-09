@@ -315,8 +315,8 @@ async function openFile(p, path = 'evil.js') {
 // both: the process never exited, and printed nothing (#230). Seen in Node
 // 26.13 and 26.14; 22 and 24, which package.json's engines also allow, are
 // unchecked. The wait can go once nodejs/node#68092 is fixed in every Node
-// those engines allow. A file of one async before(), one after() and one test,
-// run with a name pattern that matches nothing, shows whether a Node has it.
+// those engines allow (#239, which has a file that shows whether a Node has
+// the bug, and what else to change when the wait goes).
 let starting = null;
 before(() => (starting = start()));
 async function start() {
