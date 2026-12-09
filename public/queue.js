@@ -2,7 +2,8 @@ import { h, btn, ext, api, toast, pref, setPref, tabBtn, writeThrough, fold, kep
 import { TABS, refLabel, refClass, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
-import { tally, pieButton, staleBreakdown, several } from './milestone.js';
+import { tally, pieButton, staleBreakdown, several, milestoneChoices } from './milestone.js';
+import { picker, pickerFace, openPicker, closeOrphans } from './picker.js';
 import { initHistory } from './history.js';
 
 // The client owns the list; every change persists the whole array. Single user,
@@ -39,10 +40,11 @@ export function setItems(next, prOnScreen = null) {
   // caret: its text is kept and put back, but the caret and a composition
   // mid-word are not. Safe to hold on by the same argument as the text above
   // -- focus leaves it with the next click anywhere else -- where a tab is not.
-  // So is a row's milestone select and Move (groupsInUse), and the PRs
+  // So is an issue row's milestone select and Move (groupsInUse), and the PRs
   // tab's order and grouping selects, which a repaint would close
-  // mid-choice. Not the rest of the row's ways: a pull request's has Switch,
-  // and focus left on it must not keep the checkout's poll from landing.
+  // mid-choice. Not a pull request's row: focus left on its Switch must not
+  // keep the checkout's poll from landing, and its milestone chip is a picker,
+  // whose list is on <body> and outlives a repaint (pullMilestone).
   if (saving || document.activeElement?.closest?.('#queue-body .text[contenteditable], #queue-search, #queue-pull-search, #queue-body .move-to, #queue-body .pull-controls select')) return;
   if (document.querySelector('#queue-body .item.dragging')) return;
   // What the PR and Issues tabs draw from: a tick on github.com changes the
@@ -108,7 +110,8 @@ const seen = new Set();
 // The PRs tab's: its listing (/api/pulls' answer -- milestones,
 // pulls, and `read`, when it was read, in ms), whether a read is out, its
 // search, and which groups a listing has had (`seen`'s for this tab); its
-// groups and opened rows share the two sets above under keys of their own.
+// groups share `closedGroups` above under keys of their own. Its rows do not
+// open: a row's milestone is a chip on its title line (pullMilestone).
 let pullsListing = null;
 let pullsReading = false;
 // The read out, and everything after it (loadPulls), for what waits on it.
@@ -122,6 +125,12 @@ let pullsVisit = false;
 let pullsFailed = null;
 let pullQuery = '';
 const pullsSeen = new Set();
+// The one picker every row's milestone chip opens, and the pull request whose
+// row holds it (pullMilestone); and the rows a move is out for, each with the
+// milestone it is going to, which its chip says until the listing has it.
+const PULL_PICKER = 'pull-milestone';
+let pullPicking = null;
+const pullsMoving = new Map();
 // Its order and grouping, remembered as the add-to arrow is (below).
 const PULL_SORT_KEY = 'prcoder:pull-sort';
 const PULL_GROUP_KEY = 'prcoder:pull-group';
@@ -897,7 +906,8 @@ function carries(grip, row, type, number) {
 }
 
 /**
- * An opened row's way to the move its drag makes, for the keyboard: a select of
+ * An opened issue row's way to the move its drag makes, for the keyboard (a
+ * pull request's row has a chip and a picker instead, pullMilestone): a select of
  * none and every open milestone in rank, and Move. A closed milestone is listed
  * only to show that the row is on it, and cannot be picked -- the server refuses
  * a move onto it (heldMove) -- as a closed group's line is not somewhere to drop
@@ -1107,11 +1117,11 @@ const MOVES = {
     milestones: () => pullsListing?.milestones ?? [],
     row: (number) => pullsListing?.pulls.find((p) => p.number === number),
     paint: () => paintPulls(),
-    draw: () => drawPulls(),
     read: () => loadPulls(true),
     settled: async () => { while (pullsLoading) await pullsLoading; },
-    group: (milestone) => `p:${milestone ?? NONE}`,
-    searching: () => pullQuery.trim(),
+    // No draw, group or searching: those are moveControl's, and a pull
+    // request's row has a chip and no select (pullMilestone, movePull).
+    moving: pullsMoving,
   },
 };
 // The PR #N tab's rows are the Issues listing's, and move through its entry:
@@ -1119,7 +1129,8 @@ const MOVES = {
 MOVES.pr = MOVES.issues;
 
 /**
- * A row onto a milestone, or off one with null, on a drop or Move: the one write
+ * A row onto a milestone, or off one with null, on a drop, an issue's Move or
+ * a pick in a pull request's chip: the one write
  * each of the Issues and PRs tabs makes, which GitHub's own rules call
  * triage. The tab reads the listing again after, so the row moves group once
  * GitHub has it and not before -- asking again even when a listing is already
@@ -1128,8 +1139,8 @@ MOVES.pr = MOVES.issues;
  * After a refusal too. The listing the server holds the move to can differ from
  * the one drawn -- it starts empty after a restart, and a milestone can be
  * renamed on GitHub -- and left alone every move stays refused until the tab is
- * left and come back to. The repaint is for the row's select, which is still
- * showing what was refused, and which the listing may take seconds to put back.
+ * left and come back to. The repaint is for the row's select or chip, which is
+ * still showing what was refused, and which the listing may take seconds to put back.
  */
 async function moveRow(name, number, milestone) {
   const kind = MOVES[name];
@@ -1140,18 +1151,127 @@ async function moveRow(name, number, milestone) {
   // with the group's line just above it, is not worth a write and a re-list.
   const target = milestone === null ? null : kind.milestones().find((m) => m.title === milestone)?.number;
   if ((kind.row(number)?.milestone ?? null) === target) return;
+  // A pull request's chip says where it is going while the write and the
+  // listing after it are out (movePull takes it down), since the row stays in
+  // its old group for those seconds and would otherwise look unmoved.
+  if (kind.moving) {
+    kind.moving.set(number, milestone ?? 'No milestone');
+    kind.paint();
+  }
   try {
     await api(kind.route, { number, milestone });
     // The milestone viewer and the line's pie count what is on each milestone too.
     deps.onMoved?.();
   } catch (e) {
+    kind.moving?.delete(number);
     toast(e.message, true);
     kind.paint();
   }
   kind.read();
 }
 const move = (number, milestone) => moveRow('issues', number, milestone);
-const movePull = (number, milestone) => moveRow('pulls', number, milestone);
+
+/**
+ * A pull request onto a milestone, by a drop on a group's line or a pick in
+ * its row's chip (`follow`): moveRow, and then, once the listing read after
+ * the write is in, the chip stops saying `moving to …`. After a pick the
+ * keyboard follows the row, as it follows an issue's Move (moveControl): the
+ * repaint took the focus, and the row may have gone to a folded group, which
+ * is opened unless a search is choosing the groups -- but not when the focus
+ * has since gone elsewhere, or the tab has.
+ */
+async function movePull(number, milestone, { follow = false } = {}) {
+  await moveRow('pulls', number, milestone);
+  await MOVES.pulls.settled();
+  if (pullsMoving.delete(number)) paintPulls();
+  const now = MOVES.pulls.row(number);
+  if (!follow || tab !== 'pulls' || !now || (document.activeElement && document.activeElement !== document.body)) return;
+  if (pullGroup === 'milestone' && !pullQuery.trim() && closedGroups.delete(`p:${now.milestone ?? NONE}`)) drawPulls();
+  document.querySelector(`#queue-body .item[data-pull="${number}"] .pull-ms`)?.focus();
+}
+
+/**
+ * A pull request's milestone, as a chip at the end of its title line that
+ * opens a picker to move it: the one way to do that from the row, and the
+ * practical one, since a drag by the grip has to cross every group between.
+ *
+ * What it says depends on the grouping. By milestone the group's line has
+ * already named the milestone, so a dated one's chip is only when it is due
+ * (`due in 3 days`, in dueLabel's colour, the title and the date on hover) and
+ * an undated one's is its title, which is short and says what the chip is for
+ * where a bare `move` did not. In one list and by stack nothing else on the
+ * row says where it is, so the chip is the title and then the due date.
+ *
+ * A picker and not a select, since a pick writes to GitHub at once
+ * (docs/Design.md, "A choice that acts is made in an open list"): the closed
+ * chip only opens, and arrows and letters only move through the open list, so
+ * there is no Move button and no second step to confirm. The rows are the
+ * milestone viewer's (milestoneChoices), each with when it is due; a closed
+ * milestone is listed only when the row is on it, and cannot be picked, as the
+ * server would refuse it (heldMove). First come the milestones of the issues
+ * the pull request closes, when it is not on them, each under `where #N is`:
+ * a pull request usually belongs where its issue is, so the likely pick is
+ * the top row.
+ *
+ * One picker for every row, not one each: a picker's list is kept on <body>
+ * by id for good (picker.js), and a repository has dozens of rows. The row
+ * that holds it (`pullPicking`) is the one whose chip was last opened, and its
+ * chip is the picker's button on every redraw, so a poll neither shuts the
+ * open list nor loses the focus a pick hands back; every other row's chip is
+ * the same face with nothing behind it (pickerFace) until it is pressed.
+ */
+function pullMilestone(p) {
+  const list = pullsListing.milestones;
+  const m = list.find((x) => x.number === p.milestone) ?? null;
+  const name = m ? m.title : p.milestone == null ? 'No milestone' : `milestone #${p.milestone}`;
+  const label = `milestone of pull request #${p.number}`;
+  if (pullsMoving.has(p.number)) {
+    return pickerFace(h('button', { type: 'button' }), { text: `moving to ${pullsMoving.get(p.number)}…`, label, cls: 'pull-ms moving', disabled: true });
+  }
+  const due = m?.dueOn ? dueLabel(m.dueOn) : null;
+  const short = pullGroup === 'milestone' && due;
+  const face = {
+    text: short ? due.textContent : name,
+    detail: due && !short ? { text: due.textContent, cls: due.className, title: due.title } : null,
+    // Yellow on a row with no milestone only where no group's line is: by
+    // milestone the triage group's own line is, and a chip a row repeated it.
+    cls: ['pull-ms', p.milestone == null && pullGroup !== 'milestone' ? 'untriaged' : '', short ? due.className : ''].filter(Boolean).join(' '),
+    label: short ? `${label}, ${name}` : label,
+    title: `${short ? `${name}, ${due.title}. ` : ''}Move #${p.number} to another milestone`,
+  };
+  if (pullPicking !== p.number) {
+    const b = pickerFace(h('button', { type: 'button' }), face);
+    // The redraw makes this row's chip the picker's button, which then opens.
+    const open = () => { pullPicking = p.number; drawPulls(); openPicker(PULL_PICKER); };
+    b.onclick = open;
+    // ↓ and ↑ open it, as they do a picker's own button.
+    b.onkeydown = (e) => {
+      if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      open();
+    };
+    return b;
+  }
+  const byKey = new Map(list.map((x) => [String(x.number), x]));
+  const wanted = new Map();
+  for (const i of p.closes ?? []) {
+    const at = i.milestone && list.find((x) => x.title === i.milestone && !x.closed);
+    if (!at || at.number === p.milestone) continue;
+    wanted.set(String(at.number), [...(wanted.get(String(at.number)) ?? []), `#${i.number}`]);
+  }
+  const rows = milestoneChoices(null, list.filter((x) => !x.closed || x.number === p.milestone)).map((r) => {
+    if (!r.key) return { ...r, title: undefined };
+    if (byKey.get(r.key)?.closed) return { ...r, text: `${r.text} (closed)`, disabled: true };
+    const issues = wanted.get(r.key);
+    return issues ? { ...r, group: `where ${issues.join(', ')} ${issues.length > 1 ? 'are' : 'is'}`, search: `${r.text} ${issues.join(' ')}` } : r;
+  });
+  return picker(PULL_PICKER, {
+    ...face, rows: [...rows.filter((r) => r.group), ...rows.filter((r) => !r.group)],
+    current: String(p.milestone ?? ''), scope: String(p.number), dataset: { pull: String(p.number) },
+    placeholder: 'search milestones', none: 'no such milestone',
+    onPick: (row) => movePull(p.number, row.key ? byKey.get(row.key)?.title ?? null : null, { follow: true }),
+  });
+}
 
 /**
  * The repository's open pull requests, for picking the next one to work on:
@@ -1227,6 +1347,8 @@ const drawPulls = () => {
   groupsOwed = false;
   document.querySelector('#queue-body .pull-groups')?.replaceChildren(...pullGroups());
   staleBreakdown();
+  // The milestone chip's list, when the row that held it has gone.
+  closeOrphans();
 };
 
 export function paintPulls() {
@@ -1243,9 +1365,10 @@ export function paintPulls() {
  * group at all, ⟳, and the pull requests -- the ones on no milestone, to
  * triage, and then one group per open milestone in the owner's order
  * (rankMilestones), as the Issues tab groups, or one list. Each row carries what picking the next one turns
- * on (pullRow), opens to the description, can be typed to the coding agent
+ * on (pullRow), can be typed to the coding agent
  * with its link (▶), copied into Local (↓), or checked out (Switch), and is
- * dragged by its grip onto a group to put it on that milestone.
+ * put on a milestone by its chip's picker (pullMilestone) or by dragging its
+ * grip onto a group. A row does not open: its description is read on GitHub.
  */
 function pullList() {
   const search = h('input', {
@@ -1287,7 +1410,7 @@ function pullGroups() {
     // narrowed list should show. A stack cannot nest across milestone groups,
     // so this is a grouping of its own and not a mode of the other.
     const list = pullGroup === 'stack' ? rootsInOrder(stackOrder(rows), rows) : rows.map((pr) => ({ pr, depth: 0 }));
-    out.push(list.length ? h('ul', { className: 'items' }, ...list.flatMap(({ pr: p, depth }) => pullRow(p, depth)))
+    out.push(list.length ? h('ul', { className: 'items' }, ...list.map(({ pr: p, depth }) => pullRow(p, depth)))
       : h('p', { className: 'empty' }, searching ? 'No matching pull requests.' : 'No open pull requests.'));
   } else {
     const byMilestone = new Map();
@@ -1318,7 +1441,7 @@ function pullGroups() {
         className: target === null && list.length ? 'milestone untriaged' : 'milestone', dataset: { group: key },
         title: [title, ' ', countBadge(list.length, 'pull requests', searching), ...extra.flatMap((e) => [' ', e])],
         ...state(key),
-      }, list.length ? [h('ul', { className: 'items' }, ...list.map((p) => pullRow(p)).flat())] : [h('p', { className: 'empty' }, 'no open pull requests')]);
+      }, list.length ? [h('ul', { className: 'items' }, ...list.map((p) => pullRow(p)))] : [h('p', { className: 'empty' }, 'no open pull requests')]);
       if (target !== undefined) dropTarget(d.querySelector('summary'), target, PULL, movePull);
       return d;
     };
@@ -1364,9 +1487,10 @@ function underOf(p) {
 }
 
 /**
- * One pull request as a row, and when the row is open, its milestone and its
- * ways out under it -- not its description, which is read on GitHub:
- * the row is for picking, and the lead says enough to pick by. The first line is `PR #N`, the title, what it is built on, and Switch; the second, under
+ * One pull request as a row, with nothing to open: its description is read on
+ * GitHub, since the row is for picking and the lead says enough to pick by.
+ * The first line is `PR #N`, the title, what it is built on, Switch, and its
+ * milestone as a chip that moves it (pullMilestone); the second, under
  * the title, is what the choice turns on:
  * whether it can merge in a word, the review decision when there is one, its
  * size as a size label, XS to XXL (hover for the counts) coloured green to red by
@@ -1384,21 +1508,15 @@ function underOf(p) {
  * the way to the pull request on GitHub (the title is not a second one), and
  * switching is the other thing a row is for, so the one on screen is marked
  * `here` right after its title and every other row has the PR pane's Switch
- * there, under its guard, in sight; ▶ and ↓ wait on hover at the end, as every
- * queue row's do.
+ * there, under its guard, in sight -- once: a second Switch and an `Open on
+ * GitHub` under an opened row only repeated those two. ▶ and ↓ wait on hover
+ * at the end, as every queue row's do.
  */
 function pullRow(p, depth = 0) {
-  const key = `pull:${p.number}`;
-  const open = expanded.has(key);
   const here = !!pr && pr.url === p.url;
   const now = Date.now();
   const home = deps.home?.();
   const where = home ? { repo: `https://github.com/${home}`, ref: 'HEAD' } : null;
-  const disclose = btn(open ? '▾' : '▸', () => {
-    if (open) expanded.delete(key); else expanded.add(key);
-    // Not held, as an issue row's (issueRow): this is the user's own click.
-    drawPulls();
-  }, { className: 'disclose', title: open ? 'hide its milestone and ways out' : 'show its milestone and ways out', ariaExpanded: String(open) });
   const review = REVIEW_WORD[p.reviewDecision];
   // `p.milestone` is a number and an issue's is a title (pullRow in github.js).
   const mine = pullsListing.milestones.find((m) => m.number === p.milestone)?.title ?? null;
@@ -1407,10 +1525,10 @@ function pullRow(p, depth = 0) {
     i.milestone && i.milestone !== mine ? ` (${i.milestone})` : ''])) : null;
   const blocked = deps.blocked?.() ?? false;
   const files = `${p.changedFiles ?? 0} file${p.changedFiles === 1 ? '' : 's'}`;
-  const go = () => (here ? null : btn('Switch', () => deps.onSwitch?.(p.url), {
+  const go = here ? null : btn('Switch', () => deps.onSwitch?.(p.url), {
     className: 'pr-go', disabled: blocked,
     title: blocked ? 'Commit or stash your changes first' : `Check out #${p.number} here`,
-  }));
+  });
   const classes = ['item', 'source', 'pull', here ? 'here' : '', pullGroup === 'milestone' ? 'gripped' : ''].filter(Boolean).join(' ');
   // What it is built on, nearest first, down to the branch the bottom one
   // merges into: `on main`, or `on #13 › #12 › main`. The first word says
@@ -1449,27 +1567,22 @@ function pullRow(p, depth = 0) {
     [h('span', { className: 'age', title: `opened ${p.createdAt ?? ''}` }, `opened ${age(p.createdAt, now)}`), true],
     [h('span', { className: 'age', title: `last updated ${p.updatedAt ?? ''}` }, `updated ${age(p.updatedAt, now)}`), true],
   ].filter(([node]) => node);
-  // `depth` is the by-stack list's indent, a CSS variable the row and its
-  // opened body both carry (--depth), so the body stays under its row.
+  // `depth` is the by-stack list's indent, a CSS variable the row carries (--depth).
   // Only where there are groups to drop it on.
   const grip = pullGroup === 'milestone' ? dragGrip() : null;
   const row = h('li', { className: classes, dataset: { pull: String(p.number) }, style: `--depth:${depth}`, ...(here && { ariaCurrent: 'true' }) },
     grip,
-    disclose,
     ext(p.url, `PR #${p.number}`, { className: 'tag pull' }),
     // The title and what follows it in one box, so a long title wraps inside it
     // and Switch follows its last word; apart, the title took a line of its own.
     h('span', { className: 'pull-title' }, h('span', { className: 'text', textContent: p.title }), ' ', stack, stack ? ' ' : null,
-      here ? h('span', { className: 'tag here', title: 'the pull request on screen' }, 'here') : go()),
+      here ? h('span', { className: 'tag here', title: 'the pull request on screen' }, 'here') : go, ' ', pullMilestone(p)),
     actions(typeBtn(() => forClaude({ text: p.title, issue: p.number, repo: null, kind: 'pull', issueUrl: p.url }, home)), pullBtn(p.title, p.number, 'pull', null)),
     h('div', { className: 'pr-facts' }, ...facts.flatMap(([node, plain], i) => [i && plain && facts[i - 1][1] ? h('span', { className: 'sep' }, '·') : null, node])),
     p.lead ? h('p', { className: 'pr-lead', innerHTML: inline(p.lead, where) }) : null,
     closes);
   if (grip) carries(grip, row, PULL, p.number);
-  if (!open) return [row];
-  const body = h('li', { className: 'issue-body md', style: `--depth:${depth}` },
-    h('div', { className: 'issue-ways' }, moveControl('pulls', p.number, p.milestone, `milestone of pull request #${p.number}`), go(), ext(p.url, 'Open on GitHub', { className: 'primary open-issue' })));
-  return [row, body];
+  return row;
 }
 
 const bulk = (label, fn) => btn(label, fn, { className: 'bulk' });

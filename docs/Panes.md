@@ -178,7 +178,7 @@ and as the pointer or the focus reaches the picker or its list opens, never on t
 
 ### Pickers
 
-The switcher in the pane's header, the milestone viewer's picker and the worktree line are the same control: a button that shows
+The switcher in the pane's header, the milestone viewer's picker, the worktree line and the milestone chip on each row of the queue's PRs tab are the same control: a button that shows
 the current value and opens a list under it, with a search field over the rows and the caret in
 it. A click on the button opens the list, and so do ↓ and ↑ with the focus on it; no other key
 does anything to the closed button, and the wheel over it does nothing. In the open list ↑ and ↓
@@ -196,7 +196,9 @@ of a key (#188). The milestone picker writes nothing now -- it chooses the miles
 shows -- and is still this control for its search and its due dates.
 
 The button is its value as text, and can lead with one drawn thing about that value, as the
-switcher leads with its stack mark; what the drawing says is in the button's name in words.
+switcher leads with its stack mark; what the drawing says is in the button's name in words. It can
+end with a detail too, as a row of the list does: a PRs row's chip says when its milestone is due
+after the title.
 
 The list opens on the row the value is on, which is in bold. It is not part of the pane that
 draws its button, so a poll redraws the pane without shutting it, and a list that lands while it
@@ -760,7 +762,7 @@ least recently updated, and both selects are remembered the way the pane sizes a
 box covers the number, title, author, head and base branches, labels, body, the issues it
 closes, by number and title, and the word it shows for its state -- so a branch finds the stack on
 it, an issue the pull requests for it, and `stacked` or `conflicts` those -- and narrows the rows and the count as the issue search does. Each row is `PR #N` in a tinted chip, the one link to the pull request on GitHub, the title,
-what it is built on, then `here` or **Switch**. What it is built on is `on main`, or the pull
+what it is built on, `here` or **Switch**, then its milestone as a chip. What it is built on is `on main`, or the pull
 requests under it nearest first and then the branch the bottom one merges into, `on #13 › #12 ›
 main`: the first word says whether it can merge straight away or only after a stack, and each
 `#N` links to that pull request on GitHub, its title on hover. `on main` is dim; a stacked line is
@@ -791,9 +793,9 @@ when it is not the pull request's own, since a pull request usually belongs wher
 The pull request on screen is marked *here* after its title and
 offered no Switch; every other row's **Switch** sits there instead, in sight rather than on
 hover, since switching is what the tab is for. It checks the pull request out, as the PR pane's
-does, and is disabled by uncommitted work for the same reason. ▸ opens the milestone select, Switch
-and **Open on GitHub** under the row, but not the description: nobody reads one here, and the
-lead is enough to pick by, so the rest is read on GitHub. Rows sit further apart than an issue's,
+does, and is disabled by uncommitted work for the same reason. A row does not open: nobody reads
+a description here, the lead is enough to pick by, and the rest is read on GitHub through the
+`PR #N` chip. Rows sit further apart than an issue's,
 since each is three lines or four; ▶ and ↓, on hover at the row's end as on every row, do what they do on an issue's row,
 and the copied item is tagged `PR #N`.
 
@@ -809,11 +811,28 @@ whatever the age. A read that fails leaves the list as it was and says so in a t
 listing at all, the count is `?` and the tab says why, with a way to try again, as the Issues
 tab does; the read as the page opens is behind another tab, so its failure is that `?` alone,
 and the toast waits for a visit's own read.
-A row dragged by its grip (⠿) onto a milestone's line, or the pick in its opened row, sets the pull request's
-milestone on GitHub through the same call as an issue's, with the same hold: the number and the
-title both come from the listing the tab was shown. The opened row's select waits for **Move**, focus
-follows the row, a refusal reads the listing again, and a listing landing mid-gesture waits, all as on the Issues tab. Only by milestone is there a grip,
-since one list and by stack have no line to drop a row on.
+The chip after Switch is the row's milestone and the way to change it. Grouped by milestone, where
+the group's line has already named it, the chip of a dated milestone says only when it is due,
+`due in 3 days`, in the colour the line's date has and with the title and the date on hover; an
+undated one's chip is its title, and a row on none says `No milestone`. In one list and by stack,
+where nothing else on the row says it, the chip is the title and then the date, and `No milestone`
+is yellow. The chip opens a [picker](#pickers) of none and every open milestone in the groups'
+order, each with when it is due and the row's own marked; a closed milestone is listed only on a
+row that is on it, and cannot be picked. When the pull request closes an issue that is on another
+milestone, that milestone is the first row, under `where #5 is`, since a pull request usually
+belongs where its issue is. A pick sets the milestone on GitHub at once, with no second step: the
+closed chip only opens, and arrows and letters only move through the open list, so nothing is
+picked but by Enter or a click on a row. Until the listing read after the write has it, the chip
+says `moving to v1.2…`; then the row is in its new group, which is opened if it was folded, and
+the focus is on its chip. A refusal is a toast, puts the chip back and reads the listing again.
+The list is one picker for every row, on whichever row's chip was pressed last, and a listing
+landing while it is open is drawn under it without shutting it.
+
+A row dragged by its grip (⠿) onto a milestone's line does the same, through the same call as an
+issue's and with the same hold: the number and the title both come from the listing the tab was
+shown. A listing landing during a drag waits for its end, as on the Issues tab. Only by milestone
+is there a grip, since one list and by stack have no line to drop a row on; the chip is the way
+that works in all three, and the practical one where a drag would cross many groups.
 
 **History** is what you have sent the coding agent from this working copy, with when, for coming
 back after a break: what was I doing, are the tests written, did I run `/code-review` yet. It is
