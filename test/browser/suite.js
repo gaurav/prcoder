@@ -309,12 +309,14 @@ async function openFile(p, path = 'evil.js') {
 }
 
 // What before() is doing, for after() to wait on: when the name pattern
-// matches no test in this file, `node:test` (Node 26.14) runs the after hooks
-// without waiting for an async before() to finish. after() then found no
-// browser and a server not yet listening, closed nothing, and before() went on
-// to start both: the process never exited, and printed nothing (#230).
-// Node 20.20 waits; the wait can go once nodejs/node#68092 is fixed in every
-// Node this suite runs on.
+// matches no test in this file, `node:test` runs the after hooks without
+// waiting for an async before() to finish. after() then found no browser and
+// a server not yet listening, closed nothing, and before() went on to start
+// both: the process never exited, and printed nothing (#230). Seen in Node
+// 26.13 and 26.14; 22 and 24, which package.json's engines also allow, are
+// unchecked. The wait can go once nodejs/node#68092 is fixed in every Node
+// those engines allow. A file of one async before(), one after() and one test,
+// run with a name pattern that matches nothing, shows whether a Node has it.
 let starting = null;
 before(() => (starting = start()));
 async function start() {
