@@ -65,8 +65,11 @@ term.open(document.getElementById('term-host'));
 // letters there (F E V S B T H) are avoided where there is a choice, and so
 // are the Option+letter dead keys of a US Mac keyboard (E I N U `), which
 // would leave a composition pending, and the keys Claude Code binds in its
-// prompt (Alt+B D F O P T Y, Alt+Enter, and Alt+Up/Down in its /diff panel).
-// W for wrap: the owner chose it over VS Code's Alt+Z. M for mention, the
+// prompt (Alt+B D F O P T W Y, Alt+Enter, and Alt+Up/Down in its /diff panel;
+// docs/Keys.md has the whole map, and test/keys.test.js holds the table to it).
+// W for wrap: the owner chose it over VS Code's Alt+Z, before Claude Code
+// bound Alt+W to its workflow keyword, which the agent now loses while a file
+// is open and the diff unfolded. M for mention, the
 // diff header's @: not Alt+2, the key @ is on. V for the viewed box, the one
 // Firefox letter taken, since nothing else says it: a keydown's preventDefault
 // is expected to keep the View menu shut on Linux and Windows, which #128 and

@@ -69,7 +69,9 @@ is built from the table, so a key is never listed that the page lacks, and
 the browser suite reads the table in `docs/Panes.md` and fails unless the
 sheet lists the same keys in the same order. Add a row there with the
 binding, and argue the letter in the comment above the table (what each one steers round: browser tab switching, Firefox's menu
-letters, a Mac's dead keys, Claude Code's own Alt bindings).
+letters, a Mac's dead keys, Claude Code's own Alt bindings). `docs/Keys.md` is the map of
+every Alt key and what holds it: read it before choosing a key, and fill in the
+key's row, which `test/keys.test.js` checks against the table.
 
 The one exception is a key that only means something while typing, which
 `bindKeys` would never fire: Alt+Shift+↑ / ↓ in the queue's input, which
