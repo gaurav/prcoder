@@ -3208,6 +3208,7 @@ test('a Local item about a pull request has a Switch to it, disabled by uncommit
     item('Review the queue tabs', { issue: 30, kind: 'pull', issueUrl: `${REPO}/pull/30` }),
     item('An older one, no link', { issue: 31, kind: 'pull' }),
     item('The one on screen', { issue: 12, kind: 'pull', issueUrl: pr.url }),
+    item('Saved before links were', { issue: 12, kind: 'pull' }),
     item('An issue', { issue: 58, kind: 'issue', issueUrl: `${REPO}/issues/58` }),
     item('Someone else\'s', { issue: 5, kind: 'pull', repo: 'cli/cli', issueUrl: 'https://github.com/cli/cli/pull/5' }),
     item('Done with it', { issue: 40, kind: 'pull', issueUrl: `${REPO}/pull/40`, done: true }),
@@ -3219,6 +3220,7 @@ test('a Local item about a pull request has a Switch to it, disabled by uncommit
   const rowOf = (text) => fresh.locator('#queue-body .item', { has: fresh.locator('.text', { hasText: text }) });
   assert.equal(await fresh.locator('#queue-body .item .pr-go').count(), 2, 'Switch on the two other pull requests only');
   assert.equal(await rowOf('The one on screen').locator('.tag.here').count(), 1, 'the one on screen is here');
+  assert.equal(await rowOf('Saved before links were').locator('.tag.here').count(), 1, 'so is one without its link');
   assert.equal(await rowOf('An older one').locator('.pr-go').getAttribute('title'), 'Check out #31 here');
   const switched = [];
   await fresh.route('**/api/pr/switch', (r) => { switched.push(r.request().postDataJSON()); return r.fulfill({ json: { ...status, queue } }); });
@@ -3246,6 +3248,23 @@ test('a Local item about a pull request has a Switch to it, disabled by uncommit
   await fresh.locator('#queue-body .tab[data-tab="done"]').click();
   await fresh.waitForSelector('#queue-body .item .text >> text=Done with it');
   assert.equal(await fresh.locator('#queue-body .item .pr-go').count(), 0, 'nothing on Completed');
+  await fresh.close();
+});
+
+// In a fork-headed checkout the pull request on screen can be the parent
+// repository's, and its number names a different pull request here: a Local
+// item about this repository's #12 is not `here` while the parent's #12 is
+// on screen, and has a Switch to it.
+test('a Local item is `here` by its link, not its number', { skip }, async () => {
+  const fresh = await newPage();
+  const queue = [{ text: 'Our own twelve', done: false, issue: 12, repo: null, kind: 'pull', deleted: false, issueUrl: `${REPO}/pull/12` }];
+  const parents = { ...pr, url: 'https://github.com/upstream/heal-vlmd-AI-pipeline/pull/12' };
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue, pr: parents } }));
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .pr-go');
+  assert.equal(await fresh.locator('#queue-body .item .tag.here').count(), 0);
+  assert.equal(await fresh.locator('#queue-body .item .pr-go').getAttribute('title'), 'Check out #12 here');
   await fresh.close();
 });
 

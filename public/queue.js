@@ -1519,8 +1519,14 @@ function row(item, above, below) {
   // its place `here` when it is the pull request on screen. Nothing for one in
   // another repository, which no checkout here can reach, nor for an item
   // whose kind is unknown (refLabel says when that is).
+  //
+  // `here` by link, not by number, as pullRow's is: in a fork-headed checkout
+  // the pull request on screen can be the parent repository's, whose #12 is
+  // not this one's. An item saved without its link is this repository's.
   const ownPull = ordered && item.kind === 'pull' && item.issue && !item.repo;
-  const here = ownPull && pr?.number === item.issue;
+  const home = deps.home?.();
+  const link = item.issueUrl ?? (home ? `https://github.com/${home}/pull/${item.issue}` : null);
+  const here = ownPull && !!pr?.url && !!link && pr.url.toLowerCase() === link.toLowerCase();
   const blocked = guard();
   const go = !ownPull ? null
     : here ? h('span', { className: 'tag here', title: 'the pull request on screen' }, 'here')
