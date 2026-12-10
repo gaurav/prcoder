@@ -417,23 +417,27 @@ test('the queue\'s PR #N tab names each box by its line, and its ▶ types the l
   await fresh.close();
 });
 
-// Alt+P, I and L press the queue's PR #N, Issues and Local tabs from the
-// page, but never from the terminal, where Claude Code's prompt switches model
-// with Alt+P.
-test('Alt+P, Alt+I and Alt+L switch the queue\'s tab, except from the terminal', { skip }, async () => {
-  const fresh = await newPage();
-  const prTab = fresh.locator('#queue-body .tab[data-tab="pr"]');
-  await prTab.waitFor();
-  await fresh.locator('#term-host textarea').focus();
-  await fresh.keyboard.press('Alt+KeyP');
-  assert.equal(await fresh.locator('#queue-body .tab.on[data-tab="pr"]').count(), 0, 'the terminal keeps Alt+P');
+// Alt+[, ] and \ press the queue's Local, PRs and Issues tabs, from the page
+// and from the terminal alike, and the agent gets none of them: not ESC [,
+// which it would read as the start of a control sequence. The focus stays
+// where it was, so the prompt being typed is not left.
+test('Alt+[, Alt+] and Alt+\\ switch the queue\'s tab, from the terminal too', { skip }, async () => {
+  const { fresh, typed } = await agentPage();
+  const on = (name) => fresh.waitForSelector(`#queue-body .tab.on[data-tab="${name}"]`);
+  await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+BracketRight');
+  await on('pulls');
+  await fresh.keyboard.press('Alt+Backslash');
+  await on('issues');
+  await fresh.keyboard.press('Alt+BracketLeft');
+  await on('local');
+  assert.equal(await fresh.evaluate(() => !!document.activeElement?.closest('#term-host')), true, 'focus still in the terminal');
+  await settle(fresh);
+  assert.deepEqual(typed(), [], 'the agent got none of the three');
   await fresh.locator('#term-host textarea').evaluate((t) => t.blur());
-  await fresh.keyboard.press('Alt+KeyP');
-  await fresh.waitForSelector('#queue-body .tab.on[data-tab="pr"]');
-  await fresh.keyboard.press('Alt+KeyI');
-  await fresh.waitForSelector('#queue-body .tab.on[data-tab="issues"]');
-  await fresh.keyboard.press('Alt+KeyL');
-  await fresh.waitForSelector('#queue-body .tab.on[data-tab="local"]');
+  await fresh.keyboard.press('Alt+Backslash');
+  await on('issues');
   await fresh.close();
 });
 

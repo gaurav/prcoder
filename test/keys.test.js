@@ -13,6 +13,9 @@ test('a binding is shown as its key, with Alt on a PC and ⌥ on a Mac', () => {
   assert.equal(keyLabel('Ctrl+Alt+Shift+Digit2'), 'Ctrl+Alt+Shift+2');
   assert.equal(keyLabel('Ctrl+Alt+Shift+Digit2', true), '⌃⌥⇧2');
   assert.equal(keyLabel('Alt+ArrowDown'), 'Alt+↓');
+  assert.equal(keyLabel('Alt+BracketLeft'), 'Alt+[');
+  assert.equal(keyLabel('Alt+BracketRight', true), '⌥]');
+  assert.equal(keyLabel('Alt+Backslash'), 'Alt+\\');
   // A code with no spelling here is shown as the code, which is wrong enough to notice.
   assert.equal(keyLabel('Alt+Backquote'), 'Alt+Backquote');
 });

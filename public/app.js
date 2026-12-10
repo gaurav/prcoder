@@ -100,13 +100,19 @@ term.open(document.getElementById('term-host'));
 // and Windows, which the keydown's preventDefault is expected to keep shut
 // (#128 and #127 again). Claude Code binds no Alt+H, and Option+H types ˙ on a
 // Mac, which nobody types into a prompt; so firing from the terminal whenever
-// there is a history, which is nearly always, costs the agent nothing. P, I
-// and L switch the queue to its PR #N, Issues and Local tabs, the ones worth
-// jumping to; the owner asked for these letters. None of the three fires from
-// the terminal: Claude Code's prompt binds Alt+P to its model switch, Option+I
-// is a Mac dead key, which would leave a composition pending in the prompt,
-// and L follows the other two, so the queue's keys are all the page's. Firefox
-// has no P, I or L menu.
+// there is a history, which is nearly always, costs the agent nothing. [, ]
+// and \ switch the queue to its Local, PRs and Issues tabs: three keys in a
+// row on a US keyboard, in the strip's order, left to right. No letter was
+// left for them: the owner asked for L, I and P, but Option+L types @ on a
+// German Mac, Option+I is a dead key and Alt+P is Claude Code's model switch,
+// and the free letters that remain (A C S Z) all type a letter some language
+// needs. Nor digits: besides tab switching, Option+3 types # on a UK Mac,
+// which takes #123 from the prompt. Claude Code binds no Alt+punctuation, no
+// browser or desktop takes these three, and on a US Mac they type “ ‘ and «,
+// which a prompt can spare. The three tabs are always on the strip, so the
+// keys fire from the terminal always -- and the agent never gets ESC [, which
+// a terminal reads as the start of a control sequence. docs/Keys.md has every
+// Alt key and what holds it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. The
@@ -122,16 +128,16 @@ const KEYS = {
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
   'Alt+KeyQ': { fn: stashSelection, terminal: () => term.hasSelection(), label: 'add the text selected in the coding agent pane to the queue' },
   'Alt+KeyH': { fn: () => showHistory(), terminal: historyThere, label: 'show or hide what you sent the coding agent, beside the queue' },
-  'Alt+KeyL': { fn: () => showQueueTab('local'), terminal: () => false, label: 'switch the queue to the Local tab' },
-  'Alt+KeyI': { fn: () => showQueueTab('issues'), terminal: () => false, label: 'switch the queue to the Issues tab' },
-  'Alt+KeyP': { fn: () => showQueueTab('pr'), terminal: () => false, label: 'switch the queue to the PR #N tab' },
+  'Alt+BracketLeft': { fn: () => showQueueTab('local'), terminal: () => true, label: 'switch the queue to the Local tab' },
+  'Alt+BracketRight': { fn: () => showQueueTab('pulls'), terminal: () => true, label: 'switch the queue to the PRs tab' },
+  'Alt+Backslash': { fn: () => showQueueTab('issues'), terminal: () => true, label: 'switch the queue to the Issues tab' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, label: 'find a pull request by number or title, and switch to it' },
   'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), label: 'fold or unfold the coding agent pane' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
 };
 bindKeys(KEYS, term);
 
-/** Alt+L, I, P: press the queue's tab `name`, unfolding the queue first. No such tab (PR #N with no pull request): nothing. */
+/** Alt+[, ] and \: press the queue's tab `name`, unfolding the queue first. The focus stays where it was, in the terminal or not. */
 function showQueueTab(name) {
   const tab = document.querySelector(`#queue-body .tab[data-tab="${name}"]`);
   if (!tab) return;
