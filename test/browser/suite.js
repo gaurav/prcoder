@@ -5396,6 +5396,43 @@ test('with the mouse not reported, a plain drag in the terminal copies and a cli
   await fresh.close();
 });
 
+// A press off the terminal's cells changes no selection, so it copies
+// nothing: copying the selection still there would put it back over whatever
+// was copied since. The padding is the case that fails without the check;
+// xterm 6's scrollbar sends the page no mousedown at all, and is here in case
+// a later xterm does.
+test('a press on the terminal\'s padding or scrollbar does not copy its selection again', { skip }, async () => {
+  let sock;
+  const fresh = await newPage({ init: stubClipboard, pty: (ws) => { sock = ws; } });
+  sock.send(Array.from({ length: 80 }, (_, i) => `line ${i}`).join('\r\n'));
+  await fresh.waitForFunction(() => document.getElementById('term-host').textContent.includes('line 79'));
+  await dragRow(fresh);
+  const copied = await copiedText(fresh);
+  assert.equal(copied.length, 1, 'the drag copies');
+  // The host's top padding, midway along: its left edge is under the gutter.
+  const host = await fresh.locator('#term-host').boundingBox();
+  const pad = [host.x + host.width / 2, host.y + 2];
+  assert.equal(await fresh.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, pad), 'term-host', 'the press lands on the padding');
+  await fresh.mouse.click(...pad);
+  await settle(fresh);
+  assert.deepEqual(await copiedText(fresh), copied, 'a press on the padding does not copy it again');
+  // The scrollbar takes the pointer only once it has faded in on a hover;
+  // before that a press falls through to the cells and makes a selection.
+  const slider = fresh.locator('#term-host .xterm-scrollable-element > .scrollbar.vertical > .slider');
+  const box = await slider.boundingBox();
+  assert.ok(box, 'the scrollbar has a slider to drag');
+  await fresh.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await fresh.waitForSelector('#term-host .xterm-scrollable-element > .scrollbar.vertical.visible');
+  await fresh.waitForTimeout(150);   // its 100ms fade-in
+  assert.equal(await fresh.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [box.x + box.width / 2, box.y + box.height / 2]), 'slider', 'the press lands on the slider');
+  await fresh.mouse.down();
+  await fresh.mouse.move(box.x + box.width / 2, box.y - 40, { steps: 5 });
+  await fresh.mouse.up();
+  await settle(fresh);
+  assert.deepEqual(await copiedText(fresh), copied, 'nor does a drag of the scrollbar');
+  await fresh.close();
+});
+
 // Alt+V is the diff pane's box pressed, so everything the box moves follows:
 // the row, the tab's count, and the box itself -- both ways. From the
 // terminal too, where the agent does not get it while a file is open and does

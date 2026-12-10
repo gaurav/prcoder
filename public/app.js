@@ -601,14 +601,18 @@ term.parser.registerOscHandler(52, (data) => {
 // Chrome keeps Ctrl+Shift+C for its inspector. Only a press that was xterm's
 // copies, by the rule xterm forces a selection by
 // (macOptionClickForcesSelection above), so a plain drag the agent takes does
-// not copy an older selection over the agent's own copy. Decided at mousedown
-// rather than from onSelectionChange, which stays quiet when a drag selects
+// not copy an older selection over the agent's own copy. Only a press on the
+// cells (.xterm-screen) counts: a press on the host's padding changes no
+// selection, and copying on its release would put an old one back over
+// whatever was copied since. (xterm 6's scrollbar sends no mousedown here at
+// all.) Decided at mousedown rather than from onSelectionChange, which stays quiet when a drag selects
 // the same range as the last one did, and would leave a second identical
 // drag uncopied. On mouseup, so a drag is copied once, at its end; on the window,
 // because a drag can end outside the pane.
 let xtermPress = false;
 document.getElementById('term-host').addEventListener('mousedown', (e) => {
-  xtermPress = e.button === 0 && (term.modes.mouseTrackingMode === 'none' || (mac ? e.altKey : e.shiftKey));
+  xtermPress = e.button === 0 && !!e.target.closest('.xterm-screen')
+    && (term.modes.mouseTrackingMode === 'none' || (mac ? e.altKey : e.shiftKey));
 }, true);
 window.addEventListener('mouseup', () => {
   if (!xtermPress) return;

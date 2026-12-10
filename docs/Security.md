@@ -136,8 +136,12 @@ the PTY's output can set the browser's clipboard. That grants nothing new: the a
 runs `pbcopy` itself on a Mac, and runs any command it likes. Only writes are taken. A `?` asks
 for the clipboard back, and the answer would be typed into the session, putting whatever the
 user last copied, a password included, in front of the agent. So it is never answered, and
-`test/browser/suite.js` pins that. The page also writes a selection the user drags in the pane to
-the clipboard, which takes only what the user chose to select.
+`test/browser/suite.js` pins that.
+
+The page also writes a selection the user drags in the pane to the clipboard, which takes only what
+the user chose to select, and only for a press on the terminal's cells: a press beside them, on
+the pane's padding, selects nothing, and copying on its release would put an older selection back
+over whatever was copied since.
 
 ## Static files
 
