@@ -3197,6 +3197,77 @@ test('Deleted lists the most recently deleted first', { skip }, async () => {
   await fresh.close();
 });
 
+// A Local item about one of this repository's pull requests has the PRs tab's
+// Switch after its text, through the same route and under the same guard, and
+// `here` instead when it is the pull request on screen (#12 in the fixture).
+// An issue, another repository's pull request and a Completed item get neither.
+test('a Local item about a pull request has a Switch to it, disabled by uncommitted work', { skip }, async () => {
+  const fresh = await newPage();
+  const item = (text, extra) => ({ text, done: false, issue: null, repo: null, kind: null, deleted: false, ...extra });
+  const queue = [
+    item('Review the queue tabs', { issue: 30, kind: 'pull', issueUrl: `${REPO}/pull/30` }),
+    item('An older one, no link', { issue: 31, kind: 'pull' }),
+    item('The one on screen', { issue: 12, kind: 'pull', issueUrl: pr.url }),
+    item('Saved before links were', { issue: 12, kind: 'pull' }),
+    item('An issue', { issue: 58, kind: 'issue', issueUrl: `${REPO}/issues/58` }),
+    item('Someone else\'s', { issue: 5, kind: 'pull', repo: 'cli/cli', issueUrl: 'https://github.com/cli/cli/pull/5' }),
+    item('Done with it', { issue: 40, kind: 'pull', issueUrl: `${REPO}/pull/40`, done: true }),
+  ];
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue } }));
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item');
+  const rowOf = (text) => fresh.locator('#queue-body .item', { has: fresh.locator('.text', { hasText: text }) });
+  assert.equal(await fresh.locator('#queue-body .item .pr-go').count(), 2, 'Switch on the two other pull requests only');
+  assert.equal(await rowOf('The one on screen').locator('.tag.here').count(), 1, 'the one on screen is here');
+  assert.equal(await rowOf('Saved before links were').locator('.tag.here').count(), 1, 'so is one without its link');
+  assert.equal(await rowOf('An older one').locator('.pr-go').getAttribute('title'), 'Check out #31 here');
+  const switched = [];
+  await fresh.route('**/api/pr/switch', (r) => { switched.push(r.request().postDataJSON()); return r.fulfill({ json: { ...status, queue } }); });
+  await rowOf('Review the queue tabs').locator('.pr-go').click();
+  await fresh.waitForFunction(() => document.querySelector('#notices > li[data-kind="switched"]')?.textContent.includes('Switched to'));
+  await rowOf('An older one').locator('.pr-go').click();
+  for (let i = 0; switched.length < 2 && i < 100; i++) await fresh.waitForTimeout(50);
+  assert.deepEqual(switched, [{ url: `${REPO}/pull/30` }, { number: 31 }], 'by its link, or by number without one');
+  // Uncommitted work disables it, as it does the PRs tab's, and committing it
+  // enables it again -- from the poll alone, which brings the same list and
+  // pull request: nothing else redraws the rows here.
+  const poll = async (dirtyFiles) => {
+    await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue, dirtyFiles } }));
+    const polled = fresh.waitForResponse('**/api/status');
+    await fresh.evaluate(() => document.getElementById('pr-refresh').click());
+    await polled;
+  };
+  const go = rowOf('Review the queue tabs').locator('.pr-go');
+  await poll(['a.js']);
+  await fresh.waitForFunction(() => document.querySelector('#queue-body .item .pr-go')?.disabled, null, { timeout: 5000 });
+  assert.equal(await go.getAttribute('title'), 'Commit or stash your changes first');
+  await poll([]);
+  await fresh.waitForFunction(() => document.querySelector('#queue-body .item .pr-go')?.disabled === false, null, { timeout: 5000 });
+  assert.equal(await go.getAttribute('title'), 'Check out #30 here');
+  await fresh.locator('#queue-body .tab[data-tab="done"]').click();
+  await fresh.waitForSelector('#queue-body .item .text >> text=Done with it');
+  assert.equal(await fresh.locator('#queue-body .item .pr-go').count(), 0, 'nothing on Completed');
+  await fresh.close();
+});
+
+// In a fork-headed checkout the pull request on screen can be the parent
+// repository's, and its number names a different pull request here: a Local
+// item about this repository's #12 is not `here` while the parent's #12 is
+// on screen, and has a Switch to it.
+test('a Local item is `here` by its link, not its number', { skip }, async () => {
+  const fresh = await newPage();
+  const queue = [{ text: 'Our own twelve', done: false, issue: 12, repo: null, kind: 'pull', deleted: false, issueUrl: `${REPO}/pull/12` }];
+  const parents = { ...pr, url: 'https://github.com/upstream/heal-vlmd-AI-pipeline/pull/12' };
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue, pr: parents } }));
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .pr-go');
+  assert.equal(await fresh.locator('#queue-body .item .tag.here').count(), 0);
+  assert.equal(await fresh.locator('#queue-body .item .pr-go').getAttribute('title'), 'Check out #12 here');
+  await fresh.close();
+});
+
 // The strip stays put while the list scrolls under it, and each tab keeps its
 // own offset: forty Local rows scrolled, a visit to Completed starts at its
 // top, and Local is where it was on the way back. A poll landing meanwhile
@@ -4914,10 +4985,8 @@ test('a milestone picked in an opened pull request row is written by Move, and a
   const polled = fresh.waitForResponse('**/api/status');
   await fresh.evaluate(() => document.getElementById('pr-refresh').click());
   await polled;
-  await fresh.locator('#queue-body .tab[data-tab="local"]').click();
-  await fresh.locator('#queue-body .tab[data-tab="pulls"]').click();
-  await fresh.waitForSelector('.item[data-pull="30"] .pr-go');
-  assert.equal(await fresh.locator('.item[data-pull="30"] .pr-go').isDisabled(), true);
+  // From the poll alone, with no tab change to redraw the rows.
+  await fresh.waitForFunction(() => document.querySelector('.item[data-pull="30"] .pr-go')?.disabled, null, { timeout: 5000 });
   assert.equal(await fresh.locator('.item[data-pull="30"] .pr-go').getAttribute('title'), 'Commit or stash your changes first');
   await fresh.close();
 });

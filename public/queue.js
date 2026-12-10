@@ -69,7 +69,10 @@ export function setItems(next, prOnScreen = null) {
   // costs every row and listener. `items` is kept, not swapped for the equal
   // copy: the rows on screen hold its objects, and a tick on a row whose item
   // was no longer in `items` saved the list without the tick.
-  if (samePr && JSON.stringify(next) === JSON.stringify(items)) {
+  // So is the dirty-tree guard: Switch on a Local item and on the PRs tab is
+  // disabled by it when the row is drawn, and a poll that changes nothing but
+  // the working tree left a click refused, or a button that would work grey.
+  if (samePr && guard() === drawnGuard && JSON.stringify(next) === JSON.stringify(items)) {
     confirmed = structuredClone(next);
     return;
   }
@@ -85,6 +88,10 @@ export function setItems(next, prOnScreen = null) {
 // which `mentions` indexes by number as it always did; `listed` indexes the
 // listing's issues the same way.
 let pr = null;
+// Whether a checkout would be refused for uncommitted work (deps.blocked), as
+// it was when the rows were last drawn: setItems redraws when it changes.
+const guard = () => deps.blocked?.() ?? false;
+let drawnGuard = false;
 let listing = null;
 let mentions = null;
 let listed = new Map();
@@ -329,6 +336,7 @@ function placeScroll(list, top, was = null) {
 }
 
 function render() {
+  drawnGuard = guard();
   const head = document.getElementById('queue-head');
   const list = document.getElementById('queue-list');
   // Recorded as it happens, not read before the replace: queueTab sets `tab`
@@ -1405,7 +1413,7 @@ function pullRow(p, depth = 0) {
   const closes = (p.closes ?? []).length ? h('p', { className: 'pull-closes' }, 'Closes ', ...(p.closes).flatMap((i, n) => [
     n ? ', ' : '', ext(i.url ?? `https://github.com/${home}/issues/${i.number}`, `#${i.number} ${i.title}`),
     i.milestone && i.milestone !== mine ? ` (${i.milestone})` : ''])) : null;
-  const blocked = deps.blocked?.() ?? false;
+  const blocked = guard();
   const files = `${p.changedFiles ?? 0} file${p.changedFiles === 1 ? '' : 's'}`;
   const go = () => (here ? null : btn('Switch', () => deps.onSwitch?.(p.url), {
     className: 'pr-go', disabled: blocked,
@@ -1503,6 +1511,30 @@ function row(item, above, below) {
   const box = h('input', { type: 'checkbox', checked: item.done, ariaLabel: item.text });
   box.onchange = () => { item.done = box.checked; save(); };
 
+  // An item about one of this repository's pull requests gets the PRs tab's
+  // Switch (pullRow), in sight after its text, so the pull request a Local
+  // item names is a click away. Only on Local, which is the list being worked
+  // through: a Completed item is one already handed over. Under the same
+  // guard, since a checkout is a checkout wherever it is asked for; and in
+  // its place `here` when it is the pull request on screen. Nothing for one in
+  // another repository, which no checkout here can reach, nor for an item
+  // whose kind is unknown (refLabel says when that is).
+  //
+  // `here` by link, not by number, as pullRow's is: in a fork-headed checkout
+  // the pull request on screen can be the parent repository's, whose #12 is
+  // not this one's. An item saved without its link is this repository's.
+  const ownPull = ordered && item.kind === 'pull' && item.issue && !item.repo;
+  const home = deps.home?.();
+  const link = item.issueUrl ?? (home ? `https://github.com/${home}/pull/${item.issue}` : null);
+  const here = ownPull && !!pr?.url && !!link && pr.url.toLowerCase() === link.toLowerCase();
+  const blocked = guard();
+  const go = !ownPull ? null
+    : here ? h('span', { className: 'tag here', title: 'the pull request on screen' }, 'here')
+      : btn('Switch', () => deps.onSwitch?.(item.issueUrl ?? { number: item.issue }), {
+        className: 'pr-go', disabled: blocked,
+        title: blocked ? 'Commit or stash your changes first' : `Check out #${item.issue} here`,
+      });
+
   const text = h('span', { className: 'text', contentEditable: 'true', textContent: item.text });
   text.onblur = () => { if (text.textContent.trim() !== item.text) { item.text = text.textContent.trim(); save(); } };
   text.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); text.blur(); } };
@@ -1515,6 +1547,7 @@ function row(item, above, below) {
     box,
     item.issue ? ext(item.issueUrl ?? '#', refLabel(item), { className: tagClass(item.kind) }) : null,
     text,
+    go,
     actions(
       // Typed, not sent: the turn is left in the prompt for you to edit, which
       // is the whole of what prcoder puts into a session (docs/Design.md).
