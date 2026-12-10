@@ -626,10 +626,11 @@ window.addEventListener('mouseup', () => {
 // See "The clipboard" in docs/Security.md.
 // Writes only: `?` asks for the clipboard back, and an answer would type
 // whatever is on it into the session, so it gets none. An empty payload,
-// which some terminals take as "clear it", is ignored too. A refusal is left
-// to the console, since on a Mac the agent's pbcopy has usually already
-// copied it. Read from 2.1.337's bundle on 2026-12-07; `node
-// tools/tui-probe.mjs` checks that a drag still sends it.
+// which some terminals take as "clear it", is ignored too. A refusal gets a
+// toast: where the agent's machine has no clipboard tool this was the only
+// copy, and a paste would otherwise put something stale into the queue.
+// Read from 2.1.337's bundle on 2026-12-07; `node tools/tui-probe.mjs`
+// checks that a drag still sends it.
 term.parser.registerOscHandler(52, (data) => {
   if (performance.now() - agentReleased > AGENT_COPY_MS) return true;
   const sep = data.indexOf(';');
@@ -641,7 +642,8 @@ term.parser.registerOscHandler(52, (data) => {
   } catch {
     return true;   // not base64: nothing to copy
   }
-  navigator.clipboard.writeText(text).catch((e) => debug('OSC 52: the browser refused the clipboard', e));
+  navigator.clipboard.writeText(text)
+    .catch(() => toast('The browser refused the coding agent\'s copy — it is on the clipboard only if the agent\'s own machine copied it.', true));
   return true;
 });
 
