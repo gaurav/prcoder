@@ -1503,6 +1503,24 @@ function row(item, above, below) {
   const box = h('input', { type: 'checkbox', checked: item.done, ariaLabel: item.text });
   box.onchange = () => { item.done = box.checked; save(); };
 
+  // An item about one of this repository's pull requests gets the PRs tab's
+  // Switch (pullRow), in sight after its text, so the pull request a Local
+  // item names is a click away. Only on Local, which is the list being worked
+  // through: a Completed item is one already handed over. Under the same
+  // guard, since a checkout is a checkout wherever it is asked for; and in
+  // its place `here` when it is the pull request on screen. Nothing for one in
+  // another repository, which no checkout here can reach, nor for an item
+  // whose kind is unknown (refLabel says when that is).
+  const ownPull = ordered && item.kind === 'pull' && item.issue && !item.repo;
+  const here = ownPull && pr?.number === item.issue;
+  const blocked = deps.blocked?.() ?? false;
+  const go = !ownPull ? null
+    : here ? h('span', { className: 'tag here', title: 'the pull request on screen' }, 'here')
+      : btn('Switch', () => deps.onSwitch?.(item.issueUrl ?? { number: item.issue }), {
+        className: 'pr-go', disabled: blocked,
+        title: blocked ? 'Commit or stash your changes first' : `Check out #${item.issue} here`,
+      });
+
   const text = h('span', { className: 'text', contentEditable: 'true', textContent: item.text });
   text.onblur = () => { if (text.textContent.trim() !== item.text) { item.text = text.textContent.trim(); save(); } };
   text.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); text.blur(); } };
@@ -1515,6 +1533,7 @@ function row(item, above, below) {
     box,
     item.issue ? ext(item.issueUrl ?? '#', refLabel(item), { className: tagClass(item.kind) }) : null,
     text,
+    go,
     actions(
       // Typed, not sent: the turn is left in the prompt for you to edit, which
       // is the whole of what prcoder puts into a session (docs/Design.md).

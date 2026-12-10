@@ -652,6 +652,10 @@ does not know is refused with GitHub's reason and left in the input to fix, and 
 Local is not added twice. When GitHub cannot be asked at all -- offline, `gh` logged out -- the text
 is added as it is, untagged, and a toast says why. ◎ always files in this repo, so an item about one of this repo's issues
 has none, and one about another repo's files a new issue here with the link to it as the body.
+An item on Local about one of this repo's pull requests has the PRs tab's **Switch** at the end
+of its line, in sight rather than on hover: the same checkout, disabled by uncommitted work for
+the same reason, and `here` in its place when it is the pull request on screen. One about another
+repo's pull request has none, since no checkout here reaches it, and nor does a Completed item.
 
 **Local** is the working list, and it drains as you move and finish things, so a session you
 finished tidily ends with it empty. Only Local is yours to reorder. **Completed** is what you ticked
