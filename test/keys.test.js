@@ -36,7 +36,7 @@ test('a label round-trips the name a keydown binds under', () => {
 // the browser's tabs on Linux. A key Claude Code binds is the agent's loss
 // while the shortcut fires, so one is allowed only once it is a cost Keys.md
 // argues for: SHARED.
-const SHARED = ['Alt+V', 'Alt+W'];
+const SHARED = ['Alt+V', 'Alt+W'];   // Alt+W: #242
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const bound = () => {
   const src = read('../public/app.js');

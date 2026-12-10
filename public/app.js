@@ -69,7 +69,7 @@ term.open(document.getElementById('term-host'));
 // docs/Keys.md has the whole map, and test/keys.test.js holds the table to it).
 // W for wrap: the owner chose it over VS Code's Alt+Z, before Claude Code
 // bound Alt+W to its workflow keyword, which the agent now loses while a file
-// is open and the diff unfolded. M for mention, the
+// is open and the diff unfolded (#242). M for mention, the
 // diff header's @: not Alt+2, the key @ is on. V for the viewed box, the one
 // Firefox letter taken, since nothing else says it: a keydown's preventDefault
 // is expected to keep the View menu shut on Linux and Windows, which #128 and

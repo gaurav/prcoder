@@ -89,4 +89,4 @@ cost already accepted.
 
 Alt+V and Alt+W are the two keys prcoder shares with Claude Code. Alt+V takes the image paste
 only while a file is open, and only on Windows. Alt+W takes the workflow-keyword toggle while a
-file is open and the diff is unfolded; Claude Code bound it after prcoder chose W.
+file is open and the diff is unfolded; Claude Code bound it after prcoder chose W, and #242 is where to decide whether it stays shared.
