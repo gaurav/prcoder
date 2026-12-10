@@ -7,7 +7,8 @@ rule keeps its reason beside it, so a change can see what it is trading away.
 
 ## Layout
 
-Every line between the panes is a splitter, and so is the diff outline's left edge: drag it to
+Every line between the panes is a splitter, and so are the left edges of the diff's outline and
+the queue's History column: drag it to
 resize, double-click it to go back to the default. The two lines across the right-hand column --
 under the diff and over the queue -- carry a small grip at their middle so they can be found, and
 any splitter's line lights up under the pointer, while it is dragged, and when it has the keyboard's
@@ -71,6 +72,7 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+M | presses **@** in the diff pane                                                   | a file that has one is open                      |
 | Alt+W | presses *Wrap* in the diff pane                                                  | a file is open and the pane is not folded        |
 | Alt+R | types the pull request's URL into the coding agent's prompt, unsent; copies it   | the branch has a pull request                    |
+| Alt+H | presses the queue's ↺: opens the History column, or minimises it                | there is a prompt history to read                |
 | Alt+. | opens the pull request switcher with the caret in its search field               | the switcher is there: no uncommitted work, or the branch has pull requests of its own to pick between |
 | Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
@@ -323,9 +325,10 @@ three the biggest is a pie still mostly empty. Hover the tab for both figures. B
 the whole pull request, so where GitHub lists fewer files than it changes, the ones left out are
 unviewed and the tab is never done; a group's and a folder's count their own listed files. The Checks tab's pie
 has a yellow ring while something is still running, and turns into a red circle with a ✕ as soon as
-anything fails, which is the part a fraction alone can't tell you. Each is a shape as well as a
-colour so that it survives colour blindness, and the tab's name, read by a screen reader and shown
-on hover, says the same in words: `Checks (1/3): 1 failed, 1 pending`.
+anything fails or the branch conflicts with its base, which is the part a fraction alone can't tell
+you. Each is a shape as well as a colour so that it survives colour blindness, and the tab's name,
+read by a screen reader and shown on hover, says the same in words: `Checks (1/3): 1 failed, 1
+pending`, or `Checks (1/2): Mergeable conflicts` where it is the branch and not a run.
 
 The list of open pull requests is fetched when the page loads, when the pointer or the keyboard
 reaches the switcher or its list opens, after a checkout, and when a poll finds the pull request on screen merged,
@@ -369,11 +372,24 @@ groups how many it listed and links to the rest on github.com.
 
 *Checks* is CI, one row per check, led by the same mark and ending in `pending` or `failed` for a
 check that has not passed. Each links to its run -- or is plain text, when GitHub gave no
-link or one that is not `http(s)` ([Security.md](Security.md#the-pull-request-description)). The
-tab is there only when the pull request has any, and a poll that empties the list moves you back
-to *Detail* rather than leaving you on a tab that is no longer drawn. The checks are read on every
-poll and every ⟳, so a check that finishes shows within a minute even though nothing else on the
-pull request changed.
+link or one that is not `http(s)` ([Security.md](Security.md#the-pull-request-description)).
+
+Above them, on an open pull request, is one row that is prcoder's own: *Mergeable*, which is
+whether GitHub can merge the branch into its base. It ends in `conflicts` when it cannot, and in
+`checking` while GitHub has not worked it out, which it does when asked after a push to either
+branch, so the next poll usually has the answer. It counts with the rest, so a conflict turns the
+tab's mark into the red ✕, but the tab's name says it as the row does, `Mergeable conflicts`, and
+not as `1 failed`, which would send you looking for a run that failed. It is a check and not a
+badge beside the state in the head because conflicts are usually a coding agent's quick fix: one
+more thing between this pull request and done, and not the loudest thing about it. It has no link,
+since there is no run to read. A merged or closed pull request has no such row, as GitHub no longer
+says.
+
+So every open pull request has the tab; one that is merged or closed has it only when it has
+checks, and a poll that empties the list moves you back to *Detail* rather than leaving you on a
+tab that is no longer drawn. The checks, and whether the branch merges, are read on every poll and
+every ⟳, so a check that finishes or a base that moves shows within a minute even though nothing
+else on the pull request changed.
 
 ### The milestone viewer
 
@@ -540,7 +556,7 @@ ago (Today 21:14): …`, the first 140 characters of it, for the session that di
 skips `/exit`, `/quit`, `/clear` and `/resume`, which end or leave a session rather than say what it
 was doing, and a prompt sent in a worktree under `data/`, which was another pull request's. The
 next Enter in the terminal takes it down, since by then it has been read. It is drawn from the
-same record as the queue's History tab, which has the rest and, on each row, the ▶ that types a
+same record as the queue's History column, which has the rest and, on each row, the ▶ that types a
 prompt back in; the notice itself has no button, since the text it shows is cut. It is up
 together with whatever the reconnect said: a deliberate reload's toast, or the notice that a
 restored, revisited or duplicated tab gets.
@@ -590,9 +606,8 @@ the issue is where it lives from then on.
 The tabs sit in a strip of their own above the list, which scrolls under it, so a tab is always a
 click away however long the listing below it runs; a strip that does not fit the pane's width wraps
 whole tabs onto a second row rather than running off the edge. From the left: Local, then the
-tabs that read from elsewhere -- PRs, Issues, PR #N while a pull request is on screen, and History
-while there is one to read -- then Completed and Deleted (`sourcesFor` and `stripFor` in
-`public/queue.js`). Each tab keeps its own scroll
+tabs that read from elsewhere -- PRs, Issues, and PR #N while a pull request is on screen -- then Completed and Deleted (`sourcesFor` and `stripFor` in
+`public/queue.js`). History is not a tab: it is the column to their right, below. Each tab keeps its own scroll
 offset while the page is open: back from Issues, Local is where you left it, as the pull request
 pane's tabs are. A tab's own row of controls -- the search box, and the selects and ⟳ where it has
 them -- stays in sight at the top of the list as the groups scroll under it.
@@ -631,6 +646,10 @@ does not know is refused with GitHub's reason and left in the input to fix, and 
 Local is not added twice. When GitHub cannot be asked at all -- offline, `gh` logged out -- the text
 is added as it is, untagged, and a toast says why. ◎ always files in this repo, so an item about one of this repo's issues
 has none, and one about another repo's files a new issue here with the link to it as the body.
+An item on Local about one of this repo's pull requests has the PRs tab's **Switch** at the end
+of its line, in sight rather than on hover: the same checkout, disabled by uncommitted work for
+the same reason, and `here` in its place when it is the pull request on screen. One about another
+repo's pull request has none, since no checkout here reaches it, and nor does a Completed item.
 
 **Local** is the working list, and it drains as you move and finish things, so a session you
 finished tidily ends with it empty. Only Local is yours to reorder. **Completed** is what you ticked
@@ -699,8 +718,8 @@ group with a match opens and one without is left out, and the tab's count become
 Cleared, the groups go back to how you left them. The count is otherwise the repository's open
 issues, and `…` until the first listing lands; if that one cannot be read, the count is `?` and
 the tab says why, with a way to try again. ⟳ beside the search reads the listing again, and the
-line under the groups says when it was read and `updating…` while a read is out, as the PRs and
-History tabs say it. The listing stops at 500, the most recently
+line under the groups says when it was read and `updating…` while a read is out, as the PRs tab
+and the History column say it. The listing stops at 500, the most recently
 updated, and says so on the same line when a repository has more.
 
 Each row is the issue's number, as a link, its title, and its labels as plain chips -- names only,
@@ -798,7 +817,7 @@ since one list and by stack have no line to drop a row on.
 back after a break: what was I doing, are the tests written, did I run `/code-review` yet. It is
 read from Claude Code's own record of typed prompts (`~/.claude/history.jsonl`, the file its
 up-arrow and Ctrl+R read; [Security.md](Security.md#what-prcoder-reads-outside-the-repository) says
-what is and is not read), never written, and the tab is there only while there is one to read:
+what is and is not read), never written, and the column and its ↺ are there only while there is one to read:
 `--no-history` or `PRCODER_NO_HISTORY` hides it, and so does `CLAUDE_CODE_SKIP_PROMPT_HISTORY`,
 Claude Code's own switch, under which the file would stop at the day it was set. One fold per day
 -- *Today*, *Yesterday*, the weekday within the week, then the date -- newest first, with the day's
@@ -816,9 +835,29 @@ the prompt into the coding agent again, unsent, to edit and send -- the way back
 session died on -- ↓ copies it into Local, untagged, and ⧉ copies it to the clipboard, turning to
 ✓ for a moment. ▶ or ↓ on a prompt that held a paste then says, in a notice, that only the
 placeholder came with it and the text has to be pasted again before sending. The box above searches the
-prompts' text, leaving out a day without a match, and the tab's count is the prompts sent today,
-or the matches while searching. The file is read when the page opens, so the count is on the tab
-before a visit, and again a second after a prompt is sent from this page, whichever tab is
-showing, so the count and the list keep up with the terminal beside them; ⟳ reads it again by
-hand, and the line under the days says when it was last read, as the PRs tab's does. A read that
+prompts' text, leaving out a day without a match, and each day's badge then counts its matches.
+
+It is a column and not a tab because it is read beside Local: what was sent next to what is
+queued, with neither a click away from the other. The ↺ at the end of the queue's header opens it
+and minimises it (Alt+H presses it), lit while it is open; the choice is remembered as the pane
+sizes are, and it starts open. Either way the button says the last stage of the work: the newest
+slash command sent from the working copy itself, how long ago, and how many prompts have followed
+it -- `↺ /code-review 2h +3` is a review run two hours ago and three prompts of fixing since. A
+command that only changes or shows the session (`/model`, `/fast`, `/exit` and the like; `SETTINGS`
+in `public/items.js`) is neither a stage nor counted, `/clear` is a stage, and a worktree's prompts
+under `data/` are left out as they are from the last-prompt notice. With no command sent it is
+only how long ago the last prompt was, `↺ 12m`. Hovering gives the command as typed, its time, and
+the last prompt's time and first words; the age is redrawn every half minute from what is already
+held, with nothing read. The column's
+left edge is a splitter like the diff outline's, and it scrolls on its own.
+
+Open is also how the page knows the history is wanted. The file is read when the page opens, so
+the stage is on the ↺ at once, and a second after a prompt is sent from this page. While the
+column is open and the page is in view it is read again every five seconds, so a prompt typed
+anywhere -- another terminal, a worktree's session -- shows without a click, and opening the
+column or coming back to the page reads at once. Minimised, nothing asks on a timer. A read that
+finds nothing new changes only the line under the days, which says when the file was last read as
+the PRs tab's does; one that brings a prompt draws its row tinted for a few seconds, and with the
+column minimised flashes the ↺ instead, as the Local tab flashes -- for a prompt from the working
+copy itself only, since a worktree's would leave the label just as it was. ⟳ reads it again by hand. A read that
 fails says so, with a way to try again, and leaves the list as it was.

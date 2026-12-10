@@ -755,7 +755,8 @@ const repoChip = (crumb) => ext(crumb.href, [
  *
  * #pr-head is the identity -- which pull request, on what branch, passing or
  * not -- and does not scroll. #pr-body is one of four views of it: the argument
- * (Detail), the work (Files), CI (Checks, drawn only when there are checks) and
+ * (Detail), the work (Files), CI and whether it merges (Checks, drawn only when
+ * there is a row for it, as there is on every open pull request) and
  * the stack it is in (Stack). They are tabs rather than one column
  * because they are different things to be doing, they each want the whole
  * pane, and an agent-written description is long enough to bury a file list
@@ -1135,6 +1136,10 @@ export const checkCount = ({ passed, failed, pending }) =>
  * colour, which a screen reader does not get, and the fraction alone cannot say
  * whether what is missing failed or is still running.
  *
+ * A row that brings its own word (checkWord) is named by it, as the row reads,
+ * and left out of the counts: `Checks (1/2): Mergeable conflicts`, since `1
+ * failed` sends a listener looking for a CI run that never failed.
+ *
  * Not the visible label. `Checks (1/3, 1 failed)` on the tab itself was tried
  * (2026-09-27) and at the pane's 375px default it wrapped every tab's label
  * onto two lines, which is the head growing back the height this pane has been
@@ -1143,7 +1148,11 @@ export const checkCount = ({ passed, failed, pending }) =>
  */
 export const checksName = (checks) => {
   const label = tabLabel('Checks', checkCount(checks));
-  const words = [checks.failed && `${checks.failed} failed`, checks.pending && `${checks.pending} pending`];
+  const own = (checks.list ?? []).filter((c) => c.word);
+  const ran = (n, s) => n - own.filter((c) => c.state === s).length;
+  const failed = ran(checks.failed, 'fail');
+  const pending = ran(checks.pending, 'pend');
+  const words = [...own.map((c) => `${c.name} ${c.word}`), failed && `${failed} failed`, pending && `${pending} pending`];
   return words.some(Boolean) ? `${label}: ${words.filter(Boolean).join(', ')}` : label;
 };
 
@@ -1154,6 +1163,13 @@ export const checksName = (checks) => {
  * called `passed` -- and the ✓ is what a sighted reader gets for the word.
  */
 const CHECK_WORD = { pend: 'pending', fail: 'failed' };
+
+/**
+ * That word for one row. A row that is not a CI run brings its own -- the
+ * Mergeable row's `conflicts` and `checking` (MERGES in github.js) -- since
+ * `failed` and `pending` would say something ran.
+ */
+const checkWord = (c) => c.word ?? CHECK_WORD[c.state];
 
 /**
  * The one state a row of checks is worth reporting as. Red beats yellow beats
@@ -1208,11 +1224,11 @@ function renderPrTab(pr, parsed, handlers) {
       : h('p', { className: 'empty' }, ...named(stackEmpty(pr, handlers.prs, handlers.otherRepo))),
   ] : tab === 'checks' ? [
     ...pr.checks.list.map((c) => h('div', { className: 'check' },
-      mark({ full: c.state === 'pass', state: c.state, label: CHECK_WORD[c.state] ? undefined : 'passed' }),
+      mark({ full: c.state === 'pass', state: c.state, label: checkWord(c) ? undefined : 'passed' }),
       // A check GitHub gave no URL for is rare and not worth a dead link, so it
       // stays plain text rather than becoming an <a> to nowhere.
       c.url ? ext(c.url, c.name, { className: 'check-name' }) : h('span', { className: 'check-name' }, c.name),
-      CHECK_WORD[c.state] ? h('span', { className: 'check-state' }, CHECK_WORD[c.state]) : null)),
+      checkWord(c) ? h('span', { className: 'check-state' }, checkWord(c)) : null)),
   ] : tab === 'files' ? [
     unlisted(pr),
     ...fileTree(pr.files).map((g) => fileGroup(g, handlers)),

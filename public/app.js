@@ -7,8 +7,8 @@ import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
-import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
-import { historyStale, lastPrompt } from './history.js';
+import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
+import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
 import { age, dayLabel, timeLabel } from './items.js';
 import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping } from './keys.js';
@@ -90,7 +90,13 @@ term.open(document.getElementById('term-host'));
 // the switcher is there would take from a prompt), and Option+. types ≥, which
 // a prompt can spare. No browser, Claude Code or desktop takes Alt+. itself.
 // It fires from the terminal while the switcher is there to open, and the
-// pick hands the focus back to the terminal (picker.js).
+// pick hands the focus back to the terminal (picker.js). H for history, the
+// second Firefox letter taken, as V is and for the same reason: no letter is
+// left free of all of the above, and H costs only Firefox's Help menu on Linux
+// and Windows, which the keydown's preventDefault is expected to keep shut
+// (#128 and #127 again). Claude Code binds no Alt+H, and Option+H types ˙ on a
+// Mac, which nobody types into a prompt; so firing from the terminal whenever
+// there is a history, which is nearly always, costs the agent nothing.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. The
@@ -104,6 +110,7 @@ const KEYS = {
   'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, label: 'mention the open file to the coding agent' },
   'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
+  'Alt+KeyH': { fn: () => showHistory(), terminal: historyThere, label: 'show or hide what you sent the coding agent, beside the queue' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, label: 'find a pull request by number or title, and switch to it' },
   'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), label: 'fold or unfold the coding agent pane' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
@@ -128,7 +135,7 @@ const send = (msg) => {
   ws.send(JSON.stringify(msg));
   // A line sent is the start of a turn -- Enter in the terminal, or an item
   // sent from the queue, which appends its own. See the tab icon below. It is
-  // also a prompt the History tab does not have yet, and the end of what the
+  // also a prompt the History column does not have yet, and the end of what the
   // last-prompt notice was for.
   if (msg.type === 'input' && msg.data.endsWith('\r')) {
     turn(true);
@@ -366,11 +373,11 @@ exitForm.onsubmit = (e) => {
 
 // The last prompt sent from this working copy, when the agent connects: on
 // opening the page after a break, what you were doing; after Start in the
-// exit bar, the prompt the session died on. Text only: the History tab's
+// exit bar, the prompt the session died on. Text only: the History column's
 // rows have ▶ to type one back in, and a button here was the one thing on
 // the page that typed text the user could not see whole. A notice, since it
 // waits to be read; the next Enter in the terminal takes it down
-// (dismissLastPrompt), since by then it has been. From the History tab's own
+// (dismissLastPrompt), since by then it has been. From the History column's own
 // listing (lastPrompt), not a read of its own. It goes up beside whatever
 // ws.onopen said about the reconnect -- a reload's toast, or the notice a
 // restored or duplicated tab gets -- which it used to give way to when the two

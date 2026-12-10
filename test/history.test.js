@@ -161,6 +161,31 @@ test('a session\'s title is its last title line, read on from where the last rea
   assert.equal(await titleNow(), 'Replaced');
 });
 
+// The page reads every five seconds while its column is open, and the listing
+// can name dozens of sessions, so a transcript that has not grown is only
+// stat'd: made unreadable at the same size, it still answers with the title
+// held. One that has grown is opened again.
+test('a transcript the same size as at the last read is not opened again', async () => {
+  const cfg = await scratch();
+  const repo = await scratch();
+  const env = { CLAUDE_CONFIG_DIR: cfg };
+  await fs.writeFile(historyFile(cfg), line({ project: repo }) + '\n');
+  const file = transcriptFile(cfg, repo, SESSION);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const title = (aiTitle) => JSON.stringify({ type: 'ai-title', aiTitle, sessionId: SESSION }) + '\n';
+  const titleNow = async () => (await readHistory(repo, { env })).sessions[SESSION]?.title;
+  await fs.writeFile(file, title('Held'));
+  assert.equal(await titleNow(), 'Held');
+  await fs.chmod(file, 0o000);
+  try {
+    assert.equal(await titleNow(), 'Held', 'unchanged in size: stat\'d, not opened');
+  } finally {
+    await fs.chmod(file, 0o644);
+  }
+  await fs.appendFile(file, title('Grown'));
+  assert.equal(await titleNow(), 'Grown', 'grown: read on from where it stopped');
+});
+
 // A fresh install, or CLAUDE_CODE_SKIP_PROMPT_HISTORY in the shell claude
 // runs from, has no file; that is an empty tab, not a broken one. A
 // transcript that is missing -- pruned by cleanupPeriodDays -- is a session
@@ -212,4 +237,27 @@ test('readHistory reads the file again only once it has changed', async () => {
   await fs.appendFile(file, line({ display: 'two', timestamp: 2, project: repo }) + '\n');
   await fs.utimes(file, mtime, new Date(mtime.getTime() + 1000));
   assert.deepEqual((await readHistory(repo, { env })).prompts.map((p) => p.text), ['two', 'one']);
+});
+
+// What the page hands back to be told "unchanged": the same for as long as
+// neither the prompts nor a title has moved, and different once either has.
+test('a listing\'s version moves with a new prompt and with a new title, and not otherwise', async () => {
+  const cfg = await scratch();
+  const repo = await scratch();
+  const env = { CLAUDE_CONFIG_DIR: cfg };
+  const file = historyFile(cfg);
+  assert.match((await readHistory(repo, { env })).version, /^[0-9a-f]{16}$/, 'no file has one too');
+  await fs.writeFile(file, line({ display: 'one', timestamp: 1, project: repo }) + '\n');
+  const first = (await readHistory(repo, { env })).version;
+  assert.match(first, /^[0-9a-f]{16}$/);
+  assert.equal((await readHistory(repo, { env, now: 99 })).version, first, 'a later read of the same file');
+  const transcript = transcriptFile(cfg, repo, SESSION);
+  await fs.mkdir(path.dirname(transcript), { recursive: true });
+  await fs.writeFile(transcript, JSON.stringify({ type: 'ai-title', aiTitle: 'Named' }) + '\n');
+  const titled = (await readHistory(repo, { env })).version;
+  assert.notEqual(titled, first, 'a title landed');
+  const { mtime } = await fs.stat(file);
+  await fs.appendFile(file, line({ display: 'two', timestamp: 2, project: repo }) + '\n');
+  await fs.utimes(file, mtime, new Date(mtime.getTime() + 1000));
+  assert.notEqual((await readHistory(repo, { env })).version, titled, 'a prompt landed');
 });

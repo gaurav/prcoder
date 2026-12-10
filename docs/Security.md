@@ -84,7 +84,7 @@ item's ▶ sends its text verbatim, and an item can arrive by ↓ from the PR #N
 checklist line of the description, or from the Issues tab, which copies an issue's title (`pull` in
 [`public/queue.js`](../public/queue.js)); the Issues tab's own ▶ types an issue's title and link
 straight in, unsent, and the PR #N tab's ▶ a checklist line — so whoever can edit that
-description or that issue can write the words. The History tab's ▶ types a prompt back in, unsent, and its ↓ copies one into
+description or that issue can write the words. The History column's ▶ types a prompt back in, unsent, and its ↓ copies one into
 Local: text the user already sent once, read from Claude Code's own record (below). Commit sends a
 message built from the names of the working tree's uncommitted files.
 
@@ -177,13 +177,13 @@ transcript under `projects/`. That is every repository's prompts, so the reader 
 ones whose project is this working copy, or a worktree under its `data/`, and drops the rest before
 anything leaves the server (`whereIn` in [`history.js`](../history.js), `test/history.test.js`).
 A prompt's pasted text is in the same file, under `pastedContents`; it is never read, since a paste
-is where a secret lands, and the `[Pasted text #1 +N lines]` placeholder in the prompt is all the tab
+is where a secret lands, and the `[Pasted text #1 +N lines]` placeholder in the prompt is all the column
 shows. The session id names the transcript to open, so only a UUID is taken as one. Both files are
-read and never written -- when the page opens, after each prompt sent from it, and on the tab's
-⟳ -- and nothing read from them goes anywhere but this page, over the same origin as everything
+read and never written -- when the page opens, after each prompt sent from it, on the column's
+⟳, and every five seconds while the History column is open in a page that is in view -- and nothing read from them goes anywhere but this page, over the same origin as everything
 else: the route is `POST /api/history`, under `handleApi` like the rest.
 The prompts are drawn with `h()` and text nodes, and the one thing that acts on one -- the History
-tab's ▶ on a row -- goes through `sendToClaude`, typed and not submitted. The file's
+column's ▶ on a row -- goes through `sendToClaude`, typed and not submitted. The file's
 format is Claude Code's and undocumented, so each line is held to the shape observed before it
 counts, and a line that does not fit is skipped. `--no-history` or `PRCODER_NO_HISTORY` turns the
 read off, and `CLAUDE_CODE_SKIP_PROMPT_HISTORY`, which stops Claude Code writing the file, turns it
