@@ -567,12 +567,63 @@ connect();
 term.onData((d) => send({ type: 'input', data: d }));
 new ResizeObserver(sync).observe(document.getElementById('term-host'));
 
-// OSC 52, the agent asking the terminal to put text on the clipboard. Claude
-// Code copies what is dragged over in its pane (its copyOnSelect, on by
-// default) two ways at once: with the clipboard tool of the machine it runs
-// on -- pbcopy, or xclip or wl-copy on Linux, which a machine may not have --
-// and with this, which xterm drops unless a handler takes it. Taking it puts
-// the copy on the browser's clipboard whether or not that tool is there.
+// Copying from the terminal pane. A drag there makes one of two selections,
+// and either way "drag, then paste" holds what was dragged over:
+//
+// - The agent's, when it reports the mouse (Claude Code's fullscreen view
+//   does) and the press is a plain one. Claude Code copies it itself (its
+//   copyOnSelect, on by default) two ways at once: with the clipboard tool of
+//   the machine it runs on -- pbcopy, or xclip or wl-copy on Linux, which a
+//   machine may not have -- and with OSC 52, which the handler below takes.
+// - xterm's own, for a plain drag when the agent is not reporting the mouse,
+//   or Option-drag on a Mac and Shift-drag elsewhere when it is, by the rule
+//   xterm forces a selection by (macOptionClickForcesSelection above). The
+//   page copies that one when the button comes up, so nothing needs a copy
+//   key: Ctrl+C goes to the agent on Linux and Windows, and Chrome keeps
+//   Ctrl+Shift+C for its inspector.
+//
+// Whose press it was is decided at mousedown, and only for a press on the
+// cells (.xterm-screen): a press on the host's padding changes no selection,
+// and copying on its release would put an old one back over whatever was
+// copied since. (xterm 6's scrollbar sends no mousedown here at all.)
+// Decided there rather than from onSelectionChange, which stays quiet when a
+// drag selects the same range as the last one did, and would leave a second
+// identical drag uncopied. A plain drag the agent takes is then never
+// followed by xterm's older selection copied over the agent's own copy. On
+// mouseup, so a drag is copied once, at its end; on the window, because a
+// drag can end outside the pane.
+const termHost = document.getElementById('term-host');
+let press = null;   // 'xterm' or 'agent', from mousedown to mouseup
+// When the button last came up on a press the agent got, which is when Claude
+// Code sends its OSC 52; see the handler below.
+let agentReleased = -Infinity;
+const AGENT_COPY_MS = 2000;
+termHost.addEventListener('mousedown', (e) => {
+  press = null;
+  if (e.button !== 0 || !e.target.closest('.xterm-screen')) return;
+  const forced = term.modes.mouseTrackingMode === 'none' || (mac ? e.altKey : e.shiftKey);
+  press = forced ? 'xterm' : 'agent';
+}, true);
+window.addEventListener('mouseup', () => {
+  const was = press;
+  press = null;
+  if (was === 'agent') agentReleased = performance.now();
+  if (was !== 'xterm' || !term.hasSelection()) return;
+  navigator.clipboard.writeText(term.getSelection())
+    .catch(() => toast('The browser refused the clipboard — the selection was not copied.', true));
+});
+
+// OSC 52, the agent asking the terminal to put text on the clipboard: Claude
+// Code's copy of a drag, above. Taken only within AGENT_COPY_MS of the button
+// coming up on a press the agent got. Anything that reaches the PTY's output
+// can send OSC 52 -- a file the agent prints, a tool's output -- and the
+// browser's clipboard may be on a machine the agent cannot otherwise reach,
+// so an OSC 52 at any other time is dropped. The cost is that a copy the
+// agent makes without a drag (its /copy) reaches only the clipboard of its
+// own machine. Two seconds is far more than the round trip from a release to
+// the copy. It narrows what other output can do rather than ending it: an OSC
+// 52 that happens to arrive in the two seconds after a drag is still taken.
+// See "The clipboard" in docs/Security.md.
 // Writes only: `?` asks for the clipboard back, and an answer would type
 // whatever is on it into the session, so it gets none. An empty payload,
 // which some terminals take as "clear it", is ignored too. A refusal is left
@@ -580,6 +631,7 @@ new ResizeObserver(sync).observe(document.getElementById('term-host'));
 // copied it. Read from 2.1.337's bundle on 2026-12-07; `node
 // tools/tui-probe.mjs` checks that a drag still sends it.
 term.parser.registerOscHandler(52, (data) => {
+  if (performance.now() - agentReleased > AGENT_COPY_MS) return true;
   const sep = data.indexOf(';');
   const payload = sep < 0 ? '' : data.slice(sep + 1);
   if (payload === '' || payload === '?') return true;
@@ -591,35 +643,6 @@ term.parser.registerOscHandler(52, (data) => {
   }
   navigator.clipboard.writeText(text).catch((e) => debug('OSC 52: the browser refused the clipboard', e));
   return true;
-});
-
-// xterm's own selection -- a plain drag when the agent is not reporting the
-// mouse, Option-drag on a Mac or Shift-drag elsewhere when it is -- goes to
-// the clipboard when the button comes up, as the agent's own drag does. Then
-// "drag, then paste" holds whichever of the two made the selection, and
-// nothing needs a copy key: Ctrl+C goes to the agent on Linux and Windows, and
-// Chrome keeps Ctrl+Shift+C for its inspector. Only a press that was xterm's
-// copies, by the rule xterm forces a selection by
-// (macOptionClickForcesSelection above), so a plain drag the agent takes does
-// not copy an older selection over the agent's own copy. Only a press on the
-// cells (.xterm-screen) counts: a press on the host's padding changes no
-// selection, and copying on its release would put an old one back over
-// whatever was copied since. (xterm 6's scrollbar sends no mousedown here at
-// all.) Decided at mousedown rather than from onSelectionChange, which stays quiet when a drag selects
-// the same range as the last one did, and would leave a second identical
-// drag uncopied. On mouseup, so a drag is copied once, at its end; on the window,
-// because a drag can end outside the pane.
-let xtermPress = false;
-document.getElementById('term-host').addEventListener('mousedown', (e) => {
-  xtermPress = e.button === 0 && !!e.target.closest('.xterm-screen')
-    && (term.modes.mouseTrackingMode === 'none' || (mac ? e.altKey : e.shiftKey));
-}, true);
-window.addEventListener('mouseup', () => {
-  if (!xtermPress) return;
-  xtermPress = false;
-  if (!term.hasSelection()) return;
-  navigator.clipboard.writeText(term.getSelection())
-    .catch(() => toast('The browser refused the clipboard — the selection was not copied.', true));
 });
 
 // Folding a pane to its header line (folds.js paints; this is the rules).

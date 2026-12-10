@@ -631,7 +631,9 @@ A half-written prompt that has to wait while something else happens first -- ano
 `/model` -- is parked by dragging over it in the coding agent pane and pasting it into the input,
 since whatever is dragged over there ends up on the clipboard. In Claude Code's fullscreen view the
 agent takes the mouse and copies the drag itself; the page passes that copy on to the browser's
-clipboard too (OSC 52), so it arrives even where the agent's machine has no clipboard tool.
+clipboard too (OSC 52), so it arrives even where the agent's machine has no clipboard tool. The
+page takes that copy only just after a drag (Security.md says why), so a copy the agent makes
+otherwise, such as `/copy`, reaches only the clipboard of the agent's machine.
 Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is a selection of
 the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
 matters off a Mac, where Ctrl+C goes to the agent.
