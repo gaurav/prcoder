@@ -17,7 +17,7 @@ import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
 import { readHistory } from './history.js';
-import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree } from './cli.js';
+import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
 import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
@@ -1150,7 +1150,7 @@ const wss = new WebSocketServer({ server, path: '/pty' }).on('error', () => {}).
     cols: 80,
     rows: 24,
     cwd: repo,
-    env: { ...process.env, TERM: 'xterm-256color' },
+    env: agentEnv(process.env),
   });
 
   ptys.add(pty);

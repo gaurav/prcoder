@@ -28,6 +28,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { spawn } from 'node-pty';
 import xterm from '@xterm/headless';
+import { agentEnv } from '../cli.js';
 
 const bin = process.env.PRCODER_AGENT_BIN || 'claude';
 const [cols, rows] = [80, 24];
@@ -49,7 +50,7 @@ term.parser.registerOscHandler(52, (data) => {
   return true;
 });
 // As server.js spawns it, so the agent picks its clipboard path as it would there.
-const agent = spawn(bin, [], { name: 'xterm-256color', cols, rows, cwd: process.cwd(), env: { ...process.env, TERM: 'xterm-256color' } });
+const agent = spawn(bin, [], { name: 'xterm-256color', cols, rows, cwd: process.cwd(), env: agentEnv(process.env) });
 let exited = null;
 agent.onData((d) => term.write(d));
 // The terminal's answers, as the page's xterm sends them: Claude Code asks
