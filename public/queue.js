@@ -69,7 +69,10 @@ export function setItems(next, prOnScreen = null) {
   // costs every row and listener. `items` is kept, not swapped for the equal
   // copy: the rows on screen hold its objects, and a tick on a row whose item
   // was no longer in `items` saved the list without the tick.
-  if (samePr && JSON.stringify(next) === JSON.stringify(items)) {
+  // So is the dirty-tree guard: Switch on a Local item and on the PRs tab is
+  // disabled by it when the row is drawn, and a poll that changes nothing but
+  // the working tree left a click refused, or a button that would work grey.
+  if (samePr && guard() === drawnGuard && JSON.stringify(next) === JSON.stringify(items)) {
     confirmed = structuredClone(next);
     return;
   }
@@ -85,6 +88,10 @@ export function setItems(next, prOnScreen = null) {
 // which `mentions` indexes by number as it always did; `listed` indexes the
 // listing's issues the same way.
 let pr = null;
+// Whether a checkout would be refused for uncommitted work (deps.blocked), as
+// it was when the rows were last drawn: setItems redraws when it changes.
+const guard = () => deps.blocked?.() ?? false;
+let drawnGuard = false;
 let listing = null;
 let mentions = null;
 let listed = new Map();
@@ -329,6 +336,7 @@ function placeScroll(list, top, was = null) {
 }
 
 function render() {
+  drawnGuard = guard();
   const head = document.getElementById('queue-head');
   const list = document.getElementById('queue-list');
   // Recorded as it happens, not read before the replace: queueTab sets `tab`
@@ -1405,7 +1413,7 @@ function pullRow(p, depth = 0) {
   const closes = (p.closes ?? []).length ? h('p', { className: 'pull-closes' }, 'Closes ', ...(p.closes).flatMap((i, n) => [
     n ? ', ' : '', ext(i.url ?? `https://github.com/${home}/issues/${i.number}`, `#${i.number} ${i.title}`),
     i.milestone && i.milestone !== mine ? ` (${i.milestone})` : ''])) : null;
-  const blocked = deps.blocked?.() ?? false;
+  const blocked = guard();
   const files = `${p.changedFiles ?? 0} file${p.changedFiles === 1 ? '' : 's'}`;
   const go = () => (here ? null : btn('Switch', () => deps.onSwitch?.(p.url), {
     className: 'pr-go', disabled: blocked,
@@ -1513,7 +1521,7 @@ function row(item, above, below) {
   // whose kind is unknown (refLabel says when that is).
   const ownPull = ordered && item.kind === 'pull' && item.issue && !item.repo;
   const here = ownPull && pr?.number === item.issue;
-  const blocked = deps.blocked?.() ?? false;
+  const blocked = guard();
   const go = !ownPull ? null
     : here ? h('span', { className: 'tag here', title: 'the pull request on screen' }, 'here')
       : btn('Switch', () => deps.onSwitch?.(item.issueUrl ?? { number: item.issue }), {

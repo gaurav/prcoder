@@ -3227,18 +3227,25 @@ test('a Local item about a pull request has a Switch to it, disabled by uncommit
   await rowOf('An older one').locator('.pr-go').click();
   for (let i = 0; switched.length < 2 && i < 100; i++) await fresh.waitForTimeout(50);
   assert.deepEqual(switched, [{ url: `${REPO}/pull/30` }, { number: 31 }], 'by its link, or by number without one');
+  // Uncommitted work disables it, as it does the PRs tab's, and committing it
+  // enables it again -- from the poll alone, which brings the same list and
+  // pull request: nothing else redraws the rows here.
+  const poll = async (dirtyFiles) => {
+    await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue, dirtyFiles } }));
+    const polled = fresh.waitForResponse('**/api/status');
+    await fresh.evaluate(() => document.getElementById('pr-refresh').click());
+    await polled;
+  };
+  const go = rowOf('Review the queue tabs').locator('.pr-go');
+  await poll(['a.js']);
+  await fresh.waitForFunction(() => document.querySelector('#queue-body .item .pr-go')?.disabled, null, { timeout: 5000 });
+  assert.equal(await go.getAttribute('title'), 'Commit or stash your changes first');
+  await poll([]);
+  await fresh.waitForFunction(() => document.querySelector('#queue-body .item .pr-go')?.disabled === false, null, { timeout: 5000 });
+  assert.equal(await go.getAttribute('title'), 'Check out #30 here');
   await fresh.locator('#queue-body .tab[data-tab="done"]').click();
   await fresh.waitForSelector('#queue-body .item .text >> text=Done with it');
   assert.equal(await fresh.locator('#queue-body .item .pr-go').count(), 0, 'nothing on Completed');
-  // Uncommitted work disables it, as it does the PRs tab's.
-  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue, dirtyFiles: ['a.js'] } }));
-  const polled = fresh.waitForResponse('**/api/status');
-  await fresh.evaluate(() => document.getElementById('pr-refresh').click());
-  await polled;
-  await fresh.locator('#queue-body .tab[data-tab="local"]').click();
-  const go = rowOf('Review the queue tabs').locator('.pr-go');
-  await fresh.waitForFunction(() => document.querySelector('#queue-body .item .pr-go')?.disabled);
-  assert.equal(await go.getAttribute('title'), 'Commit or stash your changes first');
   await fresh.close();
 });
 
@@ -4959,10 +4966,8 @@ test('a milestone picked in an opened pull request row is written by Move, and a
   const polled = fresh.waitForResponse('**/api/status');
   await fresh.evaluate(() => document.getElementById('pr-refresh').click());
   await polled;
-  await fresh.locator('#queue-body .tab[data-tab="local"]').click();
-  await fresh.locator('#queue-body .tab[data-tab="pulls"]').click();
-  await fresh.waitForSelector('.item[data-pull="30"] .pr-go');
-  assert.equal(await fresh.locator('.item[data-pull="30"] .pr-go').isDisabled(), true);
+  // From the poll alone, with no tab change to redraw the rows.
+  await fresh.waitForFunction(() => document.querySelector('.item[data-pull="30"] .pr-go')?.disabled, null, { timeout: 5000 });
   assert.equal(await fresh.locator('.item[data-pull="30"] .pr-go').getAttribute('title'), 'Commit or stash your changes first');
   await fresh.close();
 });
