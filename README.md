@@ -172,6 +172,7 @@ level adds, and what a busy port looks like.
 ## More
 
 - [docs/Panes.md](docs/Panes.md) -- each pane in detail, and why it is laid out the way it is.
+- [docs/Keys.md](docs/Keys.md) -- every Alt key a shortcut could use, and what already holds it.
 - [docs/Terminal.md](docs/Terminal.md) -- the status block, its keys, and quitting.
 - [docs/Ports.md](docs/Ports.md) -- how a repo's port is chosen, and finding a prcoder again: tabs,
   a window or a Dock icon per repo, an IDE pane, and keeping tab unloaders off it.

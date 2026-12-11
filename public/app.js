@@ -11,7 +11,7 @@ import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from 
 import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
 import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
 import { opensUnasked, printable } from './tasks.js';
-import { bindKeys, keyLabel, isTyping } from './keys.js';
+import { bindKeys, keyLabel, isTyping, mac } from './keys.js';
 import { fold, folded, canFold } from './folds.js';
 import './panes.js';   // draggable pane gutters; nothing here calls into it
 
@@ -65,8 +65,11 @@ term.open(document.getElementById('term-host'));
 // letters there (F E V S B T H) are avoided where there is a choice, and so
 // are the Option+letter dead keys of a US Mac keyboard (E I N U `), which
 // would leave a composition pending, and the keys Claude Code binds in its
-// prompt (Alt+B D F O P T Y, Alt+Enter, and Alt+Up/Down in its /diff panel).
-// W for wrap: the owner chose it over VS Code's Alt+Z. M for mention, the
+// prompt (Alt+B D F O P T W Y, Alt+Enter, and Alt+Up/Down in its /diff panel;
+// docs/Keys.md has the whole map, and test/keys.test.js holds the table to it).
+// W for wrap: the owner chose it over VS Code's Alt+Z, before Claude Code
+// bound Alt+W to its workflow keyword, which the agent now loses while a file
+// is open and the diff unfolded (#242). M for mention, the
 // diff header's @: not Alt+2, the key @ is on. V for the viewed box, the one
 // Firefox letter taken, since nothing else says it: a keydown's preventDefault
 // is expected to keep the View menu shut on Linux and Windows, which #128 and
@@ -100,7 +103,21 @@ term.open(document.getElementById('term-host'));
 // and Windows, which the keydown's preventDefault is expected to keep shut
 // (#128 and #127 again). Claude Code binds no Alt+H, and Option+H types ˙ on a
 // Mac, which nobody types into a prompt; so firing from the terminal whenever
-// there is a history, which is nearly always, costs the agent nothing.
+// there is a history, which is nearly always, costs the agent nothing. [, ]
+// and \ switch the queue to its Local, PRs and Issues tabs: three keys in a
+// row on a US keyboard, in the strip's order, left to right. No letter was
+// left for them: the owner asked for L, I and P, but Option+L types @ on a
+// German Mac, Option+I is a dead key and Alt+P is Claude Code's model switch,
+// and the free letters that remain (A C S Z) all type a letter some language
+// needs. Nor digits: besides tab switching, Option+3 types # on a UK Mac,
+// which takes #123 from the prompt. Claude Code binds no Alt+punctuation, no
+// browser or desktop takes these three, and on a US Mac they type “ ‘ and «,
+// which a prompt can spare. The three tabs are always on the strip, so the
+// keys fire from the terminal always -- and the agent never gets ESC [, which
+// a terminal reads as the start of a control sequence -- except on a Mac
+// whose layout types ASCII with them, as an Italian or Spanish one types [
+// and ], which bindKeys leaves to the agent. docs/Keys.md has every
+// Alt key and what holds it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. The
@@ -116,11 +133,45 @@ const KEYS = {
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
   'Alt+KeyQ': { fn: stashSelection, terminal: () => term.hasSelection(), label: 'add the text selected in the coding agent pane to the queue' },
   'Alt+KeyH': { fn: () => showHistory(), terminal: historyThere, label: 'show or hide what you sent the coding agent, beside the queue' },
+  'Alt+BracketLeft': { fn: () => showQueueTab('local'), terminal: () => true, label: 'switch the queue to the Local tab' },
+  'Alt+BracketRight': { fn: () => showQueueTab('pulls'), terminal: () => true, label: 'switch the queue to the PRs tab' },
+  'Alt+Backslash': { fn: () => showQueueTab('issues'), terminal: () => true, label: 'switch the queue to the Issues tab' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, label: 'find a pull request by number or title, and switch to it' },
   'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), label: 'fold or unfold the coding agent pane' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
 };
 bindKeys(KEYS, term);
+
+/**
+ * Alt+[, ] and \: press the queue's tab `name`, unfolding the queue first. The
+ * focus stays where it was, in the terminal or not. The same key again within
+ * AGAIN_MS gives the queue the column: see bigQueue. The second press does not
+ * click the tab again, since a click on the tab that is showing reloads it.
+ */
+const AGAIN_MS = 500;
+let lastTabKey = { name: null, at: -Infinity };
+function showQueueTab(name) {
+  const tab = document.querySelector(`#queue-body .tab[data-tab="${name}"]`);
+  if (!tab) return;
+  const at = performance.now();
+  const again = lastTabKey.name === name && at - lastTabKey.at < AGAIN_MS;
+  lastTabKey = again ? { name: null, at: -Infinity } : { name, at };   // a third press starts over
+  if (folded('queue')) setFold('queue', false);
+  if (again) bigQueue();
+  else tab.click();
+}
+
+/**
+ * Fold the diff (when a file is open) and the coding agent pane, so the queue
+ * has the whole column. This is the one way to fold both, which settleFolds
+ * otherwise refuses, so it folds them without asking it. A fold that hides the
+ * focus puts it on that pane's ▼ (folds.js), so Alt+G or Enter brings the
+ * terminal back.
+ */
+function bigQueue() {
+  if (selectedPath() && canFold('diff')) foldAndStore('diff', true);
+  if (canFold('term')) foldAndStore('term', true);
+}
 
 const PTY_SEEN = 'prcoder:pty';
 // The server serves only public/, so the docs are linked where they live.
@@ -538,11 +589,8 @@ document.getElementById('menu-keys').onclick = () => {
 // the dialog itself as its target, but so does one on the dialog's padding,
 // so it is the click's position, outside the dialog's box, that says backdrop.
 const keysDialog = document.getElementById('keys');
-// navigator.platform, deprecated as it is, because it is what xterm reads to
-// decide whether the key is Option (its Platform.ts), so the sheet calls the
-// key what the terminal treats it as. Where a browser reports a false one, a
-// Mac is shown Alt, which is printed on its Option key anyway.
-const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+// `mac` (keys.js) is what xterm decides, so the sheet calls the key what the
+// terminal treats it as.
 document.getElementById('keys-list').replaceChildren(...Object.entries(KEYS).map(([name, { label }]) =>
   h('tr', {}, h('td', {}, h('kbd', {}, keyLabel(name, mac))), h('td', {}, label))));
 // keyLabel spells a key as a US keyboard prints it, and a binding is the key's
@@ -592,7 +640,9 @@ function setFold(pane, off) {
 // a click on a bar, the folds a reload restores, a closed diff -- rather than
 // beside each one, which is how a way round them got in. Never the diff and
 // the terminal both: each fold hands its room to the other, and both folded
-// would hand it to the queue, which nobody asked for. And never every pane:
+// would hand it to the queue, which a click on a bar does not ask for. A
+// queue tab's key pressed twice does, and bigQueue folds both without asking
+// here; nothing this checks after undoes that. And never every pane:
 // with no diff open, a folded terminal and a folded queue leave the column
 // empty. Whichever pane was just folded keeps its fold and the other comes
 // back; with none (a reload, a closed diff) the terminal does.

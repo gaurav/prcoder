@@ -116,8 +116,9 @@ main.diff-open.diff-off { --queue-max: calc(100% - var(--notices-h, 0px) - 160px
    folds for reading a diff by eye, so the diff takes its room, or the queue
    with no diff open; the diff folds for talking to the agent with the file
    still named on its bar, so the terminal takes its room. The empty 1px track
-   between still draws the line. The two are never folded together (app.js);
-   if they were, the queue would get the room. */
+   between still draws the line. Both folded is only ever asked for, by a
+   queue tab's key pressed twice (bigQueue in app.js), and gives the queue the
+   room. */
 main.term-off { --r-term: auto; --r-diff: 1fr; }
 main.term-off:not(.diff-open, .queue-off), main.term-off.diff-off:not(.queue-off) { --r-queue: 1fr; }
 main.diff-off { --r-diff: auto; }   /* after term-off's 1fr, so both folded is two bars */

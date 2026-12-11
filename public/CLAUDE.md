@@ -61,7 +61,9 @@ nothing fires behind a modal dialog such as the shortcut sheet. The
 terminal is typing too, except that a binding's `terminal()` says when the
 key would do something there -- a file open, files to step through -- and
 then it fires from the terminal and the agent does not get the key; when it
-says no, the agent does. Every binding in the table has one, and a new one
+says no, the agent does. On a Mac the agent also gets a key that types ASCII
+with Option on the reader's layout (an Italian Mac's [), whatever `terminal()`
+says. Every binding in the table has one, and a new one
 should: the loop the keys serve ends in the terminal. A keydown listener
 beside the thing it drives would have to repeat all of this. Each binding
 carries a `label`, which is its row on the shortcut sheet (Alt+/): the sheet
@@ -69,7 +71,9 @@ is built from the table, so a key is never listed that the page lacks, and
 the browser suite reads the table in `docs/Panes.md` and fails unless the
 sheet lists the same keys in the same order. Add a row there with the
 binding, and argue the letter in the comment above the table (what each one steers round: browser tab switching, Firefox's menu
-letters, a Mac's dead keys, Claude Code's own Alt bindings).
+letters, a Mac's dead keys, Claude Code's own Alt bindings). `docs/Keys.md` is the map of
+every Alt key and what holds it: read it before choosing a key, and fill in the
+key's row, which `test/keys.test.js` checks against the table.
 
 The one exception is a key that only means something while typing, which
 `bindKeys` would never fire: Alt+Shift+↑ / ↓ in the queue's input, which
