@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { openRepoArgs, OPEN_REPO_VARS, REPO_ENV, parseCli, usage, AGENTS, VERSION, portFor, portCandidates, PORT_BASE, PORT_SPAN, statusLines, ago, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeTarget, worktreeDir, agentWorktree, ownerColour, OWNER_COLOURS } from '../cli.js';
+import { openRepoArgs, OPEN_REPO_VARS, REPO_ENV, parseCli, usage, AGENTS, VERSION, portFor, portCandidates, PORT_BASE, PORT_SPAN, statusLines, ago, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeTarget, worktreeDir, agentWorktree, agentEnv, ownerColour, OWNER_COLOURS } from '../cli.js';
 import { queueChanges } from '../queue.js';
 import { plain } from '../term.js';
 
@@ -91,6 +91,14 @@ test('--worktree among the agent\'s arguments is passed on, and said to be the a
     assert.match(agentWorktree(args), /^--worktree after -- goes to the coding agent.*prcoder --worktree <branch\|pr>$/);
   }
   for (const args of [[], ['--model', 'opus'], ['--continue'], ['-p', 'what is a worktree']]) assert.equal(agentWorktree(args), null);
+});
+
+// The agent draws to the page's xterm, not to a tmux or screen that prcoder
+// was started in, so it is not told it is inside one; the rest goes through.
+test('the agent\'s environment is prcoder\'s, with xterm\'s TERM and no tmux or screen', () => {
+  const env = { PATH: '/bin', HOME: '/h', TERM: 'screen-256color', TMUX: '/tmp/tmux-1/default,1,0', TMUX_PANE: '%0', STY: '1.pts-0' };
+  assert.deepEqual(agentEnv(env), { PATH: '/bin', HOME: '/h', TERM: 'xterm-256color' });
+  assert.equal(env.TMUX, '/tmp/tmux-1/default,1,0', 'and the one passed in is left alone');
 });
 
 // Where a worktree is made: outside the repository, in a directory of the

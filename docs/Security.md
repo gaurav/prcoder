@@ -127,6 +127,28 @@ does is open the wrong page. The rest of github.com is not all pages -- a releas
 repository archive or a raw file downloads on a click -- which is why it asks for anything else
 there; the comment on `opensUnasked` has the rest, and `test/tasks.test.js` pins it.
 
+## The clipboard, from the coding agent's pane
+
+OSC 52 lets whatever writes to the terminal ask for text to be put on the clipboard, and the page
+takes it (`registerOscHandler(52, …)` in [`public/app.js`](../public/app.js)), because that is
+one of the two ways Claude Code copies what is dragged over in its pane. That is a reach the agent
+did not have before: it can already run `pbcopy` on its own machine, but the browser can be on
+another one, and anything that reaches the PTY's output -- a file from an untrusted pull request
+the agent prints, a tool's output -- could otherwise put a command on that machine's clipboard for
+the user's next paste into their own shell. So an OSC 52 is taken only in the two seconds after the
+mouse button comes up on a press the agent got, which is when Claude Code sends its copy of a
+drag; at any other time it is dropped. That narrows the reach to output that happens to arrive just
+after a drag, and costs a copy the agent makes without one (its `/copy`), which then reaches only
+its own machine's clipboard. Only writes are taken. A `?` asks for the clipboard back, and the
+answer would be typed into the session, putting whatever the user last copied, a password
+included, in front of the agent. So it is never answered. `test/browser/suite.js` pins all three:
+no write without a drag, a write after one, and no answer to a read.
+
+The page also writes a selection the user drags in the pane to the clipboard, which takes only what
+the user chose to select, and only for a press on the terminal's cells: a press beside them, on
+the pane's padding, selects nothing, and copying on its release would put an older selection back
+over whatever was copied since.
+
 ## Static files
 
 Everything outside `/api/` and the `vendor` paths — xterm's four files, Prism's core and one file
@@ -237,9 +259,7 @@ off with it.
   `app.js` turns control characters into spaces (`printable` in `tasks.js`) whatever the text's
   source, and the link ▶ adds is built from the repo name and number the row's tag shows. New text
   from GitHub or a file goes to the agent through `sendToClaude`, not straight to `typeIntoAgent`.
-  `linksFrom` in `github.js` cleans titles too, so they are stored and shown without them. The
-  other direction, the queue's ⤓ taking text *out* of the terminal, is a click or key too, on a
-  selection the user drew, and it sends the agent nothing.
+  `linksFrom` in `github.js` cleans titles too, so they are stored and shown without them.
 - **A route that reads outside the repository** reads only, keeps only what is this working copy's
   before answering, holds what it reads to a shape, and has a switch that turns it off; and the
   drivers point it at a fixture (`claudeConfig` in `tools/driver.mjs`), so no screenshot carries

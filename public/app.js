@@ -9,7 +9,7 @@ import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
 import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
-import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
+import { age, dayLabel, timeLabel } from './items.js';
 import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping } from './keys.js';
 import { fold, folded, canFold } from './folds.js';
@@ -36,12 +36,12 @@ const term = new Terminal({
     },
   },
   // Claude Code's fullscreen view turns on mouse reporting (?1000h, ?1002h,
-  // ?1003h, ?1006h, read from 2.1.330's output on 2026-11-22, and
-  // tools/tui-probe.mjs notes whether it still does), and then a drag
+  // ?1003h, ?1006h, read from 2.1.330's output on 2026-11-22; `node
+  // tools/tui-probe.mjs` checks the current one still does), and then a drag
   // goes to the agent, not to xterm's selection. xterm forces a selection with
-  // Shift-drag, except on a Mac, where it is Option-drag and only with this
-  // set: without it nothing in the pane could be selected there, and the
-  // queue's ⤓ had nothing to take.
+  // Shift-drag, except on a Mac, where it is Option-drag, as in Terminal.app
+  // and iTerm2, and only with this set: without it nothing in the pane could
+  // be selected by xterm there, only by the agent's own drag.
   macOptionClickForcesSelection: true,
 });
 const fit = new FitAddon();
@@ -83,13 +83,9 @@ term.open(document.getElementById('term-host'));
 // Ω and Polish ż. G over R for "go to the agent", which unfolding does. R
 // types the pull request's URL and copies it: the owner asked for P, Claude
 // Code's model switch, then U, a dead key, and took R, whose ® nobody types
-// into a prompt either. Q adds the terminal's selection to the queue: Q for
-// queue, free in every browser and in Claude Code, no dead key. Option+Q types
-// œ on a Mac, which French does type, but the key is the page's only while the
-// terminal has a selection, and typing into xterm clears one, so a prompt
-// being typed never loses it. Period opens the switcher with the caret in its
+// into a prompt either. Period opens the switcher with the caret in its
 // search field, so a pull request is Alt+. and a number and Enter away: no
-// letter is left that passes all of the above (Q is the queue's, and A C L Z
+// letter is left that passes all of the above (A C L Q Z
 // type something on a Mac, which a key that fires from the terminal whenever
 // the switcher is there would take from a prompt), and Option+. types ≥, which
 // a prompt can spare. No browser, Claude Code or desktop takes Alt+. itself.
@@ -114,7 +110,6 @@ const KEYS = {
   'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, label: 'mention the open file to the coding agent' },
   'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
-  'Alt+KeyQ': { fn: stashSelection, terminal: () => term.hasSelection(), label: 'add the text selected in the coding agent pane to the queue' },
   'Alt+KeyH': { fn: () => showHistory(), terminal: historyThere, label: 'show or hide what you sent the coding agent, beside the queue' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, label: 'find a pull request by number or title, and switch to it' },
   'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), label: 'fold or unfold the coding agent pane' },
@@ -572,6 +567,86 @@ connect();
 term.onData((d) => send({ type: 'input', data: d }));
 new ResizeObserver(sync).observe(document.getElementById('term-host'));
 
+// Copying from the terminal pane. A drag there makes one of two selections,
+// and either way "drag, then paste" holds what was dragged over:
+//
+// - The agent's, when it reports the mouse (Claude Code's fullscreen view
+//   does) and the press is a plain one. Claude Code copies it itself (its
+//   copyOnSelect, on by default) two ways at once: with the clipboard tool of
+//   the machine it runs on -- pbcopy, or xclip or wl-copy on Linux, which a
+//   machine may not have -- and with OSC 52, which the handler below takes.
+// - xterm's own, for a plain drag when the agent is not reporting the mouse,
+//   or Option-drag on a Mac and Shift-drag elsewhere when it is, by the rule
+//   xterm forces a selection by (macOptionClickForcesSelection above). The
+//   page copies that one when the button comes up, so nothing needs a copy
+//   key: Ctrl+C goes to the agent on Linux and Windows, and Chrome keeps
+//   Ctrl+Shift+C for its inspector.
+//
+// Whose press it was is decided at mousedown, and only for a press on the
+// cells (.xterm-screen): a press on the host's padding changes no selection,
+// and copying on its release would put an old one back over whatever was
+// copied since. (xterm 6's scrollbar sends no mousedown here at all.)
+// Decided there rather than from onSelectionChange, which stays quiet when a
+// drag selects the same range as the last one did, and would leave a second
+// identical drag uncopied. A plain drag the agent takes is then never
+// followed by xterm's older selection copied over the agent's own copy. On
+// mouseup, so a drag is copied once, at its end; on the window, because a
+// drag can end outside the pane.
+const termHost = document.getElementById('term-host');
+let press = null;   // 'xterm' or 'agent', from mousedown to mouseup
+// When the button last came up on a press the agent got, which is when Claude
+// Code sends its OSC 52; see the handler below.
+let agentReleased = -Infinity;
+const AGENT_COPY_MS = 2000;
+termHost.addEventListener('mousedown', (e) => {
+  press = null;
+  if (e.button !== 0 || !e.target.closest('.xterm-screen')) return;
+  const forced = term.modes.mouseTrackingMode === 'none' || (mac ? e.altKey : e.shiftKey);
+  press = forced ? 'xterm' : 'agent';
+}, true);
+window.addEventListener('mouseup', () => {
+  const was = press;
+  press = null;
+  if (was === 'agent') agentReleased = performance.now();
+  if (was !== 'xterm' || !term.hasSelection()) return;
+  navigator.clipboard.writeText(term.getSelection())
+    .catch(() => toast('The browser refused the clipboard — the selection was not copied.', true));
+});
+
+// OSC 52, the agent asking the terminal to put text on the clipboard: Claude
+// Code's copy of a drag, above. Taken only within AGENT_COPY_MS of the button
+// coming up on a press the agent got. Anything that reaches the PTY's output
+// can send OSC 52 -- a file the agent prints, a tool's output -- and the
+// browser's clipboard may be on a machine the agent cannot otherwise reach,
+// so an OSC 52 at any other time is dropped. The cost is that a copy the
+// agent makes without a drag (its /copy) reaches only the clipboard of its
+// own machine. Two seconds is far more than the round trip from a release to
+// the copy. It narrows what other output can do rather than ending it: an OSC
+// 52 that happens to arrive in the two seconds after a drag is still taken.
+// See "The clipboard" in docs/Security.md.
+// Writes only: `?` asks for the clipboard back, and an answer would type
+// whatever is on it into the session, so it gets none. An empty payload,
+// which some terminals take as "clear it", is ignored too. A refusal gets a
+// toast: where the agent's machine has no clipboard tool this was the only
+// copy, and a paste would otherwise put something stale into the queue.
+// Read from 2.1.337's bundle on 2026-12-07; `node tools/tui-probe.mjs`
+// checks that a drag still sends it.
+term.parser.registerOscHandler(52, (data) => {
+  if (performance.now() - agentReleased > AGENT_COPY_MS) return true;
+  const sep = data.indexOf(';');
+  const payload = sep < 0 ? '' : data.slice(sep + 1);
+  if (payload === '' || payload === '?') return true;
+  let text;
+  try {
+    text = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
+  } catch {
+    return true;   // not base64: nothing to copy
+  }
+  navigator.clipboard.writeText(text)
+    .catch(() => toast('The browser refused the coding agent\'s copy — it is on the clipboard only if the agent\'s own machine copied it.', true));
+  return true;
+});
+
 // Folding a pane to its header line (folds.js paints; this is the rules).
 // The PTY keeps its size while the terminal is folded: a display:none host has
 // no height, so fit() gets NaN rows and returns without resizing, and the
@@ -672,58 +747,6 @@ async function mentionPr() {
     : !typed ? 'The coding agent is not connected — nothing was typed, but the URL is on the clipboard.'
     : 'The browser refused the clipboard — the URL was not copied.', true);
 }
-
-// The queue header's ⤓ and Alt+Q: the text selected in the terminal, onto
-// Local, which is how a half-written prompt is parked while something else is
-// done in the session (another prompt, a /model). Claude Code writes its
-// history only on submit, so a draft is nowhere else prcoder could read it;
-// this reads the selection the user drew, through xterm's own API, and nothing
-// more of the screen (Design.md, "nothing parses the terminal"). addItem does
-// the rest as for a typed item: the ↓/↑ end, the reference tag, the refusal
-// toast, the flash of Local from another tab. Nothing is sent to the agent, so
-// the prompt is still in its box afterwards, to be cleared there by hand:
-// which key does that is Claude Code's to decide. Clearing the selection is
-// the sign it was taken, and it disables the button again; the focus goes
-// back to the terminal, where the next thing to do is that clearing.
-//
-// One at a time: addItem can wait a second on GitHub for a reference (`Fix
-// #93`), and a second click or Alt+Q meanwhile read the same selection and
-// added it twice, as Enter in the input would without its read-only guard.
-// The button is dimmed for the wait. And the selection is cleared only if it
-// is still the one taken, since the user may have drawn another meanwhile.
-let stashing = false;
-async function stashSelection() {
-  if (stashing) return;
-  const taken = term.getSelection();
-  const text = fromTerminal(taken);
-  if (!text) return;
-  stashing = true;
-  syncStash();
-  try {
-    if (!await addItem(text)) return;
-    if (term.getSelection() === taken) term.clearSelection();
-    term.focus();
-  } finally {
-    stashing = false;
-    syncStash();
-  }
-}
-const stashButton = document.getElementById('queue-selection');
-stashButton.onclick = stashSelection;
-function syncStash() { stashButton.disabled = stashing || !term.hasSelection(); }
-term.onSelectionChange(syncStash);
-// onSelectionChange alone is not enough. xterm's clearSelection() fires it
-// without recording that the selection is gone (its SelectionService keeps the
-// last range only in _fireOnSelectionChange, which clearSelection skips), so
-// the next selection of the *same* range -- ⤓, then another drag over the same
-// prompt -- compares equal to the last one and fires nothing, and the button
-// stayed dimmed over a live selection. Seen in @xterm/xterm 6.0.0. The mouse is
-// the only way to select in xterm -- with Option or Shift held, while the agent
-// has mouse reporting on (macOptionClickForcesSelection above) -- so its
-// release is the other moment to look, after xterm's own mouseup handler. That handler is on the window, because a
-// drag begun in the terminal can end anywhere -- over the queue, the diff --
-// and so is this one: on #term-host it missed every such drag.
-window.addEventListener('mouseup', () => setTimeout(syncStash));
 
 // The diff header's ⧉: the open file's path from the repository root, the way
 // the bar and GitHub name it, onto the clipboard, with a ✓ for a moment to say
