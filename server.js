@@ -18,7 +18,7 @@ import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, cla
 import { readQueue, writeQueue, quote } from './queue.js';
 import { readHistory } from './history.js';
 import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree } from './cli.js';
-import { choosePr, githubPulls } from './choose.js';
+import { choosePr, printPulls, githubPulls } from './choose.js';
 import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
 import { toggleTask, refs, wholeRef, resolveRef } from './public/tasks.js';
@@ -1761,7 +1761,7 @@ if (import.meta.main) {
   try {
     cli = parseCli(process.argv.slice(2));
   } catch (e) {
-    console.error(`prcoder: ${e.message}\n${usage().split('\n')[0]}`);
+    console.error(`prcoder: ${e.message}\n${usage().split('\n\n')[0]}`);
     process.exit(2);
   }
   if (cli.help) { console.log(usage()); process.exit(0); }
@@ -1769,20 +1769,56 @@ if (import.meta.main) {
   // From any directory, so before the refusal outside a checkout: it is about
   // every repository's worktrees under the root, not this one's (worktrees.js).
   if (cli.cleanup) process.exit(await cleanup());
-  // Renamed, and refused rather than read: ignored, a leftover CLAUDE_BIN -- a
-  // driver's stub, a scratch script's /bin/cat -- would quietly spawn the real
-  // `claude` in its place, one session per tab, left running.
-  if (process.env.CLAUDE_BIN && !process.env.PRCODER_AGENT_BIN) {
-    console.error('prcoder: CLAUDE_BIN is now PRCODER_AGENT_BIN; rename it, or unset it to run `claude`');
-    process.exit(2);
-  }
-  // Every fact prcoder shows comes from git, and outside a checkout it used to
-  // start anyway: one `status: failed to run git` line, a pane with no pull
+  // Every fact prcoder shows comes from git, so a start outside a checkout
+  // would be one `status: failed to run git` line, a pane with no pull
   // request, and an agent in a directory with nothing to commit to. Refused
   // here, before the port, the terminal or the agent.
   const why = await notAWorkTree(repo);
   if (why) {
     console.error(`prcoder: ${repo} is not inside a git checkout\n  ${why}\nrun prcoder from inside a repository's working tree`);
+    process.exit(2);
+  }
+  // `prcoder list`: the list and nothing else, so before the running record
+  // and the start lock below, which are for a start -- a list beside a
+  // running prcoder, or one starting, waits on neither. The exit waits for
+  // both streams to drain: on macOS a pipe is written asynchronously, and an
+  // exit straight after a long --json would cut it off.
+  if (cli.list) {
+    // -v here too, since the start below sets it too late for a list; its
+    // lines to stderr, as stdout is the rows.
+    term.logTo(process.stderr);
+    if (cli.verbose) term.setVerbosity(cli.verbose);
+    // A reader that stops early -- `| head`, an fzf picked from -- closes the
+    // pipe, and the next write fails with EPIPE. Listened for, because an
+    // unhandled one is an uncaught error and a stack trace, and on stdout it
+    // is only the reader saying it has enough: the list ends there, as a
+    // success. Any other failure on stdout ends it as the catch below would,
+    // there rather than by a rethrow, which no catch around printPulls sees.
+    // stderr's errors are let go: it carries the heading, not the rows, and
+    // a reader of it that has gone (`2> >(head -1)`) says nothing about
+    // whether stdout's wants them all.
+    process.stdout.on('error', (e) => {
+      if (e.code === 'EPIPE') process.exit(0);
+      console.error(`prcoder: ${e.message}`);
+      process.exit(2);
+    });
+    process.stderr.on('error', () => {});
+    const drained = (s) => new Promise((resolve) => s.write('', resolve));
+    try {
+      await printPulls(repo, await repoFacts(), { view: cli.view, json: cli.json });
+      await Promise.all([drained(process.stdout), drained(process.stderr)]);
+      process.exit(0);
+    } catch (e) {
+      console.error(`prcoder: ${e.message}`);
+      process.exit(2);
+    }
+  }
+  // Renamed, and refused rather than read: ignored, a leftover CLAUDE_BIN -- a
+  // driver's stub, a scratch script's /bin/cat -- would quietly spawn the real
+  // `claude` in its place, one session per tab, left running. After `list`,
+  // which spawns no agent, so a leftover one does not stop a listing.
+  if (process.env.CLAUDE_BIN && !process.env.PRCODER_AGENT_BIN) {
+    console.error('prcoder: CLAUDE_BIN is now PRCODER_AGENT_BIN; rename it, or unset it to run `claude`');
     process.exit(2);
   }
   top = await workTreeTop(repo).catch((e) => (term.debug(`top level not read, so ${repo} stands for it: ${e.message}`), repo));
@@ -1824,7 +1860,7 @@ if (import.meta.main) {
       // choosePr runs this on each pick, and asks again after a refusal.
       const start = async (pr) => startOnPr(repo, pr, { inUse: claim }).finally(() => releaseStart(top));
       const started = cli.choose
-        ? await choosePr(repo, facts, { start })
+        ? await choosePr(repo, facts, { start, view: cli.view })
         : await Promise.resolve(named ?? pullRequestFor(repo, cli.target, facts.repos)).then(async (pr) => ({ pr, ...(await start(pr)) }));
       if (!started) process.exit(0);
       if (started.said) console.log(started.said);

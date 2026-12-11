@@ -36,7 +36,44 @@ test('prcoder choose is a subcommand, not a pull request target', () => {
   assert.ok(usage().includes('choose'));
 });
 
-// `cleanup` is the other: not a pull request, not a start, and with
+// The order is checked before gh is asked, and only a listing takes one: a
+// start lists nothing, so an order there would be taken and ignored.
+test('--sort, --reverse, --group and --filter are choose\'s, and an order not known is refused by name', () => {
+  assert.deepEqual(parseCli(['choose', '--sort', 'effort', '--reverse']).view, { sort: 'effort', reverse: true });
+  assert.deepEqual(parseCli(['choose']).view, {});
+  assert.throws(() => parseCli(['choose', '--sort=size']), /--sort takes one of updated, .*effort, priority; not size/);
+  assert.throws(() => parseCli(['42', '--sort', 'effort']), /--sort is for prcoder list and choose/);
+  assert.throws(() => parseCli(['--reverse']), /--reverse is for prcoder list and choose/);
+  assert.deepEqual(parseCli(['choose', '--group=milestone']).view, { group: 'milestone' });
+  assert.throws(() => parseCli(['choose', '--group', 'author']), /--group takes one of stack, milestone, none; not author/);
+  assert.deepEqual(parseCli(['choose', '--filter', 'effort=S', '--filter=state=ready']).view,
+    { filters: [{ key: 'effort', values: ['S'] }, { key: 'state', values: ['ready'] }] });
+  assert.throws(() => parseCli(['choose', '--filter', 'effort=huge']), /--filter effort takes/);
+  assert.throws(() => parseCli(['--filter', 'effort=S']), /--filter is for prcoder list and choose/);
+});
+
+// `list` is another subcommand word, and starts nothing: a flag only a
+// start reads is refused rather than ignored, and --json is its alone.
+test('prcoder list is a subcommand that takes the view flags and --json, and refuses a start\'s', () => {
+  const l = parseCli(['list', '--json', '--sort', 'effort', '-v']);
+  assert.equal(l.list, true);
+  assert.equal(l.choose, false);
+  assert.equal(l.target, undefined);
+  assert.equal(l.json, true);
+  assert.deepEqual(l.view, { sort: 'effort' });
+  assert.equal(parseCli(['42']).list, false);
+  assert.equal(parseCli([]).agent, 'claude');
+  assert.throws(() => parseCli(['choose', '--json']), /--json is for prcoder list/);
+  assert.throws(() => parseCli(['--json']), /--json is for prcoder list/);
+  for (const flag of [['--port', '4000'], ['--no-open'], ['--no-history'], ['--queue', 'q.json'], ['--worktree', 'topic'], ['--agent', 'claude']]) {
+    assert.throws(() => parseCli(['list', ...flag]), new RegExp(`list starts nothing; ${flag[0]} is for a start`));
+  }
+  assert.throws(() => parseCli(['list', '--', '--effort', 'high']), /list starts no agent; nothing goes after --/);
+  assert.throws(() => parseCli(['list', '42']), /unexpected argument 42/);
+  assert.ok(usage().includes('prcoder list [--json]'));
+});
+
+// `cleanup` is the third: not a pull request, not a start, and with
 // --worktree or a second positional one target too many.
 test('prcoder cleanup is a subcommand, not a pull request target', () => {
   assert.equal(parseCli(['42']).cleanup, false);
@@ -378,7 +415,7 @@ test('prcoder --help, --version and a bad flag exit before anything starts', asy
   assert.match(stale.stderr, /^prcoder: CLAUDE_BIN is now PRCODER_AGENT_BIN/);
 });
 
-// It used to start anyway: a server on a port, a pane with no pull request,
+// Started there, it would be a server on a port, a pane with no pull request,
 // and an agent in a directory with nothing to commit to.
 test('prcoder refuses to start outside a git checkout', async () => {
   const { execFile } = await import('node:child_process');
@@ -1091,4 +1128,95 @@ test('cleanup runs from anywhere, and a start counts its repository\'s idle work
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+// `prcoder list` end to end, in a throwaway repo with its listing fresh in
+// .prcoder/ so the one gh call is repoInfo's, answered by a stub. `pulls` is
+// how many to list; `fn` gets the repo and an env with the stub on PATH.
+async function withListing(pulls, fn) {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { writePulls } = await import('../store.js');
+  const { withGh } = await import('./stub-gh.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-list-cli-'));
+  try {
+    execSync('git init -q -b topic', { cwd: dir, env: gitless() });
+    await writePulls(dir, 'o/r', { total: pulls, milestones: [], pulls: Array.from({ length: pulls }, (_, i) => ({
+      number: i + 1, title: `Pull request ${i + 1}, with a title long enough to fill a pipe's buffer before long`,
+      url: `https://github.com/o/r/pull/${i + 1}`, headRefName: `b${i + 1}`, baseRefName: 'main',
+      isCrossRepository: false, lines: 10, merge: 'ready', updatedAt: new Date(Date.now() - i * 60_000).toISOString(),
+    })) });
+    const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  *) exit 9;; esac`;
+    return await withGh(gh, () => fn(dir, { ...gitless(), PATH: process.env.PATH, PRCODER_AGENT_BIN: '/usr/bin/false' }));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+const SERVER = new URL('../server.js', import.meta.url);
+
+// -v is set in the list block itself, since the start sets it only after
+// `list` has exited. Its lines go to stderr, where they cannot be read as rows.
+test('prcoder list -vv narrates on stderr and keeps stdout to the rows', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { fileURLToPath } = await import('node:url');
+  const out = await withListing(3, (dir, env) => promisify(execFile)('node', [fileURLToPath(SERVER), 'list', '-vv'],
+    { cwd: dir, env, timeout: 15_000 }));
+  assert.match(out.stderr, /gh repo view .* ok \d+ms/);
+  assert.deepEqual(out.stdout.trimEnd().split('\n').map((l) => l.match(/^ +#(\d+) /)?.[1]), ['1', '2', '3']);
+});
+
+// The CLAUDE_BIN refusal is for a start, which would spawn the agent it names;
+// a list spawns none, so a leftover one in the shell does not stop it.
+test('prcoder list lists with a leftover CLAUDE_BIN set', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const { fileURLToPath } = await import('node:url');
+  const out = await withListing(2, (dir, env) => {
+    const stale = { ...env, CLAUDE_BIN: '/bin/cat' };
+    delete stale.PRCODER_AGENT_BIN;
+    return promisify(execFile)('node', [fileURLToPath(SERVER), 'list'], { cwd: dir, env: stale, timeout: 15_000 });
+  });
+  assert.doesNotMatch(out.stderr, /CLAUDE_BIN/);
+  assert.deepEqual(out.stdout.trimEnd().split('\n').map((l) => l.match(/^ +#(\d+) /)?.[1]), ['1', '2']);
+});
+
+// head closes the pipe after its lines, and the next write fails with EPIPE:
+// unlistened for, that is an uncaught error and a stack trace after the rows.
+// Enough rows to fill the pipe's buffer, so there are writes after the reader
+// has gone.
+test('prcoder list exits quietly when its reader stops early', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const got = await withListing(3000, (dir, env) => new Promise((resolve) => {
+    const child = spawn('node', [fileURLToPath(SERVER), 'list'], { cwd: dir, env });
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.stdout.once('data', () => child.stdout.destroy());
+    child.on('close', (code, signal) => resolve({ code, signal, stderr }));
+  }));
+  assert.doesNotMatch(got.stderr, /EPIPE|Error/);
+  assert.equal(got.code, 0, got.stderr);
+});
+
+// stderr is the heading, for a reader; a reader of it that has gone says
+// nothing about the rows, so the listing carries on to its last row on stdout.
+// stderr is closed before the child writes to it at all, and -vv writes to it
+// (`gh repo view`) before any row is written, so its EPIPE arrives while the
+// rows are still to come.
+test('prcoder list lists every row when stderr\'s reader has gone', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { spawn } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const got = await withListing(3000, (dir, env) => new Promise((resolve) => {
+    const child = spawn('node', [fileURLToPath(SERVER), 'list', '-vv'], { cwd: dir, env });
+    child.stderr.destroy();
+    let stdout = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.on('close', (code, signal) => resolve({ code, signal, stdout }));
+  }));
+  assert.equal(got.code, 0);
+  assert.equal(got.stdout.trimEnd().split('\n').length, 3000);
 });
