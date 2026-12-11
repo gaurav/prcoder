@@ -120,24 +120,25 @@ term.open(document.getElementById('term-host'));
 // Alt key and what holds it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
-// is built from this table and so can only list keys the page has. The
+// is built from this table and so can only list keys the page has. `at` is the
+// control it presses, which shows the key while Alt is held (keys.js). The
 // order here is the sheet's order: the review loop first, then the rest.
 const switcher = document.getElementById('pr-switch');
 const KEYS = {
-  'Alt+KeyV': { fn: toggleViewed, terminal: canTickViewed, label: 'mark the open file viewed, or unviewed' },
+  'Alt+KeyV': { fn: toggleViewed, terminal: canTickViewed, at: '#diff-viewed-label', label: 'mark the open file viewed, or unviewed' },
   'Alt+KeyX': { fn: tickAndNext, terminal: () => selectedPath() != null || nextUnviewed(last?.pr?.files, null) != null, label: 'mark the open file viewed and open the next unviewed one' },
   'Alt+KeyJ': { fn: () => stepFile(1), terminal: anyFiles, label: 'open the next file' },
   'Alt+KeyK': { fn: () => stepFile(-1), terminal: anyFiles, label: 'open the previous file' },
-  'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, label: 'mention the open file to the coding agent' },
-  'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, label: 'wrap long lines in the diff' },
+  'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, at: '#diff-mention', label: 'mention the open file to the coding agent' },
+  'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, at: '#diff-wrap', label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
-  'Alt+KeyQ': { fn: stashSelection, terminal: () => term.hasSelection(), label: 'add the text selected in the coding agent pane to the queue' },
-  'Alt+KeyH': { fn: () => showHistory(), terminal: historyThere, label: 'show or hide what you sent the coding agent, beside the queue' },
-  'Alt+BracketLeft': { fn: () => showQueueTab('local'), terminal: () => true, label: 'switch the queue to the Local tab' },
-  'Alt+BracketRight': { fn: () => showQueueTab('pulls'), terminal: () => true, label: 'switch the queue to the PRs tab' },
-  'Alt+Backslash': { fn: () => showQueueTab('issues'), terminal: () => true, label: 'switch the queue to the Issues tab' },
-  'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, label: 'find a pull request by number or title, and switch to it' },
-  'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), label: 'fold or unfold the coding agent pane' },
+  'Alt+KeyQ': { fn: stashSelection, terminal: () => term.hasSelection(), at: '#queue-selection', label: 'add the text selected in the coding agent pane to the queue' },
+  'Alt+KeyH': { fn: () => showHistory(), terminal: historyThere, at: '#queue-history-toggle', label: 'show or hide what you sent the coding agent, beside the queue' },
+  'Alt+BracketLeft': { fn: () => showQueueTab('local'), terminal: () => true, at: '#queue-body .tab[data-tab="local"]', label: 'switch the queue to the Local tab' },
+  'Alt+BracketRight': { fn: () => showQueueTab('pulls'), terminal: () => true, at: '#queue-body .tab[data-tab="pulls"]', label: 'switch the queue to the PRs tab' },
+  'Alt+Backslash': { fn: () => showQueueTab('issues'), terminal: () => true, at: '#queue-body .tab[data-tab="issues"]', label: 'switch the queue to the Issues tab' },
+  'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, at: '#pr-switch', label: 'find a pull request by number or title, and switch to it' },
+  'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), at: '#term-fold', label: 'fold or unfold the coding agent pane' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
 };
 bindKeys(KEYS, term);
@@ -599,7 +600,8 @@ document.getElementById('keys-list').replaceChildren(...Object.entries(KEYS).map
 // label alone names a key that layout does not have there.
 document.getElementById('keys-note').textContent = (mac ? 'Alt is Option. ' : '')
   + 'Keys are named as on a US keyboard; on another layout, press the key in the same place. '
-  + 'Each key works from the coding agent\'s terminal too, while it has something to do; otherwise the agent gets it.';
+  + 'Each key works from the coding agent\'s terminal too, while it has something to do; otherwise the agent gets it. '
+  + `Hold ${mac ? 'Option' : 'Alt'} to see the keys on the buttons they press.`;
 document.querySelector('#menu-keys kbd').textContent = keyLabel('Alt+Slash', mac);   // the menu's hint, in the same spelling
 document.getElementById('keys-close').onclick = () => keysDialog.close();
 keysDialog.addEventListener('click', (e) => {

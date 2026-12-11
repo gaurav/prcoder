@@ -66,7 +66,9 @@ with Option on the reader's layout (an Italian Mac's [), whatever `terminal()`
 says. Every binding in the table has one, and a new one
 should: the loop the keys serve ends in the terminal. A keydown listener
 beside the thing it drives would have to repeat all of this. Each binding
-carries a `label`, which is its row on the shortcut sheet (Alt+/): the sheet
+carries a `label`, which is its row on the shortcut sheet (Alt+/), and, where it
+presses a control on screen, `at`, that control's selector, which shows the key
+on it while Alt is held. The sheet
 is built from the table, so a key is never listed that the page lacks, and
 the browser suite reads the table in `docs/Panes.md` and fails unless the
 sheet lists the same keys in the same order. Add a row there with the

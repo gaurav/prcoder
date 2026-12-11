@@ -50,6 +50,7 @@ import { bucket } from '../../files.js';
 import { rollup } from '../../github.js';
 import { firefoxEnv, pinPlatform } from '../../tools/driver.mjs';
 import { QUIT_CODE } from '../../public/ui.js';
+import { HINT_MS } from '../../public/keys.js';
 
 // If a socket ever gets past the mock, the in-process server spawns this (read
 // at connect time) rather than a real `claude` in this repo -- which is what the
@@ -447,6 +448,46 @@ test('Alt+[, Alt+] and Alt+\\ switch the queue\'s tab, from the terminal too', {
   await fresh.locator('#term-host textarea').evaluate((t) => t.blur());
   await fresh.keyboard.press('Alt+Backslash');
   await on('issues');
+  await fresh.close();
+});
+
+// Holding Alt alone for a moment (HINT_MS), from the terminal as from
+// anywhere, puts each key on the control it presses; letting go puts them
+// away. A key pressed before the moment is up keeps them from showing at all,
+// as a Mac's Option typing or a known shortcut does. Ctrl+Alt is not Alt
+// alone: on Windows it is AltGr, typing a character.
+test('holding Alt shows each shortcut\'s key on the control it presses', { skip }, async () => {
+  const fresh = await newPage();
+  await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
+  const held = () => fresh.evaluate(() => document.documentElement.classList.contains('alt-held'));
+  // The key a control shows, or null: its data-hint while the ::after is
+  // drawn. Not the ::after's content, which Firefox reports as the attr()
+  // unresolved and Chromium with the backslash escaped.
+  const badge = (sel) => fresh.$eval(sel, (el) => (getComputedStyle(el, '::after').content === 'none' ? null : el.dataset.hint));
+  const past = () => fresh.waitForTimeout(HINT_MS + 200);
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.down('Alt');
+  assert.equal(await held(), false, 'not at once');
+  await fresh.waitForFunction(() => document.documentElement.classList.contains('alt-held'));
+  assert.equal(await badge('#queue-body .tab[data-tab="local"]'), '[');
+  assert.equal(await badge('#queue-body .tab[data-tab="pulls"]'), ']');
+  assert.equal(await badge('#queue-body .tab[data-tab="issues"]'), '\\');
+  assert.equal(await badge('#term-fold'), 'G');
+  assert.equal(await badge('#queue-body .tab[data-tab="done"]'), null, 'a tab with no key has no badge');
+  await fresh.keyboard.up('Alt');
+  assert.equal(await held(), false);
+  assert.equal(await badge('#queue-body .tab[data-tab="local"]'), null);
+  await fresh.keyboard.down('Alt');
+  await fresh.keyboard.press('BracketRight');
+  await past();
+  assert.equal(await held(), false, 'a key inside the moment: no badges');
+  await fresh.keyboard.up('Alt');
+  await fresh.keyboard.down('Control');
+  await fresh.keyboard.down('Alt');
+  await past();
+  assert.equal(await held(), false, 'Ctrl+Alt is AltGr on Windows');
+  await fresh.keyboard.up('Alt');
+  await fresh.keyboard.up('Control');
   await fresh.close();
 });
 
@@ -2268,6 +2309,7 @@ test('Alt+/ shows every shortcut, from the terminal too, and Escape puts the foc
   assert.deepEqual(await fresh.$$eval('#keys-list kbd', (els) => els.map((el) => el.textContent)), documented);
   assert.match(await fresh.textContent('#keys-note'), /from the coding agent's terminal too/);
   assert.match(await fresh.textContent('#keys-note'), /as on a US keyboard/, 'a binding is a place, not a character');
+  assert.match(await fresh.textContent('#keys-note'), /Hold Alt to see the keys/);
   await fresh.keyboard.press('Escape');
   await fresh.waitForFunction(() => !document.getElementById('keys').open);
   assert.equal(await fresh.evaluate(() => !!document.activeElement?.closest('#term-host')), true, 'focus back in the terminal');

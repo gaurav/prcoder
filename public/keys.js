@@ -32,10 +32,19 @@
 //   Alt+G would unfold the terminal and focus it, which the inert page
 //   refuses, so the focus is lost. A binding written `{ fn, modal: true }`
 //   fires anyway, so the key that opens the shortcut sheet can close it.
+// - Holding Alt (Option) alone for HINT_MS shows each binding's key on the
+//   control it presses, a binding written `{ fn, at }` with `at` that
+//   control's selector.
+//   A key that presses nothing on screen (J, K, X, R) has no `at`, and the
+//   shortcut sheet is where to find it. The hints are read again on every
+//   repeat of the held Alt, so a control a render replaced gets one too.
 // - Modifiers are spelled in a fixed order, Ctrl+Alt+Shift+Meta, so a binding
 //   is a plain string with one spelling.
 //
 // This file loads only in the browser; nothing on the server imports it.
+
+/** How long Alt is held alone before the keys show on the controls (bindKeys). */
+export const HINT_MS = 300;
 
 /** The inputs nothing is typed into, which a shortcut may fire from. */
 const NOT_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'color', 'range']
@@ -53,10 +62,11 @@ export const isTyping = (target) => target instanceof Element
  */
 const CODE = { Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Enter: '↩', Space: '␣', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
 const MOD = { Ctrl: ['Ctrl', '⌃'], Alt: ['Alt', '⌥'], Shift: ['Shift', '⇧'], Meta: ['Win', '⌘'] };
+/** The key a binding's last part names, as a US keyboard prints it: `KeyV` is `V`. */
+export const keyOf = (code) => CODE[code] ?? code.replace(/^(Key|Digit)/, '');
 export function keyLabel(name, mac = false) {
   const parts = name.split('+');
-  const code = parts.pop();
-  const key = CODE[code] ?? code.replace(/^(Key|Digit)/, '');
+  const key = keyOf(parts.pop());
   const mods = parts.map((m) => MOD[m]?.[mac ? 1 : 0] ?? m);
   return mac ? [...mods, key].join('') : [...mods, key].join('+');
 }
@@ -100,6 +110,38 @@ export function bindKeys(map, term) {
     e.preventDefault();
     if (!e.repeat) fn(e);
   });
+  // Alt alone, and not AltGr, which arrives with Ctrl on Windows: capturing,
+  // on the window, so a press in the terminal is seen before xterm's own
+  // listener. Only once Alt has been held HINT_MS with no other key: a Mac
+  // types with Option, and Option+letter, or a shortcut pressed by someone
+  // who knows it, comes well inside that, so the badges do not flash on every
+  // one. ponytail: one fixed delay, by guess; #247 is where to tune it. Once
+  // they are up they stay while Alt is held, through Alt+[ and the like. A
+  // keyup of Alt, any key without Alt, or the window losing focus (Alt+Tab
+  // away, whose keyup never comes back) puts them away.
+  const hints = (on) => {
+    if (on) {
+      for (const [name, binding] of Object.entries(map)) {
+        if (!binding?.at) continue;
+        for (const el of document.querySelectorAll(binding.at)) el.dataset.hint = keyOf(name.split('+').pop());
+      }
+    }
+    document.documentElement.classList.toggle('alt-held', on);
+  };
+  let pending = null;
+  const wait = () => { clearTimeout(pending); pending = null; };
+  const hide = () => { wait(); hints(false); };
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey) {
+      // A repeat of the held Alt redraws, for a control a render replaced.
+      if (document.documentElement.classList.contains('alt-held')) hints(true);
+      else pending ??= setTimeout(() => { pending = null; hints(true); }, HINT_MS);
+    } else if (!e.altKey) hide();
+    else wait();
+  }, true);
+  window.addEventListener('keyup', (e) => { if (e.key === 'Alt') hide(); }, true);
+  window.addEventListener('blur', hide);
+
   // xterm reads a key before the page does, so a terminal binding is hooked
   // into xterm. Returning false there makes xterm leave the key alone: it
   // neither types it nor stops it, so the keydown still bubbles up to the
