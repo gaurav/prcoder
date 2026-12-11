@@ -2802,16 +2802,27 @@ test('the History column lists what was sent by day and session, and the last pr
       { at: at - 16 * 60_000, text: 'check the milestone line', session: T, where: 'data/wt-1' },
     ],
     sessions: { [S]: { title: 'A titled session' } },
-    read: at, skipped: 0,
+    read: at, skipped: 0, version: 'v1',
   };
   // What the agent is typed, and what Local is saved, for the rows' ▶ and ↓;
-  // and every read of the file, with its body.
+  // and every read of the file, with its body. A read that hands the version
+  // back is told `unchanged`, as the server tells it when the file has not
+  // moved, so it leaves the rows alone. Answered in full, the read that
+  // reopening the column starts would rebuild the rows whenever it landed, and
+  // landing between the focus on a row's button and the Alt+H below would take
+  // the focus to <body>, so the ↺ would never be given it.
   const typed = [];
   let queue = [];
   const reads = [];
   const p = await newPage({
     init: () => localStorage.setItem('prcoder:history', 'off'),
-    history: (r) => { reads.push(r.request().postDataJSON()); return r.fulfill({ json: { enabled: true, ...listing } }); },
+    history: (r) => {
+      const body = r.request().postDataJSON();
+      reads.push(body);
+      return r.fulfill({ json: body?.have === listing.version
+        ? { enabled: true, unchanged: true, version: listing.version, read: listing.read }
+        : { enabled: true, ...listing } });
+    },
     pty: (ws) => ws.onMessage((m) => {
       const msg = JSON.parse(m);
       if (msg.type === 'input') typed.push(msg.data);
