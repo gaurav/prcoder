@@ -2810,7 +2810,8 @@ test('the History column lists what was sent by day and session, and the last pr
   // moved, so it leaves the rows alone. Answered in full, the read that
   // reopening the column starts would rebuild the rows whenever it landed, and
   // landing between the focus on a row's button and the Alt+H below would take
-  // the focus to <body>, so the ↺ would never be given it.
+  // the focus to <body>, so the ↺ would never be given it. That loss of focus
+  // is the page's own, for a read that does bring something: #244.
   const typed = [];
   let queue = [];
   const reads = [];
