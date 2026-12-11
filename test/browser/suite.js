@@ -804,7 +804,7 @@ test('the milestone line is above the state: a yellow dot and No milestone on a 
 const WORKTREES = [
   { path: '/r/pipeline', name: 'pipeline', branch: 'main', main: true, here: false, prunable: false, url: null },
   { path: '/w/topic', name: 'topic', branch: 'topic', main: false, here: true, prunable: false, url: null },
-  { path: '/w/other', name: 'other', branch: 'other-work', main: false, here: false, prunable: false, url: 'http://localhost:10999' },
+  { path: '/w/other', name: 'other', branch: 'other-work', main: false, here: false, prunable: false, url: 'http://localhost:10999', tabs: 2 },
   { path: '/w/pr-7', name: 'pr-7', branch: null, main: false, here: false, prunable: false, url: null },
 ];
 // One whose directory was deleted without `git worktree remove`: still listed.
@@ -826,7 +826,7 @@ test('the worktree line is under the milestone, and a pick says where that worki
   assert.match(await p.locator('#pr-head .pr-worktree a').getAttribute('href'), /\/docs\/Worktrees\.md$/);
   assert.deepEqual(await pickerRows(p, 'worktree'), ['pipeline (main working copy)', 'topic', 'other', 'pr-7']);
   assert.deepEqual(await p.locator(`${popOf('worktree')} .picker-detail`).allTextContents(),
-    ['main · no prcoder running', 'topic · here', 'other-work · prcoder running', 'detached HEAD · no prcoder running']);
+    ['main · no prcoder running', 'topic · here', 'other-work · prcoder running, 2 tabs open', 'detached HEAD · no prcoder running']);
   assert.equal(await p.locator(`${popOf('worktree')} [data-key="/w/topic"]`).getAttribute('aria-current'), 'true');
   // The one this prcoder is in is no pick.
   await pickRow(p, 'worktree', '/w/topic');
@@ -834,7 +834,7 @@ test('the worktree line is under the milestone, and a pick says where that worki
   // One with a prcoder running: the link to it, and why it was not opened.
   const line = '#notices > li[data-kind="worktree"]';
   await pickRow(p, 'worktree', '/w/other');
-  assert.match(await p.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running\. .*a second tab starts a second coding agent there\./);
+  assert.match(await p.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running, with 2 tabs open\. .*a second tab starts a second coding agent there\./);
   assert.equal(await p.locator(`${line} a`).getAttribute('href'), 'http://localhost:10999');
   // One with none: the command that starts it, in place of the last notice.
   await pickRow(p, 'worktree', '/w/pr-7');
@@ -847,6 +847,17 @@ test('the worktree line is under the milestone, and a pick says where that worki
   assert.deepEqual(await p.locator(`${popOf('worktree')} [role=option] .picker-text`).allTextContents(), ['other']);
   await p.keyboard.press('Escape');
   await p.close();
+
+  // One with no tab open is likely forgotten: the row says so, and the link
+  // is the way back in rather than a second session.
+  const idle = await newPage({ worktrees: WORKTREES.map((w) => (w.name === 'other' ? { ...w, tabs: 0 } : w)) });
+  await idle.waitForSelector(WT);
+  await openPicker(idle, 'worktree');
+  assert.equal(await idle.locator(`${popOf('worktree')} [data-key="/w/other"] .picker-detail`).textContent(), 'other-work · prcoder running, no tab open');
+  await idle.keyboard.press('Escape');
+  await pickRow(idle, 'worktree', '/w/other');
+  assert.match(await idle.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running with no tab open: this link opens one, and starts a coding agent there\./);
+  await idle.close();
 
   // One git still lists with its directory gone says so, and how to forget it.
   const q = await newPage({ worktrees: [...WORKTREES, GONE] });

@@ -94,7 +94,8 @@ become, in every way that shows, a different prcoder. So a pick says where the o
 - one with a prcoder running gets a notice with its address. It is a link and not opened for you,
   because each browser tab on a prcoder is a coding agent session of its own, and a tab on that
   one is very likely open already. A page cannot bring another tab forward, so finding it is
-  yours; the tab's title names the pull request.
+  yours; the tab's title names the pull request. The list says how many tabs each has open, and
+  for one with none the notice says the link is the way back in.
 - one with none gets the command that starts it.
 - one whose directory was deleted without `git worktree remove` is still listed, since git still
   holds its branch as checked out; `git worktree prune` forgets it.
@@ -166,8 +167,11 @@ directory, lists every worktree prcoder made under `~/.prcoder/worktrees` (or `P
 in every repository:
 
 - **in use**: a prcoder running or starting there, with its address and how many tabs it has open.
-  Left alone, even with none open: its queue and working tree are still its own, and quitting it
-  is for its own question.
+  Not touched. One with no tab open is likely forgotten too, so cleanup offers to quit it, after
+  the rest. The quit is that prcoder's own (its `POST /api/quit`): it asks the question its own
+  page would, about its own risks and worktree, here, and removes the worktree only as that
+  question allows, or unasked when it is one its own quit would remove unasked. A tab opened on it
+  since it was listed, which is someone's coding agent session, stops the quit.
 - **clean**: nothing git lacks and no commit on this machine alone. Removed together on one `y`.
 - **holds**: something removing it would delete, or commits on no remote, named as the quit names
   them. Each is asked about on its own: `y`, or anything else for no.

@@ -168,8 +168,8 @@ no milestone.
 The worktree line is under the milestone's, and only in a repository with more than one working
 copy: the main one and each that `git worktree add` made. It is a picker too, showing the
 directory this prcoder is in. Its list is every working copy by its directory's name, the main one
-marked, each followed by the branch it is on and one of *here*, *prcoder running*, *no prcoder
-running* or *directory gone*; typing narrows them by name, branch or path. A pick moves nothing:
+marked, each followed by the branch it is on and one of *here*, *prcoder running* (with how many
+tabs it has open, when that prcoder says), *no prcoder running* or *directory gone*; typing narrows them by name, branch or path. A pick moves nothing:
 it puts up a notice saying where that working copy's prcoder is, as a link, or the command that
 starts one there. The word *worktree* in front links to [Worktrees.md](Worktrees.md), which says
 why a prcoder stays in the working copy it was started in. The branch-only pane has the line as

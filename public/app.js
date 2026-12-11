@@ -922,8 +922,15 @@ function pickWorktree(where) {
   const w = worktrees?.find((x) => x.path === where);
   if (!w) return;
   const on = w.branch ? ` (on ${w.branch})` : '';
-  if (w.url) {
-    notice(`${w.name}${on} has a prcoder running. If a tab is already open on it, use that one: `
+  // With its tabs counted (a prcoder from before `whoami` said has none),
+  // the notice can say which: no tab open is the one case where the link is
+  // the way back in rather than a second session.
+  if (w.url && w.tabs === 0) {
+    notice(`${w.name}${on} has a prcoder running with no tab open: this link opens one, `
+      + 'and starts a coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
+  } else if (w.url) {
+    const open = w.tabs ? `, with ${w.tabs} tab${w.tabs > 1 ? 's' : ''} open` : '';
+    notice(`${w.name}${on} has a prcoder running${open}. If a tab is already open on it, use that one: `
       + 'a second tab starts a second coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
   } else if (w.prunable) {
     notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it, `
