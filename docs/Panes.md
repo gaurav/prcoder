@@ -91,7 +91,9 @@ The column is the whole test, not whether this press would change anything: Alt+
 file and Alt+K on the first do nothing, and the agent does not get them either, since a step that
 runs off the end of the list is still a step, and typing ∆ or ESC j into the prompt is worse.
 Alt+[, Alt+] and Alt+\ are the queue's first three tabs, in the strip's order, left to right, and
-leave the focus where it was, so a tab can be switched without leaving the prompt. No letter was
+leave the focus where it was, so a tab can be switched without leaving the prompt. On a Mac whose
+layout types [ or ] with Option, as an Italian or Spanish one does, the prompt gets the bracket
+and the key switches the tab only from outside the terminal. No letter was
 free for them; [Keys.md](Keys.md) has every Alt key and what holds it.
 
 Alt+J, Alt+K and Alt+X open a file the way a click does: the diff unfolds, and the row scrolls

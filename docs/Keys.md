@@ -21,7 +21,11 @@ agent does not get the key. So a key costs whatever else would have had it:
 
 The Mac column is a US keyboard's. Other layouts are noted where the loss is a character a
 language or a prompt needs: Option+L types @ on a German Mac, Option+3 types # on a UK one, and
-the Polish Pro layout types its own letters with Option (ą ć ł ś ź ż and others).
+the Polish Pro layout types its own letters with Option (ą ć ł ś ź ż and others). Where what a
+Mac types is ASCII, the shortcut gives it up in the terminal: `bindKeys` leaves such a press to
+the agent, so on an Italian or Spanish Mac, which types [ and ] with Option and the two keys right
+of P, Alt+[ and Alt+] type brackets there and switch the queue's tab only from the rest of the
+page. A non-ASCII character is still taken, so it is still a cost to weigh.
 
 Claude Code's column was read from 2.1.341's default key bindings (`/keybindings`, or
 [the docs](https://code.claude.com/docs/en/keybindings)), plus the word-editing keys its prompt

@@ -450,6 +450,27 @@ test('Alt+[, Alt+] and Alt+\\ switch the queue\'s tab, from the terminal too', {
   await fresh.close();
 });
 
+// On a Mac whose layout types [ and ] with Option, as an Italian or Spanish
+// one does, the terminal keeps them: Alt+] there is a bracket for the prompt,
+// not a tab switch. Playwright's Alt+] arrives as `]`, which is that press
+// on a page that reads a Mac's platform. From anywhere else on the page it
+// still switches the tab.
+test('Alt+] that types ] on a Mac goes to the agent, and switches the tab only outside the terminal', { skip }, async () => {
+  const fresh = await newPage({ platform: 'MacIntel' });
+  const tab = () => fresh.locator('#queue-body .tab.on').getAttribute('data-tab');
+  await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
+  const before = await tab();
+  assert.notEqual(before, 'pulls');
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+BracketRight');
+  await settle(fresh);
+  assert.equal(await tab(), before, 'the terminal kept the key');
+  await fresh.locator('#term-host textarea').evaluate((t) => t.blur());
+  await fresh.keyboard.press('Alt+BracketRight');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="pulls"]');
+  await fresh.close();
+});
+
 // The PR #N tab is everything the description points at, in three folds: the
 // checklist, the mentions as the Issues tab draws them, and the issues it
 // closes, dimmed and with nothing to drag. Its count is the unticked boxes

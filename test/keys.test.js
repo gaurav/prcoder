@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { keyLabel, keyName } from '../public/keys.js';
+import { keyLabel, keyName, typesAscii } from '../public/keys.js';
 
 // The shortcut sheet shows a binding's name as the reader's keyboard has it:
 // the key, not the code, and on a Mac the Option symbol, since that is what
@@ -24,6 +24,14 @@ test('a binding is shown as its key, with Alt on a PC and ⌥ on a Mac', () => {
 test('a label round-trips the name a keydown binds under', () => {
   const e = { altKey: true, code: 'KeyX' };
   assert.equal(keyLabel(keyName(e)), 'Alt+X');
+});
+
+// On a Mac, bindKeys leaves a terminal press that types ASCII to the agent:
+// Option and the key right of P types [ on an Italian Mac, and code needs it.
+// What a US Mac types there, and a dead key, are still the shortcut's.
+test('a press that types ASCII is told apart from one that types something else', () => {
+  for (const key of ['[', ']', '@', '#', ' ']) assert.equal(typesAscii({ key }), true, key);
+  for (const key of ['“', '‘', '«', '©', 'Dead', 'Enter', 'ArrowUp']) assert.equal(typesAscii({ key }), false, key);
 });
 
 // docs/Keys.md is the map of every Alt key and what holds it, and this keeps

@@ -11,7 +11,7 @@ import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from 
 import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
 import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
 import { opensUnasked, printable } from './tasks.js';
-import { bindKeys, keyLabel, isTyping } from './keys.js';
+import { bindKeys, keyLabel, isTyping, mac } from './keys.js';
 import { fold, folded, canFold } from './folds.js';
 import './panes.js';   // draggable pane gutters; nothing here calls into it
 
@@ -114,7 +114,9 @@ term.open(document.getElementById('term-host'));
 // browser or desktop takes these three, and on a US Mac they type “ ‘ and «,
 // which a prompt can spare. The three tabs are always on the strip, so the
 // keys fire from the terminal always -- and the agent never gets ESC [, which
-// a terminal reads as the start of a control sequence. docs/Keys.md has every
+// a terminal reads as the start of a control sequence -- except on a Mac
+// whose layout types ASCII with them, as an Italian or Spanish one types [
+// and ], which bindKeys leaves to the agent. docs/Keys.md has every
 // Alt key and what holds it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
@@ -564,11 +566,8 @@ document.getElementById('menu-keys').onclick = () => {
 // the dialog itself as its target, but so does one on the dialog's padding,
 // so it is the click's position, outside the dialog's box, that says backdrop.
 const keysDialog = document.getElementById('keys');
-// navigator.platform, deprecated as it is, because it is what xterm reads to
-// decide whether the key is Option (its Platform.ts), so the sheet calls the
-// key what the terminal treats it as. Where a browser reports a false one, a
-// Mac is shown Alt, which is printed on its Option key anyway.
-const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+// `mac` (keys.js) is what xterm decides, so the sheet calls the key what the
+// terminal treats it as.
 document.getElementById('keys-list').replaceChildren(...Object.entries(KEYS).map(([name, { label }]) =>
   h('tr', {}, h('td', {}, h('kbd', {}, keyLabel(name, mac))), h('td', {}, label))));
 // keyLabel spells a key as a US keyboard prints it, and a binding is the key's

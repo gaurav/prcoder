@@ -17,6 +17,13 @@
 // - A binding names a physical key (`e.code`, Alt+KeyW), not what it types:
 //   on macOS Option+W types ∑, and on other layouts Alt+letter types other
 //   things again, while the key itself stays where it is.
+// - On a Mac, a terminal binding never takes a press that types printable
+//   ASCII. Option types a character there, and where it is ASCII some layout
+//   needs it for code or Markdown: [ and ] are Option and the two keys right
+//   of P on an Italian or Spanish Mac, and @ is Option+L on a German one. Such
+//   a press goes to the agent, and the shortcut still fires from the rest of
+//   the page. On Linux and Windows Alt types nothing, and `e.key` is the key's
+//   own character, so the rule is a Mac's only (see `mac` below).
 // - A held key fires once. Its repeats are taken and dropped, so holding
 //   Alt+M a moment too long does not type the mention over and over into the
 //   agent's prompt, and holding Alt+W does not flicker the wrap.
@@ -54,6 +61,23 @@ export function keyLabel(name, mac = false) {
   return mac ? [...mods, key].join('') : [...mods, key].join('+');
 }
 
+/**
+ * Whether this is a Mac, the way xterm decides it (its Platform.ts reads
+ * navigator.platform, deprecated as it is), so the page treats Option as the
+ * terminal does. A browser that reports a false platform makes a Mac look
+ * like a PC: the shortcut sheet then says Alt, which is printed on the Option
+ * key anyway, and a terminal binding takes a key that types ASCII.
+ */
+export const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
+
+/**
+ * Whether a keydown types one printable ASCII character, which on a Mac is
+ * what Option typed with the key. ponytail: ASCII only. A letter a language
+ * needs (ç, ą) is still taken from the prompt, which is why docs/Keys.md
+ * still matters for choosing a key.
+ */
+export const typesAscii = (e) => /^[ -~]$/.test(e.key);
+
 /** The name a keydown event binds under: its modifiers, then its physical key. */
 export const keyName = (e) => [
   e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Meta', e.code,
@@ -83,6 +107,8 @@ export function bindKeys(map, term) {
   // xterm's textarea, which isTyping counts as typing. That is what keeps one
   // press from firing twice, so isTyping must keep counting the terminal.
   //
+  // On a Mac, a key that types ASCII is left to xterm too, as the header says.
+  //
   // A key pressed in the middle of an IME composition is left to xterm, whose
   // composition helper runs after this hook: taken here, the mention would
   // reach the agent ahead of the text still being composed. So is every
@@ -90,7 +116,7 @@ export function bindKeys(map, term) {
   // a keypress was handled), and which xterm skips entirely on a false.
   term.attachCustomKeyEventHandler((e) => {
     const binding = map[keyName(e)];
-    if (e.type === 'keyup' || e.isComposing || !binding?.terminal?.()) return true;
+    if (e.type === 'keyup' || e.isComposing || (mac && typesAscii(e)) || !binding?.terminal?.()) return true;
     if (e.type === 'keydown') {
       e.preventDefault();
       if (!e.repeat) binding.fn(e);
