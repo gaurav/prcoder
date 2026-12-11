@@ -593,6 +593,17 @@ await page.waitForFunction(() => document.getElementById('keys').open);
 await page.screenshot({ path: path.join(out, 'shortcuts.png') });
 await page.keyboard.press('Escape');
 await page.waitForFunction(() => !document.getElementById('keys').open);
+// Alt held alone, from the terminal: each shortcut's key on the control it
+// presses (keys.js). The picture is for where the badges sit -- a badge that
+// covers a label, or one clipped at the window's edge, shows only there --
+// and the line for which controls got one.
+await page.keyboard.down('Alt');
+await page.waitForFunction(() => document.documentElement.classList.contains('alt-held'));
+await page.screenshot({ path: path.join(out, 'hints.png') });
+console.log('hints:  ', await page.$$eval('.alt-held [data-hint]', (els) => els
+  .filter((el) => el.checkVisibility()).map((el) => `${el.dataset.hint} ${el.id || el.dataset.tab}`).join(', ')),
+'\n  (want [ ] and \\ on the three tabs, G on term-fold, . on pr-switch, and H on the ↺ if there is a history)');
+await page.keyboard.up('Alt');
 
 // The two link kinds that only mean something against a repository: a relative
 // path, which GitHub leaves for the page to resolve and prcoder resolves to a
