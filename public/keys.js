@@ -32,8 +32,9 @@
 //   Alt+G would unfold the terminal and focus it, which the inert page
 //   refuses, so the focus is lost. A binding written `{ fn, modal: true }`
 //   fires anyway, so the key that opens the shortcut sheet can close it.
-// - Holding Alt (Option) alone shows each binding's key on the control it
-//   presses, a binding written `{ fn, at }` with `at` that control's selector.
+// - Holding Alt (Option) alone for HINT_MS shows each binding's key on the
+//   control it presses, a binding written `{ fn, at }` with `at` that
+//   control's selector.
 //   A key that presses nothing on screen (J, K, X, R) has no `at`, and the
 //   shortcut sheet is where to find it. The hints are read again on every
 //   repeat of the held Alt, so a control a render replaced gets one too.
@@ -41,6 +42,9 @@
 //   is a plain string with one spelling.
 //
 // This file loads only in the browser; nothing on the server imports it.
+
+/** How long Alt is held alone before the keys show on the controls (bindKeys). */
+export const HINT_MS = 300;
 
 /** The inputs nothing is typed into, which a shortcut may fire from. */
 const NOT_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'color', 'range']
@@ -108,8 +112,13 @@ export function bindKeys(map, term) {
   });
   // Alt alone, and not AltGr, which arrives with Ctrl on Windows: capturing,
   // on the window, so a press in the terminal is seen before xterm's own
-  // listener. Any key without Alt, a keyup of Alt, or the window losing focus
-  // (Alt+Tab away, whose keyup never comes back) puts the hints away.
+  // listener. Only once Alt has been held HINT_MS with no other key: a Mac
+  // types with Option, and Option+letter, or a shortcut pressed by someone
+  // who knows it, comes well inside that, so the badges do not flash on every
+  // one. ponytail: one fixed delay, by guess; #247 is where to tune it. Once
+  // they are up they stay while Alt is held, through Alt+[ and the like. A
+  // keyup of Alt, any key without Alt, or the window losing focus (Alt+Tab
+  // away, whose keyup never comes back) puts them away.
   const hints = (on) => {
     if (on) {
       for (const [name, binding] of Object.entries(map)) {
@@ -119,12 +128,19 @@ export function bindKeys(map, term) {
     }
     document.documentElement.classList.toggle('alt-held', on);
   };
+  let pending = null;
+  const wait = () => { clearTimeout(pending); pending = null; };
+  const hide = () => { wait(); hints(false); };
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey) hints(true);
-    else if (!e.altKey) hints(false);
+    if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey) {
+      // A repeat of the held Alt redraws, for a control a render replaced.
+      if (document.documentElement.classList.contains('alt-held')) hints(true);
+      else pending ??= setTimeout(() => { pending = null; hints(true); }, HINT_MS);
+    } else if (!e.altKey) hide();
+    else wait();
   }, true);
-  window.addEventListener('keyup', (e) => { if (e.key === 'Alt') hints(false); }, true);
-  window.addEventListener('blur', () => hints(false));
+  window.addEventListener('keyup', (e) => { if (e.key === 'Alt') hide(); }, true);
+  window.addEventListener('blur', hide);
 
   // xterm reads a key before the page does, so a terminal binding is hooked
   // into xterm. Returning false there makes xterm leave the key alone: it

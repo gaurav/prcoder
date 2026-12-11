@@ -50,6 +50,7 @@ import { bucket } from '../../files.js';
 import { rollup } from '../../github.js';
 import { firefoxEnv, pinPlatform } from '../../tools/driver.mjs';
 import { QUIT_CODE } from '../../public/ui.js';
+import { HINT_MS } from '../../public/keys.js';
 
 // If a socket ever gets past the mock, the in-process server spawns this (read
 // at connect time) rather than a real `claude` in this repo -- which is what the
@@ -450,9 +451,11 @@ test('Alt+[, Alt+] and Alt+\\ switch the queue\'s tab, from the terminal too', {
   await fresh.close();
 });
 
-// Holding Alt alone, from the terminal as from anywhere, puts each key on the
-// control it presses; letting go, or any key without Alt, puts them away.
-// Ctrl+Alt is not Alt alone: on Windows it is AltGr, typing a character.
+// Holding Alt alone for a moment (HINT_MS), from the terminal as from
+// anywhere, puts each key on the control it presses; letting go puts them
+// away. A key pressed before the moment is up keeps them from showing at all,
+// as a Mac's Option typing or a known shortcut does. Ctrl+Alt is not Alt
+// alone: on Windows it is AltGr, typing a character.
 test('holding Alt shows each shortcut\'s key on the control it presses', { skip }, async () => {
   const fresh = await newPage();
   await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
@@ -461,9 +464,11 @@ test('holding Alt shows each shortcut\'s key on the control it presses', { skip 
   // drawn. Not the ::after's content, which Firefox reports as the attr()
   // unresolved and Chromium with the backslash escaped.
   const badge = (sel) => fresh.$eval(sel, (el) => (getComputedStyle(el, '::after').content === 'none' ? null : el.dataset.hint));
+  const past = () => fresh.waitForTimeout(HINT_MS + 200);
   await fresh.locator('#term-host').click();
   await fresh.keyboard.down('Alt');
-  assert.equal(await held(), true);
+  assert.equal(await held(), false, 'not at once');
+  await fresh.waitForFunction(() => document.documentElement.classList.contains('alt-held'));
   assert.equal(await badge('#queue-body .tab[data-tab="local"]'), '[');
   assert.equal(await badge('#queue-body .tab[data-tab="pulls"]'), ']');
   assert.equal(await badge('#queue-body .tab[data-tab="issues"]'), '\\');
@@ -472,8 +477,14 @@ test('holding Alt shows each shortcut\'s key on the control it presses', { skip 
   await fresh.keyboard.up('Alt');
   assert.equal(await held(), false);
   assert.equal(await badge('#queue-body .tab[data-tab="local"]'), null);
+  await fresh.keyboard.down('Alt');
+  await fresh.keyboard.press('BracketRight');
+  await past();
+  assert.equal(await held(), false, 'a key inside the moment: no badges');
+  await fresh.keyboard.up('Alt');
   await fresh.keyboard.down('Control');
   await fresh.keyboard.down('Alt');
+  await past();
   assert.equal(await held(), false, 'Ctrl+Alt is AltGr on Windows');
   await fresh.keyboard.up('Alt');
   await fresh.keyboard.up('Control');
