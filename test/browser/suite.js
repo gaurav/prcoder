@@ -450,6 +450,36 @@ test('Alt+[, Alt+] and Alt+\\ switch the queue\'s tab, from the terminal too', {
   await fresh.close();
 });
 
+// Holding Alt alone, from the terminal as from anywhere, puts each key on the
+// control it presses; letting go, or any key without Alt, puts them away.
+// Ctrl+Alt is not Alt alone: on Windows it is AltGr, typing a character.
+test('holding Alt shows each shortcut\'s key on the control it presses', { skip }, async () => {
+  const fresh = await newPage();
+  await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
+  const held = () => fresh.evaluate(() => document.documentElement.classList.contains('alt-held'));
+  // The key a control shows, or null: its data-hint while the ::after is
+  // drawn. Not the ::after's content, which Firefox reports as the attr()
+  // unresolved and Chromium with the backslash escaped.
+  const badge = (sel) => fresh.$eval(sel, (el) => (getComputedStyle(el, '::after').content === 'none' ? null : el.dataset.hint));
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.down('Alt');
+  assert.equal(await held(), true);
+  assert.equal(await badge('#queue-body .tab[data-tab="local"]'), '[');
+  assert.equal(await badge('#queue-body .tab[data-tab="pulls"]'), ']');
+  assert.equal(await badge('#queue-body .tab[data-tab="issues"]'), '\\');
+  assert.equal(await badge('#term-fold'), 'G');
+  assert.equal(await badge('#queue-body .tab[data-tab="done"]'), null, 'a tab with no key has no badge');
+  await fresh.keyboard.up('Alt');
+  assert.equal(await held(), false);
+  assert.equal(await badge('#queue-body .tab[data-tab="local"]'), null);
+  await fresh.keyboard.down('Control');
+  await fresh.keyboard.down('Alt');
+  assert.equal(await held(), false, 'Ctrl+Alt is AltGr on Windows');
+  await fresh.keyboard.up('Alt');
+  await fresh.keyboard.up('Control');
+  await fresh.close();
+});
+
 // The same tab key twice in quick succession folds the diff and the coding
 // agent pane, the one way to fold both, so the queue has the column. One
 // press folds nothing, two different keys fold nothing, and the second press
@@ -2268,6 +2298,7 @@ test('Alt+/ shows every shortcut, from the terminal too, and Escape puts the foc
   assert.deepEqual(await fresh.$$eval('#keys-list kbd', (els) => els.map((el) => el.textContent)), documented);
   assert.match(await fresh.textContent('#keys-note'), /from the coding agent's terminal too/);
   assert.match(await fresh.textContent('#keys-note'), /as on a US keyboard/, 'a binding is a place, not a character');
+  assert.match(await fresh.textContent('#keys-note'), /Hold Alt to see the keys/);
   await fresh.keyboard.press('Escape');
   await fresh.waitForFunction(() => !document.getElementById('keys').open);
   assert.equal(await fresh.evaluate(() => !!document.activeElement?.closest('#term-host')), true, 'focus back in the terminal');

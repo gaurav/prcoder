@@ -32,6 +32,11 @@
 //   Alt+G would unfold the terminal and focus it, which the inert page
 //   refuses, so the focus is lost. A binding written `{ fn, modal: true }`
 //   fires anyway, so the key that opens the shortcut sheet can close it.
+// - Holding Alt (Option) alone shows each binding's key on the control it
+//   presses, a binding written `{ fn, at }` with `at` that control's selector.
+//   A key that presses nothing on screen (J, K, X, R) has no `at`, and the
+//   shortcut sheet is where to find it. The hints are read again on every
+//   repeat of the held Alt, so a control a render replaced gets one too.
 // - Modifiers are spelled in a fixed order, Ctrl+Alt+Shift+Meta, so a binding
 //   is a plain string with one spelling.
 //
@@ -53,10 +58,11 @@ export const isTyping = (target) => target instanceof Element
  */
 const CODE = { Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Enter: '↩', Space: '␣', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
 const MOD = { Ctrl: ['Ctrl', '⌃'], Alt: ['Alt', '⌥'], Shift: ['Shift', '⇧'], Meta: ['Win', '⌘'] };
+/** The key a binding's last part names, as a US keyboard prints it: `KeyV` is `V`. */
+export const keyOf = (code) => CODE[code] ?? code.replace(/^(Key|Digit)/, '');
 export function keyLabel(name, mac = false) {
   const parts = name.split('+');
-  const code = parts.pop();
-  const key = CODE[code] ?? code.replace(/^(Key|Digit)/, '');
+  const key = keyOf(parts.pop());
   const mods = parts.map((m) => MOD[m]?.[mac ? 1 : 0] ?? m);
   return mac ? [...mods, key].join('') : [...mods, key].join('+');
 }
@@ -100,6 +106,26 @@ export function bindKeys(map, term) {
     e.preventDefault();
     if (!e.repeat) fn(e);
   });
+  // Alt alone, and not AltGr, which arrives with Ctrl on Windows: capturing,
+  // on the window, so a press in the terminal is seen before xterm's own
+  // listener. Any key without Alt, a keyup of Alt, or the window losing focus
+  // (Alt+Tab away, whose keyup never comes back) puts the hints away.
+  const hints = (on) => {
+    if (on) {
+      for (const [name, binding] of Object.entries(map)) {
+        if (!binding?.at) continue;
+        for (const el of document.querySelectorAll(binding.at)) el.dataset.hint = keyOf(name.split('+').pop());
+      }
+    }
+    document.documentElement.classList.toggle('alt-held', on);
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey) hints(true);
+    else if (!e.altKey) hints(false);
+  }, true);
+  window.addEventListener('keyup', (e) => { if (e.key === 'Alt') hints(false); }, true);
+  window.addEventListener('blur', () => hints(false));
+
   // xterm reads a key before the page does, so a terminal binding is hooked
   // into xterm. Returning false there makes xterm leave the key alone: it
   // neither types it nor stops it, so the keydown still bubbles up to the

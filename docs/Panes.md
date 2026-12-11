@@ -81,6 +81,10 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
 
+Holding Alt (Option) on its own shows each key on the control it presses: [ on the Local tab,
+G on the coding agent pane's ▼, and so on. Letting go, or pressing any key without Alt, hides
+them again. A key with no control of its own (J, K, X, R) is only on the shortcut sheet.
+
 The terminal belongs to the coding agent, and every key pressed in it is the agent's -- except
 these, while the *While* column holds. The loop these keys are for ends in the terminal, asking
 about the file just read, and the next step is the next file; so each fires from there as well,
