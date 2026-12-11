@@ -450,6 +450,38 @@ test('Alt+[, Alt+] and Alt+\\ switch the queue\'s tab, from the terminal too', {
   await fresh.close();
 });
 
+// The same tab key twice in quick succession folds the diff and the coding
+// agent pane, the one way to fold both, so the queue has the column. One
+// press folds nothing, two different keys fold nothing, and the second press
+// does not click the tab again, which would reload it.
+test('a queue tab\'s key pressed twice folds the diff and the coding agent pane', { skip }, async () => {
+  const { fresh, typed } = await agentPage();
+  const off = () => fresh.$eval('main', (m) => ['diff', 'term', 'queue'].filter((p) => m.classList.contains(`${p}-off`)));
+  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
+  await fresh.locator('.file[data-path="app.tsx"] .path').click();
+  await fresh.waitForSelector('#diff-body .dl');
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+BracketRight');
+  await fresh.keyboard.press('Alt+BracketLeft');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="local"]');
+  assert.deepEqual(await off(), [], 'two different keys are two switches');
+  await fresh.evaluate(() => {
+    window.tabClicks = 0;
+    document.querySelector('#queue-body').addEventListener('click', (e) => { if (e.target.closest('.tab')) window.tabClicks++; }, true);
+  });
+  await fresh.keyboard.press('Alt+BracketLeft');
+  await fresh.waitForFunction(() => ['diff-off', 'term-off'].every((c) => document.querySelector('main').classList.contains(c)));
+  assert.deepEqual(await off(), ['diff', 'term']);
+  assert.equal(await fresh.evaluate(() => window.tabClicks), 0, 'the second press does not reload the tab');
+  assert.equal(await fresh.evaluate(() => document.activeElement?.id), 'term-fold', 'the focus is on the ▼ that brings the terminal back');
+  await settle(fresh);
+  assert.deepEqual(await off(), ['diff', 'term'], 'and nothing unfolds either one');
+  assert.deepEqual(typed(), [], 'the agent got none of it');
+  await fresh.keyboard.press('Alt+KeyG');
+  await fresh.waitForFunction(() => !document.querySelector('main').classList.contains('term-off'));
+  await fresh.close();
+});
+
 // On a Mac whose layout types [ and ] with Option, as an Italian or Spanish
 // one does, the terminal keeps them: Alt+] there is a bracket for the prompt,
 // not a tab switch. Playwright's Alt+] arrives as `]`, which is that press

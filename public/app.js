@@ -142,12 +142,35 @@ const KEYS = {
 };
 bindKeys(KEYS, term);
 
-/** Alt+[, ] and \: press the queue's tab `name`, unfolding the queue first. The focus stays where it was, in the terminal or not. */
+/**
+ * Alt+[, ] and \: press the queue's tab `name`, unfolding the queue first. The
+ * focus stays where it was, in the terminal or not. The same key again within
+ * AGAIN_MS gives the queue the column: see bigQueue. The second press does not
+ * click the tab again, since a click on the tab that is showing reloads it.
+ */
+const AGAIN_MS = 500;
+let lastTabKey = { name: null, at: -Infinity };
 function showQueueTab(name) {
   const tab = document.querySelector(`#queue-body .tab[data-tab="${name}"]`);
   if (!tab) return;
+  const at = performance.now();
+  const again = lastTabKey.name === name && at - lastTabKey.at < AGAIN_MS;
+  lastTabKey = again ? { name: null, at: -Infinity } : { name, at };   // a third press starts over
   if (folded('queue')) setFold('queue', false);
-  tab.click();
+  if (again) bigQueue();
+  else tab.click();
+}
+
+/**
+ * Fold the diff (when a file is open) and the coding agent pane, so the queue
+ * has the whole column. This is the one way to fold both, which settleFolds
+ * otherwise refuses, so it folds them without asking it. A fold that hides the
+ * focus puts it on that pane's ▼ (folds.js), so Alt+G or Enter brings the
+ * terminal back.
+ */
+function bigQueue() {
+  if (selectedPath() && canFold('diff')) foldAndStore('diff', true);
+  if (canFold('term')) foldAndStore('term', true);
 }
 
 const PTY_SEEN = 'prcoder:pty';
@@ -617,7 +640,9 @@ function setFold(pane, off) {
 // a click on a bar, the folds a reload restores, a closed diff -- rather than
 // beside each one, which is how a way round them got in. Never the diff and
 // the terminal both: each fold hands its room to the other, and both folded
-// would hand it to the queue, which nobody asked for. And never every pane:
+// would hand it to the queue, which a click on a bar does not ask for. A
+// queue tab's key pressed twice does, and bigQueue folds both without asking
+// here; nothing this checks after undoes that. And never every pane:
 // with no diff open, a folded terminal and a folded queue leave the column
 // empty. Whichever pane was just folded keeps its fold and the other comes
 // back; with none (a reload, a closed diff) the terminal does.

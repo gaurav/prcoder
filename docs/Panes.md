@@ -36,9 +36,9 @@ click on the rest of the bar -- the title, the path, the gaps, the ▼ -- folds 
 and *Outline* go with the body they act on, and Alt+W presses nothing until it is back; the **@**,
 the *viewed* box and their keys (Alt+M, Alt+V, Alt+X) still work folded. Clicking a file in the list, the open one included, unfolds it; a
 push that refreshes the open file does not, since a fold made to talk to the agent must survive
-the agent's own push; closing the pane forgets the fold. The two never fold
+the agent's own push; closing the pane forgets the fold. A click never folds the two
 together: folding one unfolds the other, since each hands its room to the other, and both folded
-would hand it to the queue.
+would hand it to the queue. Pressing a queue tab's key twice is how to ask for that (below).
 
 Which panes fold is one list in `index.html`, `data-folds` on `<main>`: `diff term` today. A pane
 left out keeps a plain bar and no ▼. The queue's fold is built and left off, because prcoder is
@@ -95,6 +95,10 @@ leave the focus where it was, so a tab can be switched without leaving the promp
 layout types [ or ] with Option, as an Italian or Spanish one does, the prompt gets the bracket
 and the key switches the tab only from outside the terminal. No letter was
 free for them; [Keys.md](Keys.md) has every Alt key and what holds it.
+The same key pressed twice within half a second also folds the diff, if a file is open, and the
+coding agent pane, so the queue has the whole column. The second press does not reload the tab.
+Alt+G, or the coding agent pane's ▼, which has the focus if the terminal had it, brings the
+terminal back.
 
 Alt+J, Alt+K and Alt+X open a file the way a click does: the diff unfolds, and the row scrolls
 into view if the Files tab is showing. They also open the group and directory the row is in, if
