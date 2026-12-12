@@ -2953,6 +2953,9 @@ test('the History column reads again every five seconds while it is open, and ma
   await p.waitForSelector('#queue-history .item.history');
   assert.equal(await p.locator('#queue-history-toggle').getAttribute('aria-pressed'), 'true');
   let n = await settled(1);
+  const first = p.locator('#queue-history .item.history', { hasText: 'prompt 0' });
+  const queueAction = first.getByRole('button', { name: 'copy this prompt into your queue' });
+  await queueAction.focus();
   await p.locator('#queue-history .item.history').evaluate((e) => { e.dataset.kept = 'yes'; });
   await p.clock.fastForward(5000);
   assert.equal(await settled(n + 1), n + 1, 'one read for five seconds');
@@ -2964,6 +2967,8 @@ test('the History column reads again every five seconds while it is open, and ma
   await p.clock.fastForward(5000);
   await p.waitForSelector('#queue-history .item.history.new');
   assert.deepEqual(await p.locator('#queue-history .item.history.new .text').allInnerTexts(), ['prompt 1'], 'only the one that arrived');
+  assert.equal(await queueAction.evaluate((button) => button === document.activeElement), true,
+    'a changed read keeps focus on the same prompt action');
   // A second prompt a second later, through the read after an Enter, adds to
   // what is tinted: the first keeps the rest of its three seconds.
   more(2);
