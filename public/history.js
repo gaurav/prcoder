@@ -306,7 +306,27 @@ export function historyStale() {
  */
 export function paintHistory() {
   paintToggle();
-  document.querySelector('#queue-history .history-groups')?.replaceChildren(...historyGroups());
+  const groups = document.querySelector('#queue-history .history-groups');
+  if (!groups) return;
+  const focused = document.activeElement;
+  const inside = groups.contains(focused);
+  const row = inside && focused.closest('.item.history');
+  const day = inside && focused.closest('details.day');
+  const action = row ? [...row.querySelectorAll('.actions button')].indexOf(focused) : -1;
+  groups.replaceChildren(...historyGroups());
+  if (!inside) return;
+
+  // A refresh rebuilds the rows, but a keyboard user is still on the same prompt and action.
+  const nextRow = row && [...groups.querySelectorAll('.item.history')]
+    .find((item) => item.dataset.promptKey === row.dataset.promptKey);
+  const nextDay = day && [...groups.querySelectorAll('details.day')]
+    .find((item) => item.dataset.group === day.dataset.group);
+  if (nextRow && action >= 0) {
+    const button = nextRow.querySelectorAll('.actions button')[action];
+    button?.focus();
+    if (document.activeElement === button) return;
+  }
+  (nextDay?.querySelector('summary') ?? column().querySelector('.history-reload'))?.focus();
 }
 
 // When the file was read, and that a read is out: the line under the days,
@@ -405,7 +425,7 @@ function row(p) {
     command ? h('span', { className: 'cmd' }, command) : null, rest);
   const until = fresh.get(key) ?? 0;
   const isNew = now() < until;
-  const li = h('li', { className: `item history${command ? ' command' : ''}${opened.has(key) ? ' open' : ''}${isNew ? ' new' : ''}` },
+  const li = h('li', { className: `item history${command ? ' command' : ''}${opened.has(key) ? ' open' : ''}${isNew ? ' new' : ''}`, dataset: { promptKey: key } },
     h('span', { className: 'when', title: new Date(p.at).toLocaleString('en', { dateStyle: 'full', timeStyle: 'short' }) }, timeLabel(p.at)),
     text,
     actions(
