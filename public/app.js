@@ -610,9 +610,18 @@ let press = null;   // 'xterm' or 'agent', from mousedown to mouseup
 // dragged. They add up within the window because a triple-click's second
 // and third clicks each send one, the word and then the line, and the third
 // release can come before the second click's copy has arrived.
+//
+// An owed one that comes after AGENT_COPY_MS, but within AGENT_LATE_MS, is
+// offered rather than dropped without a word: the agent can be slow
+// to send it (busy rendering a long turn, or behind an SSH tunnel), and where
+// its machine has no clipboard tool, a paste would otherwise park whatever
+// was copied before. Offered, not taken: a notice with the start of the text
+// and a Copy button, so writing it is the user's click on text they can see,
+// since anything in the output could be what arrived.
 let agentReleased = -Infinity;
 let agentCopies = 0;   // OSC 52s still to take for the releases in the window
 const AGENT_COPY_MS = 2000;
+const AGENT_LATE_MS = 10000;
 function agentSelected() {
   const now = performance.now();
   if (now - agentReleased > AGENT_COPY_MS) agentCopies = 0;
@@ -683,7 +692,8 @@ function copyOrOffer(text, refused) {
 // Read from 2.1.337's bundle on 2026-12-07; `node tools/tui-probe.mjs`
 // checks that a drag still sends it.
 term.parser.registerOscHandler(52, (data) => {
-  if (!agentCopies || performance.now() - agentReleased > AGENT_COPY_MS) return true;
+  const since = performance.now() - agentReleased;
+  if (!agentCopies || since > AGENT_LATE_MS) return true;
   const sep = data.indexOf(';');
   const payload = sep < 0 ? '' : data.slice(sep + 1);
   if (payload === '' || payload === '?') return true;
@@ -694,6 +704,16 @@ term.parser.registerOscHandler(52, (data) => {
     return true;   // not base64: nothing to copy
   }
   agentCopies -= 1;
+  if (since > AGENT_COPY_MS) {
+    agentCopies = 0;
+    const start = text.replace(/\s+/g, ' ').trim();
+    const shown = start.length > 60 ? `${start.slice(0, 60)}…` : start;
+    const refused = 'The browser refused the coding agent\'s copy.';
+    notice(`The coding agent's copy came ${(since / 1000).toFixed(1)}s after the drag, too late to take on its own, so it `
+      + `is on the clipboard only if the agent's own machine copied it: “${shown}”`,
+    { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } });
+    return true;
+  }
   copyOrOffer(text, 'The browser refused the coding agent\'s copy, so it is on the clipboard only if the agent\'s own machine copied it.');
   return true;
 });
