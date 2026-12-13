@@ -1420,9 +1420,6 @@ button.picker[hidden] { display: none; }
 }
 .pane > header button.where:hover { color: var(--accent); border-color: var(--accent); }
 .pane > header button.where.top { color: var(--accent); border-color: var(--accent); }
-/* The selection button sits dimmed until the terminal has a selection, so
-   "nothing to add" reads at a glance; disabled, it takes no hover colour. */
-.pane > header button.where:disabled { color: var(--dim); border-color: var(--line); cursor: default; }
 
 /* The dot carries the state; the text next to it says what to do about it.
    The PR pane's is about the branch and the remote. */
@@ -1503,6 +1500,12 @@ button.picker[hidden] { display: none; }
   color: var(--dim); cursor: pointer;
 }
 #notices button:hover { color: var(--fg); }
+/* An action (notice()'s `action`) is the thing to do about the line, so it
+   looks like a button, where the ✕ beside it is a glyph. */
+#notices button.act {
+  border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; color: inherit;
+}
+#notices button.act:hover { background: var(--line); }
 
 /* A row per pull request that merges into this branch: the #N is a link out,
    Switch is the checkout, and the title sits between them and gives way first. */

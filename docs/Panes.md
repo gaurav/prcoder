@@ -72,7 +72,6 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+M | presses **@** in the diff pane                                                   | a file that has one is open                      |
 | Alt+W | presses *Wrap* in the diff pane                                                  | a file is open and the pane is not folded        |
 | Alt+R | types the pull request's URL into the coding agent's prompt, unsent; copies it   | the branch has a pull request                    |
-| Alt+Q | presses the queue's ⤓: adds the text selected in the coding agent pane to Local | the coding agent pane has text selected          |
 | Alt+H | presses the queue's ↺: opens the History column, or minimises it                | there is a prompt history to read                |
 | Alt+. | opens the pull request switcher with the caret in its search field               | the switcher is there: no uncommitted work, or the branch has pull requests of its own to pick between |
 | Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
@@ -542,9 +541,11 @@ deliberate reload gets a shorter toast without the link.
 A toast and a notice are two things. A toast reports something that has happened: it sits over the
 foot of the window and goes after four seconds, eight for an error, or on a click. A notice is
 something that stays true until you have dealt with it -- the session is new, the branch was
-switched under the agent, a popup was blocked -- and it is a line in a list across the top of the
-right-hand panes, which is not there while it is empty. Each line has a box on its left and a ✕ on
-its right, and either takes it away; from the keyboard, the focus moves to the same control on the
+switched under the agent, a popup was blocked, the clipboard refused a copy -- and it is a line in
+a list across the top of the right-hand panes, which is not there while it is empty. Each line has
+a box on its left and a ✕ on its right, and either takes it away; one that waits on something you
+can do from there has a button for it before the ✕, which does it and takes the line away too.
+From the keyboard, the focus moves to the same control on the
 next line (the line before, for the last), and to the terminal once the list is empty (to its ▼,
 while it is folded). Any number can be up at once, and a second notice about the same thing replaces
 the first, taking over its focus if it had it. The list pushes the panes down rather than covering
@@ -628,19 +629,24 @@ whose keys are the ones that work everywhere but there. They always go on Local,
 is showing -- the input's placeholder says so -- and adding one from another tab leaves you there
 and flashes the Local tab instead.
 
-The ⤓ after the arrow adds whatever is selected in the coding agent pane, and Alt+Q presses it;
-it stays dimmed until something there is selected. This is how a half-written prompt is parked
-when something else has to happen first -- another prompt, a `/model` -- since Claude Code writes
-its history only when a prompt is sent, and an unsent one is nowhere else prcoder can read. The
-item goes where the arrow says, is tagged like a typed one, and keeps the selection's lines; the
-prompt's own marker (`❯ `, or `> ` in older versions of Claude Code) is dropped from the first,
-and the two-column indent Claude Code puts a wrapped line in is dropped from the rest. Nothing is
-sent to the agent, so the prompt is still in its box afterwards: clear it there yourself. The
-selection is cleared instead, to say it was taken, and the focus goes back to the terminal.
-
-Claude Code's fullscreen view takes the mouse for itself, so a plain drag in the pane goes to it
-and selects nothing ⤓ can take. Drag with Option held on a Mac, or Shift elsewhere; a triple-click
-on the prompt's row needs the same key.
+A half-written prompt that has to wait while something else happens first -- another prompt, a
+`/model` -- is parked by dragging over it in the coding agent pane and pasting it into the input,
+since whatever is dragged over there ends up on the clipboard. In Claude Code's fullscreen view the
+agent takes the mouse and copies the drag itself; the page passes that copy on to the browser's
+clipboard too (OSC 52), so it arrives even where the agent's machine has no clipboard tool. The
+page takes that copy only just after a drag, or a double- or triple-click, which select a word and
+a line there (Security.md says why), so a copy the agent makes otherwise, such as `/copy`, reaches
+only the clipboard of the agent's machine. A copy that comes more than two seconds after the drag,
+from an agent that is busy or far away, is not taken but offered, in a notice with its first words
+and a Copy button.
+Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is a selection of
+the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
+matters off a Mac, where Ctrl+C goes to the agent.
+Either way, a copy the browser refuses is a notice that waits, since a paste would then park
+whatever was copied before; its Copy button puts the text there from a click of its own. Firefox
+and Chromium refuse any copy after a drag that took more than five seconds, since they let a page
+write the clipboard only that long after the press, and the click is what gives them a new press.
+A copy that goes takes the notice down.
 
 An item can be about an issue or a pull request, in this repo or any other `gh` can read. Type
 `#91`, `prcoder#91`, `owner/repo#91` or a github.com link on its own and the item is added under
