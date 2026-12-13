@@ -1,5 +1,5 @@
 // Check what the coding agent pane assumes of Claude Code against the real
-// one, in about ten seconds. Re-run it after a Claude Code update.
+// one, in about twenty seconds. Re-run it after a Claude Code update.
 //
 //   node tools/tui-probe.mjs            ok, note or FAIL a line, exit 1 on a FAIL
 //   node tools/tui-probe.mjs --screen   and the rendered screen, to see why
@@ -11,7 +11,8 @@
 // Enter, so no turn is sent and nothing reaches the prompt history; the agent
 // is killed with the line still in its box. It then drags over that line, as
 // the page would pass on a drag, and Claude Code copies it: on a Mac that is
-// pbcopy as well as OSC 52, so the line ends up on your clipboard. Nothing
+// pbcopy as well as OSC 52, so the line ends up on your clipboard, and after
+// the double-click below, a word of it. Nothing
 // else is written, and the screen, which can carry account details on the
 // welcome banner, is printed only with --screen.
 //
@@ -22,7 +23,9 @@
 //   a plain drag is xterm's, which the page copies itself;
 // - with it on, that a drag over the typed line comes back as OSC 52 with
 //   that line in it, which is what the page's OSC 52 handler passes to the
-//   browser's clipboard and what "drag, then paste into the queue" rests on.
+//   browser's clipboard and what "drag, then paste into the queue" rests on;
+// - that a plain click on the line sends no OSC 52 and a double-click does,
+//   since the page takes an OSC 52 only after a drag or a double-click.
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -113,6 +116,25 @@ try {
       ? 'a drag over the typed line sent no OSC 52 in 5s: the page has nothing to pass on (is copyOnSelect off in /config?)'
       : copied.includes(TYPED) ? 'a drag over the typed line comes back as OSC 52 with the line in it'
       : `a drag over the typed line came back as OSC 52 with ${JSON.stringify(copied)}`);
+    // The page opens its window for an OSC 52 only after a drag or a
+    // double- or triple-click, so a plain click must not copy, and a
+    // double-click should. Three seconds each: a drag's copy comes in ~100ms.
+    const word = from + 3;
+    const click = `\x1b[<0;${word};${y + 1}M\x1b[<0;${word};${y + 1}m`;
+    let before = copies.length;
+    await sleep(1000);   // past the agent's double-click interval, so the next click is a new one
+    agent.write(click);
+    await sleep(3000);
+    report(copies.length === before, copies.length === before
+      ? 'a plain click on the line sends no OSC 52'
+      : `a plain click on the line sent OSC 52 with ${JSON.stringify(copies.at(-1))}, which the page drops: it opens no window for a click`);
+    before = copies.length;
+    await sleep(1000);
+    agent.write(click + click);
+    await sleep(3000);
+    report(copies.length > before || null, copies.length > before
+      ? `a double-click on the line comes back as OSC 52 with ${JSON.stringify(copies.at(-1))}`
+      : 'a double-click on the line sent no OSC 52: the page still opens a window for one, which nothing then uses');
   }
 } catch (e) {
   report(false, e.message);

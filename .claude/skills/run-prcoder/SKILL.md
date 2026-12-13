@@ -132,7 +132,8 @@ Two rules for them, and for any script after them:
   `tools/tui-probe.mjs` breaks both on purpose: what it checks is the real
   agent's mouse reporting and copy, which needs your login. It starts no
   server, kills its one session, never presses Enter, and prints the screen
-  only with `--screen`. Its drag puts its own line on the clipboard. Keep it
+  only with `--screen`. Its drag and double-click put its own line, then a word of it, on the
+  clipboard. Keep it
   that way rather than stubbing it.
 - **No writes you do not undo.** The queue is safe. By default it writes only
   `.prcoder/`, which is gitignored and needs no cleanup, and `browser.mjs`

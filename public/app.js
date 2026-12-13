@@ -594,20 +594,39 @@ new ResizeObserver(sync).observe(document.getElementById('term-host'));
 // drag can end outside the pane.
 const termHost = document.getElementById('term-host');
 let press = null;   // 'xterm' or 'agent', from mousedown to mouseup
-// When the button last came up on a press the agent got, which is when Claude
-// Code sends its OSC 52; see the handler below.
+// When the button last came up on a press of the agent's that selected
+// something, which is when Claude Code sends its OSC 52; see the handler
+// below. A press selects something there when it is a drag, the pointer
+// reaching another cell before the button comes up, or the second or third
+// click of a double- or triple-click, which select a word and a line. A
+// plain click selects nothing and sends no OSC 52 (tools/tui-probe.mjs
+// checks both), so it opens no window: a click to focus the pane, made while
+// the agent streams a tool's output, would otherwise let that output write
+// the clipboard.
 let agentReleased = -Infinity;
 const AGENT_COPY_MS = 2000;
+// The cell an agent press started on, and whether the pointer has left it.
+let agentPress = null;
+const cellAt = (screen, e) => {
+  const r = screen.getBoundingClientRect();
+  return `${Math.floor((e.clientX - r.left) / (r.width / term.cols))},${Math.floor((e.clientY - r.top) / (r.height / term.rows))}`;
+};
 termHost.addEventListener('mousedown', (e) => {
   press = null;
-  if (e.button !== 0 || !e.target.closest('.xterm-screen')) return;
+  agentPress = null;
+  const screen = e.button === 0 && e.target.closest('.xterm-screen');
+  if (!screen) return;
   const forced = term.modes.mouseTrackingMode === 'none' || (mac ? e.altKey : e.shiftKey);
   press = forced ? 'xterm' : 'agent';
+  if (press === 'agent') agentPress = { screen, cell: cellAt(screen, e), dragged: false };
 }, true);
-window.addEventListener('mouseup', () => {
+window.addEventListener('mousemove', (e) => {
+  if (press === 'agent' && !agentPress.dragged) agentPress.dragged = cellAt(agentPress.screen, e) !== agentPress.cell;
+}, true);
+window.addEventListener('mouseup', (e) => {
   const was = press;
   press = null;
-  if (was === 'agent') agentReleased = performance.now();
+  if (was === 'agent' && (agentPress.dragged || e.detail >= 2)) agentReleased = performance.now();
   if (was !== 'xterm' || !term.hasSelection()) return;
   navigator.clipboard.writeText(term.getSelection())
     .catch(() => toast('The browser refused the clipboard — the selection was not copied.', true));
@@ -615,7 +634,7 @@ window.addEventListener('mouseup', () => {
 
 // OSC 52, the agent asking the terminal to put text on the clipboard: Claude
 // Code's copy of a drag, above. Taken only within AGENT_COPY_MS of the button
-// coming up on a press the agent got. Anything that reaches the PTY's output
+// coming up on a press of the agent's that selected something. Anything that reaches the PTY's output
 // can send OSC 52 -- a file the agent prints, a tool's output -- and the
 // browser's clipboard may be on a machine the agent cannot otherwise reach,
 // so an OSC 52 at any other time is dropped. The cost is that a copy the
