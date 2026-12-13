@@ -541,9 +541,11 @@ deliberate reload gets a shorter toast without the link.
 A toast and a notice are two things. A toast reports something that has happened: it sits over the
 foot of the window and goes after four seconds, eight for an error, or on a click. A notice is
 something that stays true until you have dealt with it -- the session is new, the branch was
-switched under the agent, a popup was blocked -- and it is a line in a list across the top of the
-right-hand panes, which is not there while it is empty. Each line has a box on its left and a ✕ on
-its right, and either takes it away; from the keyboard, the focus moves to the same control on the
+switched under the agent, a popup was blocked, the clipboard refused a copy -- and it is a line in
+a list across the top of the right-hand panes, which is not there while it is empty. Each line has
+a box on its left and a ✕ on its right, and either takes it away; one that waits on something you
+can do from there has a button for it before the ✕, which does it and takes the line away too.
+From the keyboard, the focus moves to the same control on the
 next line (the line before, for the last), and to the terminal once the list is empty (to its ▼,
 while it is folded). Any number can be up at once, and a second notice about the same thing replaces
 the first, taking over its focus if it had it. The list pushes the panes down rather than covering
@@ -634,11 +636,15 @@ agent takes the mouse and copies the drag itself; the page passes that copy on t
 clipboard too (OSC 52), so it arrives even where the agent's machine has no clipboard tool. The
 page takes that copy only just after a drag, or a double- or triple-click, which select a word and
 a line there (Security.md says why), so a copy the agent makes otherwise, such as `/copy`, reaches
-only the clipboard of the agent's machine; and a browser that
-refuses it gets a toast, since a paste would then park whatever was copied before.
+only the clipboard of the agent's machine.
 Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is a selection of
 the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
 matters off a Mac, where Ctrl+C goes to the agent.
+Either way, a copy the browser refuses is a notice that waits, since a paste would then park
+whatever was copied before; its Copy button puts the text there from a click of its own. Firefox
+and Chromium refuse any copy after a drag that took more than five seconds, since they let a page
+write the clipboard only that long after the press, and the click is what gives them a new press.
+A copy that goes takes the notice down.
 
 An item can be about an issue or a pull request, in this repo or any other `gh` can read. Type
 `#91`, `prcoder#91`, `owner/repo#91` or a github.com link on its own and the item is added under

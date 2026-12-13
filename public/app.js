@@ -642,9 +642,26 @@ window.addEventListener('mouseup', (e) => {
   press = null;
   if (was === 'agent' && (agentPress.dragged || e.detail >= 2)) agentSelected();
   if (was !== 'xterm' || !term.hasSelection()) return;
-  navigator.clipboard.writeText(term.getSelection())
-    .catch(() => toast('The browser refused the clipboard — the selection was not copied.', true));
+  copyOrOffer(term.getSelection(), 'The browser refused the clipboard, so the selection was not copied.');
 });
+
+// A copy from the pane the browser refuses leaves the clipboard holding
+// whatever was copied before, and the next paste puts that into the queue
+// instead. So a refusal is a notice that waits, not a toast that goes, and
+// it keeps the text for a Copy button: that click is a fresh user
+// activation, which is what the refused write lacked. Firefox and Chromium
+// let a page write the clipboard only within five seconds of the press that
+// started a gesture, and nothing during a drag renews it -- for a mouse,
+// only a press counts -- so a drag that took longer than that is refused,
+// whether the write is the page's own on mouseup or the agent's OSC 52 just
+// after. `node tools/clipboard-probe.mjs` measures it. A copy that does go
+// takes down a notice an earlier one left, which offers text that is no
+// longer the latest.
+function copyOrOffer(text, refused) {
+  navigator.clipboard.writeText(text).then(() => dismissNotice('clipboard'), () => notice(
+    `${refused} Browsers refuse after a drag that took more than five seconds; Copy puts it there now.`,
+    { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } }));
+}
 
 // OSC 52, the agent asking the terminal to put text on the clipboard: Claude
 // Code's copy of a drag, above. Taken only within AGENT_COPY_MS of the button
@@ -661,8 +678,8 @@ window.addEventListener('mouseup', (e) => {
 // Writes only: `?` asks for the clipboard back, and an answer would type
 // whatever is on it into the session, so it gets none. An empty payload,
 // which some terminals take as "clear it", is ignored too. A refusal gets a
-// toast: where the agent's machine has no clipboard tool this was the only
-// copy, and a paste would otherwise put something stale into the queue.
+// notice with a Copy button (copyOrOffer): where the agent's machine has no
+// clipboard tool this was the only copy.
 // Read from 2.1.337's bundle on 2026-12-07; `node tools/tui-probe.mjs`
 // checks that a drag still sends it.
 term.parser.registerOscHandler(52, (data) => {
@@ -677,8 +694,7 @@ term.parser.registerOscHandler(52, (data) => {
     return true;   // not base64: nothing to copy
   }
   agentCopies -= 1;
-  navigator.clipboard.writeText(text)
-    .catch(() => toast('The browser refused the coding agent\'s copy — it is on the clipboard only if the agent\'s own machine copied it.', true));
+  copyOrOffer(text, 'The browser refused the coding agent\'s copy, so it is on the clipboard only if the agent\'s own machine copied it.');
   return true;
 });
 

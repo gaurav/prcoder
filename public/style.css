@@ -1500,6 +1500,12 @@ button.picker[hidden] { display: none; }
   color: var(--dim); cursor: pointer;
 }
 #notices button:hover { color: var(--fg); }
+/* An action (notice()'s `action`) is the thing to do about the line, so it
+   looks like a button, where the ✕ beside it is a glyph. */
+#notices button.act {
+  border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; color: inherit;
+}
+#notices button.act:hover { background: var(--line); }
 
 /* A row per pull request that merges into this branch: the #N is a link out,
    Switch is the checkout, and the title sits between them and gives way first. */

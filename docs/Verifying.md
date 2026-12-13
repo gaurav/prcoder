@@ -161,6 +161,13 @@ anything on this machine can start Firefox, with and without the workaround, and
 after a macOS, Firefox or Playwright update; [its README](../tools/firefox-runner/README.md) says
 how to read it.
 
+**`node tools/clipboard-probe.mjs`** is not a driver and boots no prcoder either. It holds the mouse
+down on a blank page for 300ms and then 6s in Chromium and Firefox, and says whether each lets the
+page write the clipboard when the button comes up and just after, which is why a copy from the
+coding agent pane that a browser refuses offers a Copy button (`copyOrOffer` in `public/app.js`).
+The suite stubs the clipboard, so it cannot see that. Worth running after a browser or Playwright
+update.
+
 **`node tools/tui-probe.mjs`** is not a driver either, and is the one check here that runs the real
 agent: `claude`, logged in as you, in this repository. It types a line into the prompt box without
 sending it, drags over it the way the page passes a drag on, and checks what the coding agent pane

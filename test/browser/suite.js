@@ -5349,8 +5349,8 @@ const dragRow = async (p, mods = []) => {
 // a plain click selects nothing there, and only one per drag: anything in the
 // agent's output can send one, and the browser may be on another machine. It
 // never answers a `?`, which would type the clipboard into the session; an
-// empty payload clears nothing; and a refusal says so, since this may be the
-// only copy. The modes are the ones 2.1.330 sets.
+// empty payload clears nothing; and a refusal says so and offers the copy
+// again from a click, since this may be the only one. The modes are the ones 2.1.330 sets.
 const agentMouse = '\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h';
 const osc52 = (text) => `\x1b]52;c;${Buffer.from(text).toString('base64')}\x07`;
 test('the agent\'s OSC 52 copy reaches the clipboard only just after a drag, and a request to read it gets no answer', { skip }, async () => {
@@ -5396,8 +5396,14 @@ test('the agent\'s OSC 52 copy reaches the clipboard only just after a drag, and
   await fresh.evaluate(() => { window.refuseClipboard = true; });
   await dragRow(fresh);
   sock.send(osc52(text));
-  await fresh.waitForSelector('#toast:not([hidden])');
-  assert.match(await fresh.textContent('#toast'), /refused the coding agent's copy/, 'a refusal says so');
+  const refusal = fresh.locator('#notices > li[data-kind="clipboard"]');
+  await refusal.waitFor();
+  assert.match(await refusal.textContent(), /refused the coding agent's copy/, 'a refusal says so, and waits');
+  await fresh.evaluate(() => { window.refuseClipboard = false; });
+  await refusal.locator('button.act').click();
+  await fresh.waitForFunction(() => window.copiedText.length > 1);
+  assert.deepEqual(await copiedText(fresh), [text, text], 'and its Copy, a click of its own, puts the copy there');
+  assert.equal(await refusal.count(), 0, 'which takes the notice away');
   await fresh.close();
 });
 test('with the agent reporting the mouse, Option-drag on a Mac selects in the terminal and copies', { skip }, async () => {
@@ -5417,6 +5423,15 @@ test('with the agent reporting the mouse, Option-drag on a Mac selects in the te
   assert.deepEqual(await copiedText(fresh), ['❯ fix the clamp'], 'Option-drag selects, and the selection is copied');
   await dragRow(fresh);
   assert.deepEqual(await copiedText(fresh), ['❯ fix the clamp'], 'the old selection is not copied over the agent\'s');
+  await fresh.evaluate(() => { window.refuseClipboard = true; });
+  await dragRow(fresh, ['Alt']);
+  const refusal = fresh.locator('#notices > li[data-kind="clipboard"]');
+  await refusal.waitFor();
+  assert.match(await refusal.textContent(), /selection was not copied/, 'a refusal waits as a notice');
+  await fresh.evaluate(() => { window.refuseClipboard = false; });
+  await dragRow(fresh, ['Alt']);
+  await refusal.waitFor({ state: 'detached' });
+  assert.deepEqual(await copiedText(fresh), ['❯ fix the clamp', '❯ fix the clamp'], 'and a copy that goes takes it away');
   await fresh.close();
 });
 
@@ -5437,8 +5452,9 @@ test('with the mouse not reported, a plain drag in the terminal copies and a cli
   assert.deepEqual(await copiedText(fresh), ['> fix the clamp', '> fix the clamp'], 'the same drag again copies again');
   await fresh.evaluate(() => { window.refuseClipboard = true; });
   await dragRow(fresh);
-  await fresh.waitForSelector('#toast:not([hidden])');
-  assert.match(await fresh.textContent('#toast'), /selection was not copied/, 'a refusal says so');
+  const refusal = fresh.locator('#notices > li[data-kind="clipboard"]');
+  await refusal.waitFor();
+  assert.match(await refusal.textContent(), /selection was not copied/, 'a refusal says so');
   await fresh.close();
 });
 
