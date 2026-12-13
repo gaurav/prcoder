@@ -135,6 +135,13 @@ timing has to be driven against that stub, not cat. cat is fine for
   *visible*, and a closed dialog never is, so it runs its 30 seconds and fails
   on a page that did exactly what was asked (2026-11-14). `#dead:modal` is
   fine as it is: an open modal is visible.
+- **A clipboard write from a Playwright script can pass where a user's is refused.** Chromium's
+  `clipboard-read`, granted on a context, also lets a page write with no user activation, and a
+  `page.evaluate` that wrote succeeded in Firefox on a fresh page with no press at all (both
+  2026-12-13). Either hides the five-second activation limit that `copyOrOffer` in
+  `public/app.js` exists for: a first probe granted `clipboard-read` and reported that Chromium
+  allows a write after a long drag, which it does not. Grant Chromium `clipboard-write` alone and
+  write from the page's own event handlers, as `tools/clipboard-probe.mjs` does.
 - **Install `MutationObserver`s after `goto`, not in `addInitScript`.** At
   init time there is no `document.head` to observe, and the throw takes the
   rest of the init script with it.
