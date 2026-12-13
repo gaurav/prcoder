@@ -165,7 +165,7 @@ how to read it.
 agent: `claude`, logged in as you, in this repository. It types a line into the prompt box without
 sending it, drags over it the way the page passes a drag on, and checks what the coding agent pane
 assumes of Claude Code: that its fullscreen view reports the mouse, which is why the page sets
-`macOptionClickForcesSelection`, and that the drag comes back as OSC 52 with the line in it, which
+`macOptionClickForcesSelection`, and that the drag comes back as one OSC 52 with the line in it, which
 is what the page's OSC 52 handler puts on the browser's clipboard and what parking a prompt by
 pasting it rests on; and that a plain click sends none and a double-click does, since the page
 takes an OSC 52 only after a drag or a double-click. On a Mac the line also lands on your clipboard through `pbcopy`. Run it after

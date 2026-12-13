@@ -23,7 +23,8 @@
 //   a plain drag is xterm's, which the page copies itself;
 // - with it on, that a drag over the typed line comes back as OSC 52 with
 //   that line in it, which is what the page's OSC 52 handler passes to the
-//   browser's clipboard and what "drag, then paste into the queue" rests on;
+//   browser's clipboard and what "drag, then paste into the queue" rests on,
+//   and only one of them, since the page takes one per drag;
 // - that a plain click on the line sends no OSC 52 and a double-click does,
 //   since the page takes an OSC 52 only after a drag or a double-click.
 
@@ -116,6 +117,12 @@ try {
       ? 'a drag over the typed line sent no OSC 52 in 5s: the page has nothing to pass on (is copyOnSelect off in /config?)'
       : copied.includes(TYPED) ? 'a drag over the typed line comes back as OSC 52 with the line in it'
       : `a drag over the typed line came back as OSC 52 with ${JSON.stringify(copied)}`);
+    // The page takes one OSC 52 per drag, the first, so a second would be lost.
+    await sleep(1500);
+    if (copied != null) {
+      report(copies.length === 1, copies.length === 1 ? 'and only one'
+        : `and ${copies.length} of them, ${JSON.stringify(copies)}: the page takes only the first for a drag`);
+    }
     // The page opens its window for an OSC 52 only after a drag or a
     // double- or triple-click, so a plain click must not copy, and a
     // double-click should. Three seconds each: a drag's copy comes in ~100ms.

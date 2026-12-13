@@ -139,13 +139,15 @@ the user's next paste into their own shell. So an OSC 52 is taken only in the tw
 mouse button comes up on a drag the agent got, or on the second or third click of a double- or
 triple-click, which is when Claude Code sends its copy of what that selected; at any other time it
 is dropped. A plain click selects nothing there and sends no OSC 52, so it opens no window: a
-click to focus the pane, while the agent streams a tool's output, would otherwise be enough. That narrows the reach to output that happens to arrive just
+click to focus the pane, while the agent streams a tool's output, would otherwise be enough. And
+each such release lets one OSC 52 through, the number Claude Code sends for it, so output that
+follows the agent's copy cannot replace what was dragged. That narrows the reach to output that happens to arrive just
 after a drag, and costs a copy the agent makes without one (its `/copy`), which then reaches only
 its own machine's clipboard. Only writes are taken. A `?` asks for the clipboard back, and the
 answer would be typed into the session, putting whatever the user last copied, a password
-included, in front of the agent. So it is never answered. `test/browser/suite.js` pins all three:
-no write without a drag or after a plain click, a write after a drag or a double-click, and no
-answer to a read.
+included, in front of the agent. So it is never answered. `test/browser/suite.js` pins all of it:
+no write without a drag or after a plain click, one write after a drag or a double-click and two
+after a triple-click, and no answer to a read.
 
 The page also writes a selection the user drags in the pane to the clipboard, which takes only what
 the user chose to select, and only for a press on the terminal's cells: a press beside them, on

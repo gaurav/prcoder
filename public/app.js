@@ -603,8 +603,22 @@ let press = null;   // 'xterm' or 'agent', from mousedown to mouseup
 // checks both), so it opens no window: a click to focus the pane, made while
 // the agent streams a tool's output, would otherwise let that output write
 // the clipboard.
+//
+// Each such release lets one OSC 52 through, not as many as arrive in the
+// window: Claude Code sends one for a drag or a double-click, so a second
+// one after a drag is something else's, and taking it would replace what was
+// dragged. They add up within the window because a triple-click's second
+// and third clicks each send one, the word and then the line, and the third
+// release can come before the second click's copy has arrived.
 let agentReleased = -Infinity;
+let agentCopies = 0;   // OSC 52s still to take for the releases in the window
 const AGENT_COPY_MS = 2000;
+function agentSelected() {
+  const now = performance.now();
+  if (now - agentReleased > AGENT_COPY_MS) agentCopies = 0;
+  agentCopies += 1;
+  agentReleased = now;
+}
 // The cell an agent press started on, and whether the pointer has left it.
 let agentPress = null;
 const cellAt = (screen, e) => {
@@ -626,7 +640,7 @@ window.addEventListener('mousemove', (e) => {
 window.addEventListener('mouseup', (e) => {
   const was = press;
   press = null;
-  if (was === 'agent' && (agentPress.dragged || e.detail >= 2)) agentReleased = performance.now();
+  if (was === 'agent' && (agentPress.dragged || e.detail >= 2)) agentSelected();
   if (was !== 'xterm' || !term.hasSelection()) return;
   navigator.clipboard.writeText(term.getSelection())
     .catch(() => toast('The browser refused the clipboard — the selection was not copied.', true));
@@ -641,7 +655,8 @@ window.addEventListener('mouseup', (e) => {
 // agent makes without a drag (its /copy) reaches only the clipboard of its
 // own machine. Two seconds is far more than the round trip from a release to
 // the copy. It narrows what other output can do rather than ending it: an OSC
-// 52 that happens to arrive in the two seconds after a drag is still taken.
+// 52 that happens to arrive in the two seconds after a drag, ahead of the
+// agent's own copy, is still taken, and the agent's is then dropped.
 // See "The clipboard" in docs/Security.md.
 // Writes only: `?` asks for the clipboard back, and an answer would type
 // whatever is on it into the session, so it gets none. An empty payload,
@@ -651,7 +666,7 @@ window.addEventListener('mouseup', (e) => {
 // Read from 2.1.337's bundle on 2026-12-07; `node tools/tui-probe.mjs`
 // checks that a drag still sends it.
 term.parser.registerOscHandler(52, (data) => {
-  if (performance.now() - agentReleased > AGENT_COPY_MS) return true;
+  if (!agentCopies || performance.now() - agentReleased > AGENT_COPY_MS) return true;
   const sep = data.indexOf(';');
   const payload = sep < 0 ? '' : data.slice(sep + 1);
   if (payload === '' || payload === '?') return true;
@@ -661,6 +676,7 @@ term.parser.registerOscHandler(52, (data) => {
   } catch {
     return true;   // not base64: nothing to copy
   }
+  agentCopies -= 1;
   navigator.clipboard.writeText(text)
     .catch(() => toast('The browser refused the coding agent\'s copy — it is on the clipboard only if the agent\'s own machine copied it.', true));
   return true;
