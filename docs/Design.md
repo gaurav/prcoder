@@ -45,8 +45,14 @@ into prcoder is [#21](https://github.com/gaurav/prcoder/issues/21)'s question.
 
 **The state on a tag is read, not kept.** A Local or Completed item about an issue or a pull
 request shows that one's state on its tag (`queueStates` in [`server.js`](../server.js)), which
-means the server reads the queue and then asks GitHub, about once a minute while one of those tabs
-is up. It is the one thing that does both, and it is held to the rest of this section: the answer
+means the server reads the queue and then asks GitHub. It is the one thing that does both, and a
+convenience, so it is kept cheap: the GraphQL budget it spends is the one the PR pane's polls need.
+Most states come from reads the page makes anyway (the PRs and Issues listings, the PR on the PR
+pane); the server is asked only about tags on screen, never again about one merged or closed, and
+about an open one every ten minutes, at most four gh calls a read (`dueKeys` in
+[`public/items.js`](../public/items.js), `refStates` in [`github.js`](../github.js)). If that ever
+costs too much, the read goes and the tags keep only what those listings say. The feature is held
+to the rest of this section too: the answer
 lives in the page and is never written to the queue file, no item is ticked, moved or reordered by
 it, and a queue with no reference in it asks nothing. Ticking a merged pull request's item for you
 was the alternative, and was turned down: a merge is not always the end of the work, and an item

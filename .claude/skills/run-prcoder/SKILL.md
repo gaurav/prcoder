@@ -62,9 +62,9 @@ listing and `/api/worktrees` at once, and `/api/issues` about three seconds
 after the first status, for the tabs' counts, and then `/api/history` again
 every five seconds while the History column is open, which it is by default; a
 `PRCODER_VERBOSE=2` log shows all four. With an item about an issue or a pull
-request on Local it also reads `/api/queue/states`, and again with each poll
-while Local or Completed is up: real `gh`, read-only, about whatever the queue
-file refers to -- start with `--queue` (or `PRCODER_QUEUE`) naming a file under
+request on Local whose state no listing gave, it also reads `/api/queue/states`
+for the tags on screen: real `gh`, read-only, about whatever the queue file
+refers to -- start with `--queue` (or `PRCODER_QUEUE`) naming a file under
 `data/` to drive it without the owner's own queue, which is what `node
 tools/queue-states.mjs` does.
 

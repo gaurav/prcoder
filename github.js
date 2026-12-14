@@ -1440,9 +1440,9 @@ export async function lookupRef(cwd, owner, repo, number) {
  *
  * The same query as issueLinks, but that one is decoration for a pane that
  * reads it once and so takes every failure for nothing found. This is read
- * again every minute, and a tag that lost its colour whenever the network
- * blinked would be worse than one that never had any. So three answers are
- * told apart, as gh printed them on 2026-12-05:
+ * again while the tag is on screen, and a tag that lost its colour whenever
+ * the network blinked would be worse than one that never had any. So three
+ * answers are told apart, as gh printed them on 2026-12-05:
  *
  *   - a number GitHub has none of: `"i999999":null` beside the rest of the
  *     data, a NOT_FOUND error whose path is `["repository","i999999"]`, and

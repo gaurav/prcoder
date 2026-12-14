@@ -148,8 +148,11 @@ fault in a later row shows only in the printed list.
 server and real GitHub, read-only, with a queue file of its own under `data/` (`PRCODER_QUEUE`), so
 it runs from any branch and leaves the working copy's queue alone. It checks the tags of references
 whose state cannot change -- a merged pull request, one closed as a draft, issues closed both ways,
-a number GitHub has none of -- prints the ones that can, and then waits out a poll on the Issues
-tab to see that no states are read there, so a run is a minute and a half. Run it for a change to
+a number GitHub has none of -- and prints the ones that can. Thirty more items run the list past
+the pane, to check that the first read leaves out the tags below the fold and a scroll asks about
+them. It then waits out a poll on the Issues tab to see that no states are read there, and goes
+back to Local, where nothing is asked, so a run is a minute and a half. It prints what each read
+asked about. Run it for a change to
 `refStates`, `POST /api/queue/states` or how the pane asks: the browser suite mocks that route, and
 passed while this repository's own tags stayed plain on a first load.
 

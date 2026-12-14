@@ -675,13 +675,17 @@ not planned`). One GitHub no longer has says `not found on GitHub` in its toolti
 plain tag, as does one whose state has not been read. Nothing is ticked for you: a merged pull
 request can still leave something to do, so the tick stays yours.
 
-The states are read while Local or Completed is the tab showing and the page is visible: on a
-visit to the tab and with the page's poll, at most every 30 seconds (`REF_STATES_FRESH_FOR`), and
-at once for an item just added, whose lookup read it. No other tab asks, and a hidden page asks
-nothing. One read covers the first 200 references on the tab, Completed's most recently ticked
-first; a tag past that stays plain. When GitHub does not answer, the tags keep what they last
-showed and nothing is said, since the next poll asks again. The states are kept in the page and
-not in the queue file, so a reload starts with plain tags until the first read lands. The PR #N
+Most states cost nothing to get: the page already reads this repository's open pull requests (the
+PRs tab's listing) and open issues (the Issues tab's), the mentions in the description, and the pull
+request on the PR pane, and a tag about any of those takes its state from there. An item just added
+is drawn in the state its lookup read. A tag still without one is asked about only while it is on
+screen, on Local or Completed, with the page visible: when a scroll or a visit to the tab brings it
+into view, and with the page's poll. A merged, closed or missing one is not asked about again until
+a reload, an open one or a draft every ten minutes (`REF_STATES_FRESH_FOR`), and a tag GitHub did
+not answer about every 30 seconds. A tag held open that a newer listing leaves out is asked about
+again the next time it is on screen. When GitHub does not answer, the tags keep what they last
+showed and nothing is said. The states are kept in the page and not in the queue file, so a reload
+starts with plain tags until the first reads land. The PR #N
 tab's mention tags take the same colours from the listing they already read (below), and the
 Deleted tab's tags say none.
 

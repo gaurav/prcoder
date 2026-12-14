@@ -347,9 +347,9 @@ const repaint = () => term.status(last
  * The queue's reference lookup is a GitHub round trip that reads and writes
  * nothing of prcoder's -- the item is saved by a later PUT, which does take
  * the lock -- so it does not hold up the poll, saves and ticks behind it. The
- * states on the queue's tags are the same, read every minute while their tab
- * is up: a read of the queue file, which is only ever replaced whole by a
- * rename, and a round trip per repository. The
+ * states on the queue's tags are the same, read for the tags on screen: a
+ * read of the queue file, which is only ever replaced whole by a rename, and
+ * up to four round trips. The
  * Issues tab's listing is the same and much longer: up to five pages of a
  * hundred issues with their bodies, on every visit to the tab. The PR pane's
  * list of milestones to pick from is the same and short, and so is the
