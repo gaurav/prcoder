@@ -22,7 +22,7 @@ import { choosePr, githubPulls } from './choose.js';
 import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
 import { toggleTask, refs, wholeRef, resolveRef } from './public/tasks.js';
-import { TABS } from './public/items.js';
+import { TABS, refKey, REF_STATES_MOST } from './public/items.js';
 import { grammars } from './public/diff.js';
 import { QUIT_CODE } from './public/ui.js';
 
@@ -379,30 +379,42 @@ const poll = () => (queuedPoll ??= serial(() => {
 }));
 
 /**
- * The states on a queue tab's tags (POST /api/queue/states), one read per tab
- * at a time: two browser tabs, or a poll landing on a visit to the tab, share
- * the read already on its way, as status polls share `queuedPoll`.
+ * The states on a queue tab's tags (POST /api/queue/states): the references on
+ * `tab` whose refKey is in `keys`, which the page sends as the tags it has on
+ * screen. Two reads of the same tags share the one already on its way, as
+ * status polls share `queuedPoll`.
  *
- * Which references to ask about is read from the queue file here, not sent by
- * the page, so nothing the page says reaches gh's arguments. Completed is
- * asked newest first, as the tab lists it, so that past refStates' ceiling it
- * is the oldest ticks that go unread. An item that names no repository is
- * this one's, which only a file from before items stored links has; with the
- * repository not known either, it is not asked about.
+ * Which references to ask about is read from the queue file here; `keys` only
+ * narrows that list and never adds to it, so nothing the page says reaches
+ * gh's arguments. Completed is asked newest first, as the tab lists it, so
+ * that past refStates' ceilings it is the oldest ticks that wait. An item
+ * that names no repository is this one's, which only a file from before items
+ * stored links has; with the repository not known either, it is not asked
+ * about.
  *
- * With nothing to ask about, nothing is spawned: a queue of plain text never
- * reaches GitHub, which test/queue-local.test.js holds it to.
+ * With nothing to ask about, nothing is spawned: a queue of plain text, or a
+ * page with no tag on screen, never reaches GitHub, which
+ * test/queue-local.test.js holds it to.
  */
 const STATE_TABS = new Set(['local', 'done']);
-const readingStates = {};
-const queueStates = (tab) => (readingStates[tab] ??= (async () => {
-  const home = info?.nameWithOwner;
-  const items = (await readQueue(repo, home)).filter(TABS[tab]).filter((i) => i.issue);
-  if (tab === 'done') items.sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
-  const asked = items.map((i) => ({ repo: i.repo ?? home, number: i.issue })).filter((r) => r.repo);
-  const { states, unchecked } = asked.length ? await refStates(repo, asked) : { states: {}, unchecked: null };
-  return { read: Date.now(), states, unchecked };
-})().finally(() => { readingStates[tab] = null; }));
+const readingStates = new Map();
+const queueStates = (tab, keys) => {
+  const wanted = [...new Set(keys.map((k) => k.toLowerCase()))].sort();
+  const id = `${tab} ${wanted.join(' ')}`;
+  if (!readingStates.has(id)) {
+    readingStates.set(id, (async () => {
+      const home = info?.nameWithOwner;
+      const want = new Set(wanted);
+      const items = (await readQueue(repo, home)).filter(TABS[tab]).filter((i) => i.issue);
+      if (tab === 'done') items.sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
+      const asked = items.map((i) => ({ repo: i.repo ?? home, number: i.issue }))
+        .filter((r) => r.repo && want.has(refKey({ repo: r.repo, issue: r.number })));
+      const { states, unchecked, skipped } = asked.length ? await refStates(repo, asked) : { states: {}, unchecked: null, skipped: [] };
+      return { read: Date.now(), states, unchecked, skipped };
+    })().finally(() => readingStates.delete(id)));
+  }
+  return readingStates.get(id);
+};
 
 // What the Issues tab was last shown (GET /api/issues), for a route that acts
 // on one of its rows: numbers and milestones, without the bodies of up to 500
@@ -964,20 +976,23 @@ const routes = {
   },
 
   /**
-   * The GitHub state of every issue and pull request the items on `tab` are
-   * about -- `local` or `done`, the two tabs that draw it on their tags -- as
-   * `{ read, states, unchecked }`: `states` keyed by refKey, as refStates
-   * returns it. The pane asks while that tab is showing and no oftener than
-   * REF_STATES_FRESH_FOR.
+   * The GitHub state of the issues and pull requests the items on `tab` are
+   * about -- `local` or `done`, the two tabs that draw it on their tags --
+   * that `keys` names, as `{ read, states, unchecked, skipped }`: `states`
+   * keyed by refKey, and `skipped` the keys past refStates' call ceiling, as
+   * refStates returns them. The pane asks only about the tags on screen whose
+   * state it has not got or has had too long (dueKeys in public/items.js).
+   * At most REF_STATES_MOST keys are taken.
    *
    * A read, of the queue and of GitHub: nothing is ticked, moved or stored.
    * GitHub not answering is a 200 with the reason in `unchecked` and no entry
    * for what was not read, so the pane keeps the states it had: an error here
    * would be a line in the server's terminal every minute someone is offline.
    */
-  'POST /api/queue/states': ({ tab } = {}) => {
+  'POST /api/queue/states': ({ tab, keys } = {}) => {
     if (!STATE_TABS.has(tab)) throw new Error('states are read for the queue\'s local or done tab');
-    return queueStates(tab);
+    if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string')) throw new Error('states are read for the tags the page names in `keys`');
+    return queueStates(tab, keys.slice(0, REF_STATES_MOST));
   },
 
   /**

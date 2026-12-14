@@ -69,8 +69,11 @@ test('adding, ticking, reordering and deleting queue items runs neither gh nor g
   assert.equal(stored.items.length, 2);
 });
 
-const states = (tab) => fetch(`${base}/api/queue/states`, {
-  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tab }),
+// Every key the tests' items could have, unless a test names its own: the
+// page sends the tags it has on screen.
+const ALL = ['o/r#7', 'other/repo#9', 'o/r#11'];
+const states = (tab, keys = ALL) => fetch(`${base}/api/queue/states`, {
+  method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ tab, keys }),
 }).then(async (r) => [r.status, await r.json()]);
 
 test('the states of a queue with no reference in it are read without gh or git', { skip }, async () => {
@@ -115,12 +118,38 @@ test('the states of a referenced item are one gh api call per repository, no git
   assert.deepEqual((await queue())[1], stored);
 });
 
+// The page sends the keys of the tags on screen. They narrow what the queue
+// file holds and never add to it: a key for something no item on the tab is
+// about reaches no gh call, and neither does an empty list.
+test('the keys the page sends narrow the file\'s references and never add one', { skip }, async () => {
+  const a = { text: 'a', done: false, issue: 7, repo: 'o/r', kind: 'pull', deleted: false };
+  const b = { text: 'b', done: false, issue: 8, repo: 'o/r', kind: 'pull', deleted: false };
+  await queue([a, b]);
+  const asked = async (keys) => {
+    const from = (await calls()).length;
+    const [status] = await states('local', keys);
+    assert.equal(status, 200);
+    return (await calls()).slice(from);
+  };
+  const one = await asked(['O/R#8']);
+  assert.equal(one.length, 1);
+  assert.match(one[0], /\bi8: /);
+  assert.doesNotMatch(one[0], /\bi7: /);
+  assert.deepEqual(await asked(['evil/repo#1', 'o/r#99', 'other/repo#9']), []);
+  assert.deepEqual(await asked([]), []);
+});
+
 test('states are read for the two tabs that draw them and nothing else the page names', { skip }, async () => {
   const before = await calls();
   for (const tab of ['deleted', 'issues', '', undefined, 7, ['local']]) {
     const [status, answer] = await states(tab);
     assert.equal(status, 500, String(tab));
     assert.match(answer.error, /local or done/);
+  }
+  for (const keys of [null, 'o/r#7', [7], [null]]) {
+    const [status, answer] = await states('local', keys);
+    assert.equal(status, 500, JSON.stringify(keys));
+    assert.match(answer.error, /keys/);
   }
   assert.deepEqual(await calls(), before);
 });
