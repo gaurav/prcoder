@@ -2523,10 +2523,14 @@ test('no way in folds every pane: the terminal\'s fold, a reload, a closed diff'
 // The bar's path cannot be selected (app.js says why), so ⧉ copies it: from
 // the repository root, open or folded, without folding, and a refusal says so.
 // The clipboard is a stub: Firefox gives a page no way to read it back, and
-// Chromium only with a permission. The real writeText on localhost was
-// checked by hand in both engines (2026-10-09). An init, so it runs in the
-// page: what it wrote is window.copiedText, and window.refuseClipboard makes
-// the next write throw the way a browser's refusal does.
+// Chromium only with clipboard-read -- which also lets a page write with no
+// user activation, so a test granted it would pass a copy a user's browser
+// refuses (tools/clipboard-probe.mjs says how a first version was fooled).
+// The real writeText on localhost was checked by hand in both engines
+// (2026-10-09), and the refusal after a long drag is that probe's to check.
+// An init, so it runs in the page: what it wrote is window.copiedText, and
+// window.refuseClipboard makes the next write throw the way a browser's
+// refusal does.
 const stubClipboard = () => {
   window.copiedText = [];
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => {
