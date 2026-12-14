@@ -4859,6 +4859,27 @@ test('a pull request listing landing with a row\'s drag in use waits, and one la
   assert.ok((await title.textContent()).endsWith('two'));
   await fresh.evaluate(() => document.activeElement?.blur());
 
+  // Nor does focus on a chip that is not the picker's, and the repaint hands
+  // the focus to that row's new chip: on <body> it was lost, and ↓ did nothing.
+  // #20 is in v1.0, folded until opened, and opened only once its toggle
+  // event is in: the <details> opens at the click, but the fold is kept open
+  // across a repaint by that event, which comes a task later, and a listing
+  // landing before it drew the group folded and the chip unfocusable. #30
+  // holds the picker.
+  const toggled = fresh.evaluate(() => new Promise((res) => document.querySelector('[data-group="p:1"]').addEventListener('toggle', res, { once: true })));
+  await fresh.locator('[data-group="p:1"] summary .count').click();
+  await toggled;
+  await fresh.locator(chipOf(20)).focus();
+  await held(chipOf(20));
+  await land('focus');
+  assert.ok((await title.textContent()).endsWith('focus'));
+  assert.equal(await fresh.evaluate(() => window.held.isConnected), false, 'the chip was drawn again');
+  assert.equal(await fresh.evaluate((s) => document.activeElement === document.querySelector(s), chipOf(20)), true, 'and its new one has the focus');
+  await fresh.keyboard.press('ArrowDown');
+  await fresh.waitForSelector(`${PULL_POP}:popover-open`);
+  await fresh.keyboard.press('Escape');
+  await fresh.evaluate(() => document.activeElement?.blur());
+
   // A drag: the row stays until its dragend, whose event needs the row there.
   await held('.item[data-pull="30"] .grip');
   await fresh.evaluate(() => window.held.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: new DataTransfer() })));

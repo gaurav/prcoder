@@ -1353,7 +1353,15 @@ async function readPulls(force, visit) {
  */
 const drawPulls = () => {
   groupsOwed = false;
+  // A row's chip, focused, is drawn new like the rest, and only the picker's
+  // own button hands its focus on (picker in picker.js); every other row's is
+  // a pickerFace with nothing behind it. So the focus goes to that row's new
+  // chip here, or a poll or another row's `moving to …` drops it on <body>.
+  const at = document.activeElement?.closest?.('#queue-body .pull-ms')?.closest('.item[data-pull]')?.dataset.pull;
   document.querySelector('#queue-body .pull-groups')?.replaceChildren(...pullGroups());
+  if (at && (!document.activeElement || document.activeElement === document.body)) {
+    document.querySelector(`#queue-body .item[data-pull="${at}"] .pull-ms:not(:disabled)`)?.focus();
+  }
   staleBreakdown();
   // The milestone chip's list, when the row that held it has gone.
   closeOrphans();
