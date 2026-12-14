@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stackOrder } from '../public/pr.js';
-import { TABS, counts, forClaude, refLabel, refKey, refState, stateWord, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS } from '../public/items.js';
+import { TABS, counts, forClaude, refLabel, refKey, refState, dueKeys, REF_STATES_FRESH_FOR, REF_STATES_RETRY, stateWord, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS } from '../public/items.js';
 import { stripFor, sourcesFor } from '../public/queue.js';
 
 const item = (over = {}) => ({ text: 't', done: false, issue: null, deleted: false, ...over });
@@ -141,6 +141,29 @@ test('a reference is keyed by its repo and number, case-blind, and by home when 
   // No home yet (the first status has not landed) and no repo of its own.
   assert.equal(refKey(item({ issue: 91 }), undefined), null);
   assert.equal(refKey(item({ text: 'plain' }), 'gaurav/prcoder'), null);
+});
+
+// What a tag on screen costs: the review of #232 found the first version
+// asked about every reference on the tab every 30 s, merged or not.
+test('a tag on screen is asked about when it has no state or an open one gone stale, and never once it is settled', () => {
+  const now = 100 * 60_000;
+  const at = (ago) => now - ago;
+  const states = new Map([
+    ['o/r#1', { state: 'OPEN', at: at(REF_STATES_FRESH_FOR) }],
+    ['o/r#2', { state: 'OPEN', at: at(REF_STATES_FRESH_FOR - 1) }],
+    ['o/r#3', { state: 'MERGED', at: at(10 * REF_STATES_FRESH_FOR) }],
+    ['o/r#4', { state: 'CLOSED', at: 0 }],
+    ['o/r#5', { missing: true }],
+    // Made stale by a listing it was missing from (learnOpen).
+    ['o/r#6', { state: 'OPEN', at: 0 }],
+  ]);
+  const asked = new Map([['o/r#7', at(REF_STATES_RETRY - 1)], ['o/r#8', at(REF_STATES_RETRY)], ['o/r#9', at(1000)]]);
+  states.set('o/r#9', { state: 'OPEN', at: 0 });
+  const keys = ['o/r#1', 'o/r#2', 'o/r#3', 'o/r#4', 'o/r#5', 'o/r#6', 'o/r#7', 'o/r#8', 'o/r#9', 'o/r#10', 'o/r#1'];
+  // #7 has no state but was just asked, #9 is stale but was just asked: an
+  // unanswered read waits its retry, not every render. #1 is asked once.
+  assert.deepEqual(dueKeys(keys, states, asked, now), ['o/r#1', 'o/r#6', 'o/r#8', 'o/r#10']);
+  assert.deepEqual(dueKeys([], states, asked, now), []);
 });
 
 test('a state is a colour and a word: open has no word, and a state not read is nothing', () => {

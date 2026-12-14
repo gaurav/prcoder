@@ -260,11 +260,32 @@ export const DUE_COMING = 14 * 86400_000;
 // `prcoder choose` prints it without asking. One rule for both, since both
 // read `.prcoder/pulls.json` and either may have written it.
 export const PULLS_FRESH_FOR = 60_000;
-// How long the states on the queue's tags are used before a poll, or a visit
-// to the tab, asks GitHub again. Half the page's 60 s poll, not the whole of
-// it: the polls are a minute apart give or take, and at a minute every other
-// one would find the last read a few milliseconds too young.
-export const REF_STATES_FRESH_FOR = 30_000;
+// How long an open issue's or pull request's state on a queue tag is used
+// before a tag on screen asks GitHub again, and how long a tag with no state
+// waits between asks. A merged or closed one is not asked again while the
+// page is open (dueKeys). The retry is half the page's 60 s poll, not the
+// whole of it: the polls are a minute apart give or take, and at a minute
+// every other one would find the last ask a few milliseconds too young.
+export const REF_STATES_FRESH_FOR = 10 * 60_000;
+export const REF_STATES_RETRY = 30_000;
+
+/**
+ * Which of `keys` (the refKeys of the tags on screen) to ask GitHub about at
+ * `now`, given the `states` on hand (refKey to `{ state, at }`, or
+ * `{ missing }`) and when each key was last `asked` (refKey to ms): one with
+ * no state, or open and read REF_STATES_FRESH_FOR ago or more, unless asked
+ * within REF_STATES_RETRY. Never one merged, closed or missing: the tags are
+ * a convenience, and asking about what will not change again is spending the
+ * GraphQL budget the PR pane needs for nothing. A reload asks afresh.
+ */
+export function dueKeys(keys, states, asked, now) {
+  return [...new Set(keys)].filter((key) => {
+    if (now - (asked.get(key) ?? -Infinity) < REF_STATES_RETRY) return false;
+    const s = states.get(key);
+    if (!s) return true;
+    return s.state === 'OPEN' && now - (s.at ?? 0) >= REF_STATES_FRESH_FOR;
+  });
+}
 // How many references one read of those states asks about, and in how many
 // gh calls (a repository each, fifty numbers to a call), which are all that
 // run at once. The page asks only about the tags on screen, so fifty is a
