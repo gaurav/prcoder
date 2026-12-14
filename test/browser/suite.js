@@ -3702,6 +3702,30 @@ test('a tag about an open pull request in the PRs listing takes its state from i
   await fresh.close();
 });
 
+// Missing from a newer listing is news, but not proof of closed: a listing
+// can be cut short. So the tag is asked about, the next time it is on screen.
+test('a tag held open that a newer PRs listing leaves out is asked about again', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(5, 'pull')], { states: {} });
+  const row = { number: 5, title: 'five', url: 'https://github.com/gaurav/prcoder/pull/5', isDraft: false, milestone: null,
+    lines: 1, additions: 1, deletions: 0, changedFiles: 1, labels: [], createdAt: '', updatedAt: '' };
+  let pulls = [row];
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...EMPTY_PULLS, pulls, total: pulls.length, listed: pulls.length, read: Date.now() } }));
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  fresh.statesAsks = [];
+  fresh.states = { read: 0, unchecked: null, states: { [there(5)]: { ...OPEN, state: 'MERGED' } } };
+  // Merged since: ⟳ on the PRs tab reads a listing without it.
+  pulls = [];
+  await fresh.locator('#queue-body .tab', { hasText: 'PRs' }).click();
+  await fresh.locator('#queue-body .pull-reload').click();
+  await fresh.waitForFunction(() => /\(0\)/.test(document.querySelector('#queue-body .tab[data-tab="pulls"]')?.textContent ?? ''));
+  await fresh.locator('#queue-body .tab', { hasText: 'Local' }).click();
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #5 · merged');
+  assert.deepEqual(fresh.statesAsks.map((a) => a.keys), [[there(5)]]);
+  await fresh.close();
+});
+
 test('a read GitHub did not answer leaves the tags as they were, and says nothing', { skip }, async () => {
   const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')],
     { clock: true, states: { [there(1)]: OPEN } });
