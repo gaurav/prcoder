@@ -17,8 +17,12 @@
 // closed as completed and as not planned, and a number GitHub has none of.
 // Those are checked. An open issue, an open pull request and another
 // repository's are printed, not checked, since any of them may move on.
-// It then sits on the Issues tab for 70 s, to see a status poll go by with no
-// read of the states, so a run takes a minute and a half.
+// Thirty more items, about this repository's first thirty numbers, run the
+// list past the pane, to see that the first read leaves out the tags below
+// the fold and a scroll asks about them. It then sits on the Issues tab for
+// 70 s, to see a status poll go by with no read of the states, and goes back
+// to Local, where everything is settled or fresh and nothing is asked: a run
+// takes a minute and a half.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -48,8 +52,10 @@ const LOCAL = [
   ['no reference at all', null, null],
 ];
 const queueFile = path.join(repo, 'data', 'queue-states-queue.json');
+const FILLER = Array.from({ length: 30 }, (_, i) => item(`below the fold, #${i + 1}`, link(i + 1, 'issue')));
 await fs.writeFile(queueFile, JSON.stringify({ version: 1, items: [
   ...LOCAL.map(([text, url]) => item(text, url)),
+  ...FILLER,
   item('ticked, about a closed issue', link(91, 'issue'), { done: true, doneAt: Date.now() }),
 ] }, null, 2));
 
@@ -65,7 +71,11 @@ killOnExit(server);
 const browser = await launchBrowser();
 const page = await openPage(browser, port);
 const lines = async (what) => (await fs.readFile(logPath, 'utf8')).split('\n').filter((l) => l.includes(what)).length;
-const asks = () => lines('POST /api/queue/states');
+// What each read of the states asked about, as the page sent it.
+const asked = [];
+page.on('request', (r) => { if (r.url().endsWith('/api/queue/states')) asked.push(r.postDataJSON()); });
+const asks = () => asked.length;
+const askedAbout = (key) => asked.some((a) => a.keys.includes(key));
 const tags = () => page.$$eval('#queue-body .item', (rows) => rows.map((r) => {
   const a = r.querySelector('.tag');
   return [a?.textContent ?? null, ['open', 'draft', 'done', 'closed'].filter((c) => a?.classList.contains(c)).join(' '), a?.title ?? ''];
@@ -75,33 +85,49 @@ let failed = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failed++; };
 
 await page.waitForSelector('#queue-body .item .tag.done', { timeout: 30_000 });
-const local = await tags();
+await page.waitForTimeout(1000);
+const last = `${HOME}#30`;
+check(asks() > 0 && !askedAbout(last), `the first reads leave out the tags below the fold (${asked.flatMap((a) => a.keys).length} asked of ${LOCAL.length - 1 + FILLER.length})`);
+await page.locator('#queue-list').evaluate((l) => { l.scrollTop = l.scrollHeight; });
+await page.waitForFunction(() => document.querySelector('#queue-body .item:last-child .tag[title]'), null, { timeout: 30_000 });
+check(askedAbout(last), 'and a scroll to them asks');
+// The jump to the bottom passed over the rows between, which are asked about
+// only once they are on screen: bring them up, then go back to the top.
+await page.locator('#queue-body .item').nth(LOCAL.length - 1).scrollIntoViewIfNeeded();
+await page.waitForTimeout(1500);
+await page.locator('#queue-list').evaluate((l) => { l.scrollTop = 0; });
+await page.waitForTimeout(500);
+const local = (await tags()).slice(0, LOCAL.length);
 console.log(`Local:\n${show(local)}`);
 LOCAL.forEach(([text, , want], n) => {
   if (want) check(JSON.stringify(local[n]) === JSON.stringify(want), `${text}: ${want[0]}`);
 });
 await page.locator('#queue').screenshot({ path: path.join(shots, 'local.png') });
-check(await asks() === 1, 'one read of the states for Local');
 
+const beforeDone = asks();
 await page.locator('#queue-body .tab', { hasText: 'Completed' }).click();
 await page.waitForSelector('#queue-body .item .tag[title]', { timeout: 30_000 });
 const done = await tags();
 console.log(`Completed:\n${show(done)}`);
 check(JSON.stringify(done[0]) === JSON.stringify(['#91 · closed', 'done', 'closed as completed']), 'a ticked item\'s tag says its state too');
 await page.locator('#queue').screenshot({ path: path.join(shots, 'completed.png') });
-check(await asks() === 2, 'one more read, for Completed');
+check(asks() === beforeDone + 1 && asked.at(-1).tab === 'done', 'one more read, for Completed');
 
 await page.locator('#queue-body .tab', { hasText: 'Issues' }).click();
-const [polls, before] = [await lines('GET /api/status'), await asks()];
+const [polls, before] = [await lines('GET /api/status'), asks()];
 await page.waitForTimeout(70_000);
 check(await lines('GET /api/status') > polls, 'a status poll went by on the Issues tab');
-check(await asks() === before, 'and no read of the states with it');
+check(asks() === before, 'and no read of the states with it');
 
 await page.locator('#queue-body .tab', { hasText: 'Local' }).click();
 await page.waitForFunction(() => document.querySelector('#queue-body .item .tag.done'));
 await page.waitForTimeout(3000);
-check(await asks() === before + 1, 'back on Local, the states are read again');
+check(asks() === before, 'back on Local, nothing is asked: what is merged or closed stays so, and what is open is fresh for ten minutes');
 
+// What each read asked about: the visible-only rule, for a reader to see.
+// An open issue of this repository is usually not among them, because the
+// Issues listing the page reads a few seconds in has already said so.
+console.log('asked:', asked.map((a) => `${a.tab}: ${a.keys.join(' ')}`).join('\n       '));
 await browser.close();
 console.log('shots:  ', shots);
 await pruneShots(shotsRoot);
