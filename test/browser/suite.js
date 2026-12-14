@@ -454,25 +454,40 @@ test('Alt+[, Alt+] and Alt+\\ switch the queue\'s tab, from the terminal too', {
 // agent pane, the one way to fold both, so the queue has the column. One
 // press folds nothing, two different keys fold nothing, and the second press
 // does not click the tab again, which would reload it.
+//
+// The double press is Alt+\, a key not pressed before it, with the page's
+// clock held still across the two presses. Each press is a round trip to the
+// page, and two of them on a loaded CI runner can take longer than AGAIN_MS,
+// which would make the second press a first one. Alt+[ again would race the
+// other way: on a fast machine it lands within AGAIN_MS of the Alt+[ before
+// it, and one press folds.
 test('a queue tab\'s key pressed twice folds the diff and the coding agent pane', { skip }, async () => {
   const { fresh, typed } = await agentPage();
   const off = () => fresh.$eval('main', (m) => ['diff', 'term', 'queue'].filter((p) => m.classList.contains(`${p}-off`)));
   await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
   await fresh.locator('.file[data-path="app.tsx"] .path').click();
   await fresh.waitForSelector('#diff-body .dl');
+  await fresh.evaluate(() => {
+    window.tabClicks = 0;
+    document.querySelector('#queue-body').addEventListener('click', (e) => { if (e.target.closest('.tab')) window.tabClicks++; }, true);
+  });
   await fresh.locator('#term-host').click();
   await fresh.keyboard.press('Alt+BracketRight');
   await fresh.keyboard.press('Alt+BracketLeft');
   await fresh.waitForSelector('#queue-body .tab.on[data-tab="local"]');
   assert.deepEqual(await off(), [], 'two different keys are two switches');
+  assert.equal(await fresh.evaluate(() => window.tabClicks), 2);
   await fresh.evaluate(() => {
-    window.tabClicks = 0;
-    document.querySelector('#queue-body').addEventListener('click', (e) => { if (e.target.closest('.tab')) window.tabClicks++; }, true);
+    const now = performance.now();
+    performance.now = () => now;   // an own property, over Performance.prototype's
   });
-  await fresh.keyboard.press('Alt+BracketLeft');
+  await fresh.keyboard.press('Alt+Backslash');
+  await fresh.keyboard.press('Alt+Backslash');
+  await fresh.evaluate(() => { delete performance.now; });
   await fresh.waitForFunction(() => ['diff-off', 'term-off'].every((c) => document.querySelector('main').classList.contains(c)));
   assert.deepEqual(await off(), ['diff', 'term']);
-  assert.equal(await fresh.evaluate(() => window.tabClicks), 0, 'the second press does not reload the tab');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="issues"]');
+  assert.equal(await fresh.evaluate(() => window.tabClicks), 3, 'the second press does not reload the tab');
   assert.equal(await fresh.evaluate(() => document.activeElement?.id), 'term-fold', 'the focus is on the ▼ that brings the terminal back');
   await settle(fresh);
   assert.deepEqual(await off(), ['diff', 'term'], 'and nothing unfolds either one');
