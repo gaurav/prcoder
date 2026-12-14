@@ -7,7 +7,7 @@ import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
-import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
+import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues, learnPrs, learnPulls } from './queue.js';
 import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
 import { age, dayLabel, timeLabel } from './items.js';
 import { opensUnasked, printable } from './tasks.js';
@@ -887,6 +887,8 @@ const loadPrs = (why, { fresh = false } = {}) => {
     debug('PR list landed:', () => l.map((p) => p.number).join(',') || '(empty)');
     prs = l;
     listedAt = Date.now();
+    // Open, every one: the queue's tags about them need no read of their own.
+    learnPulls(l, listedAt);
     // The list is what says which branches have a pull request, so what git
     // said under the others is asked again against it, in place.
     asked.clear();
@@ -1387,6 +1389,8 @@ function paint(status) {
       { fresh: true });
   }
   // Reading its checklist into the PR #N tab needs only a PR on screen.
+  // The branch's own pull requests carry their states, merged ones included.
+  learnPrs(status.branchPrs);
   if (status.queue) setItems(status.queue, status.pr);
   // The issues, once, a few seconds on, for the Issues tab's count: after the
   // first status and not in loadStatus's catch, since a failed first poll has

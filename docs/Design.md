@@ -47,8 +47,8 @@ into prcoder is [#21](https://github.com/gaurav/prcoder/issues/21)'s question.
 request shows that one's state on its tag (`queueStates` in [`server.js`](../server.js)), which
 means the server reads the queue and then asks GitHub. It is the one thing that does both, and a
 convenience, so it is kept cheap: the GraphQL budget it spends is the one the PR pane's polls need.
-Most states come from reads the page makes anyway (the PRs and Issues listings, the PR on the PR
-pane); the server is asked only about tags on screen, never again about one merged or closed, and
+Most states come from reads the page makes anyway (the PRs and Issues listings, the switcher's
+list, the PR on the PR pane and the branch's own); the server is asked only about tags on screen, never again about one merged or closed, and
 about an open one every ten minutes, at most four gh calls a read (`dueKeys` in
 [`public/items.js`](../public/items.js), `refStates` in [`github.js`](../github.js)). If that ever
 costs too much, the read goes and the tags keep only what those listings say. The feature is held

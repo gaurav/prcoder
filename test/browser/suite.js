@@ -3702,6 +3702,28 @@ test('a tag about an open pull request in the PRs listing takes its state from i
   await fresh.close();
 });
 
+// The switcher's list, which the Stack tab draws from, is this repository's
+// open pull requests; the status's branchPrs carry their states, merged ones
+// too. Both are read anyway, so a tag about one of them asks nothing.
+test('tags about the switcher\'s pull requests and the branch\'s own take their states from them, and ask nothing', { skip }, async () => {
+  const at = (n) => `https://github.com/gaurav/prcoder/pull/${n}`;
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(40, 'pull'), about(41, 'pull')], {
+    states: {},
+    prs: [{ number: 40, title: 'forty', headRefName: 'forty', baseRefName: 'main', isDraft: true, url: at(40), isCrossRepository: false }],
+  });
+  const queue = [about(40, 'pull'), about(41, 'pull')];
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: 'gaurav/prcoder', queue,
+    branchPrs: [...status.branchPrs, { number: 41, title: 'forty-one', url: at(41), state: 'MERGED', isDraft: false, headRefName: 'topic', baseRefName: 'main' }] } }));
+  fresh.statesAsks = [];
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  await fresh.waitForSelector('#queue-body .item .tag.draft');
+  assert.deepEqual(await rows().locator('.tag').allTextContents(), ['PR #40 · draft', 'PR #41 · merged']);
+  await new Promise((r) => setTimeout(r, 500));
+  await asksAre(fresh, []);
+  await fresh.close();
+});
+
 // Missing from a newer listing is news, but not proof of closed: a listing
 // can be cut short. So the tag is asked about, the next time it is on screen.
 test('a tag held open that a newer PRs listing leaves out is asked about again', { skip }, async () => {

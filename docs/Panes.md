@@ -676,8 +676,9 @@ plain tag, as does one whose state has not been read. Nothing is ticked for you:
 request can still leave something to do, so the tick stays yours.
 
 Most states cost nothing to get: the page already reads this repository's open pull requests (the
-PRs tab's listing) and open issues (the Issues tab's), the mentions in the description, and the pull
-request on the PR pane, and a tag about any of those takes its state from there. An item just added
+PRs tab's listing, and the switcher's list the Stack tab draws from) and open issues (the Issues
+tab's), the mentions in the description, and the pull request on the PR pane and the branch's own,
+merged ones included, and a tag about any of those takes its state from there. An item just added
 is drawn in the state its lookup read. A tag still without one is asked about only while it is on
 screen, on Local or Completed, with the page visible: when a scroll or a visit to the tab brings it
 into view, and with the page's poll. A merged, closed or missing one is not asked about again until

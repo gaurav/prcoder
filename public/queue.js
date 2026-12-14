@@ -33,9 +33,10 @@ let saving = 0;
 //
 // Filled two ways. Most of it for free, from reads the page makes anyway
 // (learnOpen, learnState): the PRs tab's listing, the Issues tab's, its
-// mentions, the pull request on the PR pane, and an item's lookup as it is
-// added. The rest from /api/queue/states, asked only about the tags on screen
-// whose state is missing or stale (dueKeys), since a tag's colour is a
+// mentions, the switcher's list the Stack tab draws from, the pull request on
+// the PR pane and the branch's own, and an item's lookup as it is added. The
+// rest from /api/queue/states, asked only about the tags on screen whose
+// state is missing or stale (dueKeys), since a tag's colour is a
 // convenience and the GraphQL budget a read spends is the PR pane's too.
 const states = new Map();
 const STATE_TABS = new Set(['local', 'done']);
@@ -153,12 +154,28 @@ function learnOpen(rows, kind, read) {
   paintStates();
 }
 
-/** The pull request on the PR pane, as a state: a merge made in prcoder colours its tag at the next poll. */
-function learnPr(p) {
-  if (!p?.state) return;
-  learnState(urlKey(p.url), { state: p.state, isDraft: p.isDraft, kind: 'pull' }, Date.now());
-  paintStates();
+/**
+ * Pull requests the PR pane read with their states -- the one on screen, and
+ * the branch's own (`branchPrs`), merged and closed ones included -- as
+ * states: a merge made in prcoder colours its tag at the next poll.
+ */
+export function learnPrs(list) {
+  const now = Date.now();
+  let learnt = false;
+  for (const p of list ?? []) {
+    if (!p?.state) continue;
+    learnState(urlKey(p.url), { state: p.state, isDraft: p.isDraft, kind: 'pull' }, now);
+    learnt = true;
+  }
+  if (learnt) paintStates();
 }
+
+/**
+ * The switcher's list of this repository's open pull requests, which the
+ * Stack tab draws from, read at `read` (ms): each open (learnOpen), and one
+ * held open that has dropped out of it made stale.
+ */
+export const learnPulls = (list, read) => learnOpen(list, 'pull', read);
 
 /**
  * A tag drawn in its reference's state: the colour, the word after the label
@@ -206,7 +223,7 @@ const paintStates = () => document.querySelectorAll('#queue-list a.tag[data-issu
 export function setItems(next, prOnScreen = null) {
   // Before anything below can return: the states are not the list, and a poll
   // held back by an edit or one that brings no news is still a minute gone.
-  learnPr(prOnScreen);
+  learnPrs([prOnScreen]);
   loadStates();
   // The Issues tab's search box is the other place a repaint lands under a
   // caret: its text is kept and put back, but the caret and a composition
