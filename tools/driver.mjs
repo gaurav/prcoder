@@ -124,9 +124,9 @@ export function killOnExit(child) {
  * the page read to tell whether they are on a Mac. A page Playwright drives
  * is told it is not on one: Playwright's keyboard is a US PC's, and with
  * Alt held it sends the key's own character (`[`, `g`) and types nothing. A
- * page that believed it was on a Mac would read each such press as Option
- * typing ASCII, which public/keys.js leaves to the agent, so a shortcut
- * pressed in the terminal would not fire.
+ * page that believed it was on a Mac would read a press of a punctuation key
+ * as Option typing an ASCII symbol, which public/keys.js leaves to the agent,
+ * so Alt+[ or Alt+/ pressed in the terminal would not fire.
  */
 export function pinPlatform(platform) {
   Object.defineProperty(Navigator.prototype, 'platform', { get: () => platform, configurable: true });

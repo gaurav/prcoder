@@ -115,7 +115,7 @@ term.open(document.getElementById('term-host'));
 // which a prompt can spare. The three tabs are always on the strip, so the
 // keys fire from the terminal always -- and the agent never gets ESC [, which
 // a terminal reads as the start of a control sequence -- except on a Mac
-// whose layout types ASCII with them, as an Italian or Spanish one types [
+// whose layout types an ASCII symbol with them, as an Italian or Spanish one types [
 // and ], which bindKeys leaves to the agent. docs/Keys.md has every
 // Alt key and what holds it.
 //

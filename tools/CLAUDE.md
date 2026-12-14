@@ -106,9 +106,10 @@ timing has to be driven against that stub, not cat. cat is fine for
   wrapping, or, to keep the page from opening a PTY at all, use
   `page.routeWebSocket(/\/pty(\?|$)/, () => {})` as `test/browser/suite.js` does.
 - **Open a page with `openPage()`, or pin its platform with `pinPlatform`.**
-  On a Mac, a page that knows it is on one leaves an Alt shortcut pressed in
-  the terminal to the agent, because Playwright's Alt+key looks like Option
-  typing ASCII (`pinPlatform` in `driver.mjs` says why). Without the pin,
+  On a Mac, a page that knows it is on one leaves an Alt shortcut on a
+  punctuation key pressed in the terminal to the agent, because Playwright's
+  Alt+key looks like Option typing an ASCII symbol (`pinPlatform` in
+  `driver.mjs` says why). Without the pin,
   `browser.mjs`'s Alt+/ from the terminal waits for a sheet that never opens.
   `newPage` in `test/browser/suite.js` pins every test page the same way.
 - **Match `/pty` with a regex, not `'**/pty'`.** A glob has to match the whole

@@ -236,9 +236,9 @@ const posted = [];
 // hang on it. xterm on a Mac leaves Alt+key to the browser, which under
 // Playwright types nothing, so a test could not tell a key the agent got from
 // one it lost; on Linux it sends ESC m for Alt+M on the keydown. And
-// Playwright's Alt+key arrives as the key's own character, `m` or `]`, which
-// on a Mac is Option typing ASCII, and bindKeys leaves that to the agent
-// (pinPlatform in tools/driver.mjs).
+// Playwright's Alt+key arrives as the key's own character, `m` or `]`, and
+// on a Mac `]` is Option typing an ASCII symbol, which bindKeys leaves to the
+// agent (pinPlatform in tools/driver.mjs).
 async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', below = null, pty = () => {},
   whoami = { model: '', effort: '' }, folds = null, init = null, clock = false, history = null, worktrees = [], platform = 'Linux x86_64' } = {}) {
   const p = await browser.newPage();
@@ -515,6 +515,12 @@ test('Alt+] that types ] on a Mac goes to the agent, and switches the tab only o
   await fresh.locator('#term-host textarea').evaluate((t) => t.blur());
   await fresh.keyboard.press('Alt+BracketRight');
   await fresh.waitForSelector('#queue-body .tab.on[data-tab="pulls"]');
+  // A letter is still the shortcut's: Alt+G arrives as `g`, which a Serbian
+  // or Korean Mac types with Option, and it folds the pane from the terminal
+  // (typesSymbol in public/keys.js says why).
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+KeyG');
+  await fresh.waitForFunction(() => document.querySelector('main').classList.contains('term-off'));
   await fresh.close();
 });
 
