@@ -1217,7 +1217,7 @@ li.issue-body select.milestone {
 .item.pull .pr-merge.behind-base, .item.pull .pr-merge.blocked { color: var(--warn); }
 .item.pull .mark { width: 10px; height: 10px; align-self: center; }
 .item.pull .tag.new { color: var(--add); border-color: var(--add); }
-.item.pull .tag.here { color: var(--accent); border-color: var(--accent); }
+.item .tag.here { color: var(--accent); border-color: var(--accent); }
 /* What the pull request is built on, after its title: dim, in the facts' size.
    `on main` stays that quiet. A stacked one's line is brighter, and each #N
    below it is the tinted chip the row's own `PR #N` wears (`.tag.pull`), so a
@@ -1232,8 +1232,8 @@ li.issue-body select.milestone {
 .item.pull .pull-closes a { color: var(--accent); text-decoration: none; }
 .item.pull .pull-closes a:hover { text-decoration: underline; }
 /* Switch sits after the title in sight, since it is what the tab is for, while
-   ▶ and ↓ wait on hover. */
-.item.pull .pr-go { font-size: 12px; padding: 0 6px; }
+   ▶ and ↓ wait on hover; on a Local item about a pull request, after its text. */
+.item .pr-go { flex: none; font-size: 12px; padding: 0 6px; }
 /* The row's milestone, after Switch: a picker's button (pullMilestone in
    queue.js) at a tag's size, inline in the title's box so it wraps with it.
    Quiet, as `on main` is, until hovered; the yellow of the triage group on a
@@ -1433,9 +1433,6 @@ button.picker[hidden] { display: none; }
 }
 .pane > header button.where:hover { color: var(--accent); border-color: var(--accent); }
 .pane > header button.where.top { color: var(--accent); border-color: var(--accent); }
-/* The selection button sits dimmed until the terminal has a selection, so
-   "nothing to add" reads at a glance; disabled, it takes no hover colour. */
-.pane > header button.where:disabled { color: var(--dim); border-color: var(--line); cursor: default; }
 
 /* The dot carries the state; the text next to it says what to do about it.
    The PR pane's is about the branch and the remote. */
@@ -1516,6 +1513,12 @@ button.picker[hidden] { display: none; }
   color: var(--dim); cursor: pointer;
 }
 #notices button:hover { color: var(--fg); }
+/* An action (notice()'s `action`) is the thing to do about the line, so it
+   looks like a button, where the ✕ beside it is a glyph. */
+#notices button.act {
+  border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; color: inherit;
+}
+#notices button.act:hover { background: var(--line); }
 
 /* A row per pull request that merges into this branch: the #N is a link out,
    Switch is the checkout, and the title sits between them and gives way first. */
