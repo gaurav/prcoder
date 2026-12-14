@@ -82,7 +82,9 @@ export const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
  * dead in the terminal there, for a letter that is a layout switch away.
  * `swift tools/option-layer.swift` lists what each Mac layout types with
  * Option. A letter a language needs (ç, ą) is still taken from the prompt,
- * which is why docs/Keys.md still matters for choosing a key.
+ * which is why docs/Keys.md still matters for choosing a key. A symbol that
+ * Option types the same as the key alone (2-Set Korean's [) still goes to
+ * the agent, since `e.key` cannot tell the two apart: #250.
  */
 export const typesSymbol = (e) => /^[!-/:-@[-`{-~]$/.test(e.key);
 
