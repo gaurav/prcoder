@@ -18,6 +18,9 @@
 // Chromium gets clipboard-write, which it grants a focused tab without
 // asking; not clipboard-read, which in Chromium also lifts the need for an
 // activation and made it allow all four writes in a first version of this.
+// The writes run in the page's own handlers, not a page.evaluate, because a
+// write from page.evaluate succeeded in Firefox on a fresh page with no
+// press at all.
 // On 2026-12-13, with Playwright's builds, both engines: ok at 300ms and
 // NotAllowedError at 6s, for both writes.
 
