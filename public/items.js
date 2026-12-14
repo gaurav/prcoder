@@ -335,7 +335,7 @@ export const pullMatches = (p, query, word = p.merge) => {
     ...(p.closes ?? []).flatMap((i) => [`#${i.number}`, i.title ?? ''])].join('\n').toLowerCase().includes(q);
 };
 
-// The History tab: what was sent to the coding agent, by day and by session.
+// The History column: what was sent to the coding agent, by day and by session.
 // Pure, so the grouping and the labels are checked without a DOM, and `now`
 // is a parameter so a test can hold it still. Every date here is the local
 // one: "Yesterday" is the calendar's, not twenty-four hours.
@@ -396,10 +396,14 @@ export function byDay(prompts, now = Date.now()) {
 
 /**
  * The slash command a prompt starts with, `/code-review`, or null: what the
- * tab marks, since "did I review this yet" is answered by seeing one. A path
- * typed on its own, `/tmp`, is marked too, which costs nothing.
+ * tab marks, since "did I review this yet" is answered by seeing one. The
+ * name has to end at a space or the end of the prompt, so a prompt that
+ * starts with a path -- a file dragged into the terminal,
+ * `/Users/me/shot.png what is this?` -- is not taken for the command
+ * `/Users`, which would also make it the ↺'s stage (historyStage). A path
+ * typed on its own, `/tmp`, is still marked, which costs nothing.
  */
-export const commandOf = (text) => /^\/[A-Za-z][\w:-]*/.exec(String(text ?? '').trimStart())?.[0] ?? null;
+export const commandOf = (text) => /^\/[A-Za-z][\w:-]*(?=\s|$)/.exec(String(text ?? '').trimStart())?.[0] ?? null;
 
 /**
  * Whether a prompt held a paste: Claude Code's history keeps it as a
@@ -410,37 +414,49 @@ export const commandOf = (text) => /^\/[A-Za-z][\w:-]*/.exec(String(text ?? '').
  */
 export const hasPaste = (text) => /\[Pasted text #\d+(?: \+\d+ lines)?\]/.test(String(text ?? ''));
 
-/** Whether the History tab's search matches a prompt: case-blind, over its text. */
+// Slash commands that change or show the session rather than ask for work:
+// a model picked, a setting opened, a session left or picked back up. They
+// are not a stage of anything, so historyStage passes over them, both as the
+// stage and in the count of what followed it. `/clear` is not here: starting
+// clean is a stage. A command belongs in this set when sending it leaves the
+// work where it was.
+const SETTINGS = new Set(['/model', '/fast', '/config', '/help', '/status', '/cost', '/context', '/exit', '/quit',
+  '/resume', '/login', '/logout', '/mcp', '/permissions', '/memory']);
+
+/**
+ * Where the work has got to, for the History column's button: the newest
+ * slash command sent from the working copy itself (`command`, the whole
+ * prompt as `text`, sent `at`), how many prompts followed it (`since`), and
+ * the newest prompt (`last`): the newest of those counted in `since` when
+ * there are any, so the hover never quotes a `/exit` after "2 prompts
+ * since", and otherwise the newest of all. A pull request's round is mostly
+ * commands -- /clear, /code-review, /wrap -- so the last one says which part
+ * of it this is, and the count says how much fixing has gone on since.
+ * `command` is null when none has been sent, and the answer is null when
+ * nothing has. A worktree's prompts under data/ are another pull request's,
+ * as for the last-prompt notice. `prompts` newest first, as the server
+ * sends them.
+ */
+export function historyStage(prompts) {
+  const here = (prompts ?? []).filter((p) => p.where === '');
+  if (!here.length) return null;
+  const work = here.filter((p) => !SETTINGS.has(commandOf(p.text)));
+  const n = work.findIndex((p) => commandOf(p.text));
+  const stage = n < 0 ? null : work[n];
+  return { command: stage ? commandOf(stage.text) : null, text: stage?.text ?? null, at: stage?.at ?? null, since: n < 0 ? work.length : n, last: n > 0 ? work[0] : here[0] };
+}
+
+/** How long ago, in as few letters as say it: `now`, `5m`, `2h`, `3d`. */
+export function shortAge(ms, now = Date.now()) {
+  const min = Math.floor(Math.max(0, now - ms) / 60_000);
+  if (min < 1) return 'now';
+  if (min < 60) return `${min}m`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h`;
+  return `${Math.floor(min / (24 * 60))}d`;
+}
+
+/** Whether the History column's search matches a prompt: case-blind, over its text. */
 export const historyMatches = (p, query) => {
   const q = (query ?? '').trim().toLowerCase();
   return !q || String(p.text ?? '').toLowerCase().includes(q);
-};
-
-/**
- * The queue text for a selection made in the coding agent's terminal, from
- * xterm's `getSelection()`: the one thing prcoder reads back out of that pane,
- * and only because the user drew it (Design.md, "nothing parses the terminal").
- * xterm has already cut each row's trailing blanks and joined the rows with
- * newlines, gluing back the ones it wrapped itself. Claude Code's TUI breaks
- * its long lines on its own, so a wrapped prompt arrives as several lines;
- * they stay, since an item may be several lines, and ▶ types a newline as a
- * space (`printable`), which is what an Ink-wrapped line wants.
- *
- * Two shapes of the TUI are assumed, both read from a real Claude Code 2.1.330
- * session's PTY output on 2026-11-22; `node tools/tui-probe.mjs` checks them
- * against the installed version. The prompt marker at the start of the
- * input box, which a triple-click (xterm's whole-row select) takes along, is
- * dropped from the first line only: that version draws it as `❯` and a
- * no-break space, which `getSelection()` hands over as a plain space, and
- * earlier ones drew `> `. The start is trimmed first, so a drag begun a cell to
- * the left of the marker still loses it. And every row after the first starts
- * in a two-column gutter, the width of that marker, which lines a wrapped row
- * up under the text: up to two leading spaces come off each later line, or ▶
- * would type them as a run of blanks mid-prompt. Deeper indentation is the
- * text's and stays. Empty once trimmed is ''.
- */
-export const fromTerminal = (text) => {
-  const [first, ...rest] = String(text ?? '').split(/\r?\n/);
-  return [first.trimStart().replace(/^[❯>][ \u00a0]/, ''), ...rest.map((line) => line.replace(/^ {1,2}/, ''))]
-    .join('\n').trim();
 };

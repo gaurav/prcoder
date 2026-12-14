@@ -36,7 +36,7 @@ export const free = (port) => new Promise((res, rej) => {
  * PRCODER_AGENT_BIN stubbed -- every page load opens a websocket and spawns it in a
  * PTY, and unstubbed each run starts a real Claude session and leaves it
  * running -- and CLAUDE_CONFIG_DIR pointed at a fixture (claudeConfig), so the
- * History tab and the last-prompt notice show made-up prompts rather than the
+ * History column and the last-prompt notice show made-up prompts rather than the
  * owner's real ones, which they would otherwise read from ~/.claude and put in
  * every screenshot. The stub is `tools/claude-stub.mjs` rather than /bin/cat:
  * it echoes as cat does, and it also sends the cursor-position probe a real

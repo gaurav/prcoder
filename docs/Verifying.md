@@ -40,17 +40,51 @@ is what closes that.
 
 One browser test is `node --test --test-name-pattern="<part of its name>" test/browser/chromium-1.test.js`
 -- `-2` for a test below `secondHalf()`, and add the `firefox-` file of the same half for both
-engines -- but **a pattern that matches no test hangs instead of failing**, and naming the other
-half's file is the easy way to get one. `before()` still starts the server and launches the browser, the `after()` that closes
-them never runs, and the run sat with a live browser and no output for 43 minutes until it was
-killed (2026-11-17). That was a pattern run while the test it named was stashed away. Check the
-pattern against a test's name before running it, and treat a filtered run that prints nothing for a
-minute as this hang, not a slow test.
+engines. **A pattern that matches no test in a file passes it with nothing run**, and naming the
+other half's file is the easy way to get one, so count the tests the run reports before taking it
+as a pass.
+
+It exits, rather than sitting with a live browser and no output
+([#230](https://github.com/gaurav/prcoder/issues/230)), because `after()` in `suite.js` waits for
+`before()`. When no test in a file matches, `node:test` runs the `after()` hooks without waiting for
+an async `before()`, so a teardown that did not wait would close nothing, and the server and browser
+the setup went on to start would hold the process open. `test/browser/halves.test.js` runs a fully
+filtered half and fails if it does not exit. A run that prints nothing for a minute is some other
+hang: [A run that prints nothing](#a-run-that-prints-nothing) says what to capture before stopping it.
 
 To show a new browser test catches the bug it is for, stash the fix and run the test several
 times in both engines, not once. A race passes on the old code some of the time: the test for the
 queue's clamped scroll offset failed on the old code in Firefox one run in three, and was
 rewritten to fail every time (2026-11-23).
+
+## A run that prints nothing
+
+A test run that has printed nothing for a minute is hung, not slow: a whole `npm test` takes a
+minute or two, and one browser half filtered by `--test-name-pattern` takes seconds. Don't wait it
+out. Open hangs are tracked in [#230](https://github.com/gaurav/prcoder/issues/230).
+
+First, if the run was filtered, check that the pattern matches a test in each file it was given. A
+file where nothing matches should pass with nothing run, as described above; if one hangs,
+`after()`'s wait has been lost, and `test/browser/halves.test.js` should be failing.
+
+Otherwise, before stopping it:
+
+1. Keep the exact command, and list what is still alive with
+   `ps -ax -o pid,ppid,etime,command | grep -E "[.]test[.]js|[c]hrome-headless-shell|[p]laywright_firefox"`.
+   Each half is a `node` process whose command line ends in its file name, so this says which
+   halves are stuck and whether their browsers are up.
+2. Stop it by PID, not by a `pkill` pattern: another session may be running the suite in this
+   clone at the same time. Kill the `node --test` runner and then each half it names: a half
+   outlives its runner, and goes on holding its server and browser.
+3. Run the same command again once, and note whether it passes.
+4. Add the command, the date, the OS, `node --version`, the process list and the rerun's result to
+   #230.
+
+To see what holds a half open, run it from a file in `data/` that sets `PRCODER_TEST_BROWSER` and
+`PRCODER_TEST_HALF` as the half's file does, imports `../../test/browser/suite.js`, and prints
+`process.getActiveResourcesInfo()` from an `unref()`'d timer before calling `process.exit()`. That
+is how the filtered-half hang was found: a server socket and a browser process still open after
+every `after()` had run.
 
 ## Reading the CSS is not verification
 
@@ -136,13 +170,23 @@ anything on this machine can start Firefox, with and without the workaround, and
 after a macOS, Firefox or Playwright update; [its README](../tools/firefox-runner/README.md) says
 how to read it.
 
+**`node tools/clipboard-probe.mjs`** is not a driver and boots no prcoder either. It holds the mouse
+down on a blank page for 300ms and then 6s in Chromium and Firefox, and says whether each lets the
+page write the clipboard when the button comes up and just after, which is why a copy from the
+coding agent pane that a browser refuses offers a Copy button (`copyOrOffer` in `public/app.js`).
+The suite stubs the clipboard, so it cannot see that. Worth running after a browser or Playwright
+update.
+
 **`node tools/tui-probe.mjs`** is not a driver either, and is the one check here that runs the real
 agent: `claude`, logged in as you, in this repository. It types a line into the prompt box without
-sending it, draws the output in a headless xterm, and checks what the queue's ⤓ assumes of Claude
-Code's screen -- the prompt marker, the gutter a wrapped line sits in, the two through
-`fromTerminal` giving back the line typed -- and notes whether the mouse is reported. Run it after
-a Claude Code update; a FAIL prints the prompt's rows, and `--screen` the whole screen. The suite
-cannot see these, since its agent is a stub that draws what the test tells it to.
+sending it, drags over it the way the page passes a drag on, and checks what the coding agent pane
+assumes of Claude Code: that its fullscreen view reports the mouse, which is why the page sets
+`macOptionClickForcesSelection`, and that the drag comes back as one OSC 52 with the line in it, which
+is what the page's OSC 52 handler puts on the browser's clipboard and what parking a prompt by
+pasting it rests on; and that a plain click sends none and a double-click does, since the page
+takes an OSC 52 only after a drag or a double-click. On a Mac the line also lands on your clipboard through `pbcopy`. Run it after
+a Claude Code update; `--screen` prints what the agent drew. The suite cannot see either, since its
+agent is a stub that draws what the test tells it to.
 
 ## Figures worth re-measuring
 
@@ -194,6 +238,12 @@ already up with `PRCODER_VERBOSE=2`, or a `browser.mjs` run is already printing 
   `gh pr list --head <branch> --state open --json number,headRefOid,updatedAt,statusCheckRollup`
   with `--limit 5` on a branch name many forks share, since that
   first page carries up to five strangers' rollups before prcoder drops them.
+  The same call asks whether the pull request merges, for the Checks tab's *Mergeable* row, and
+  that costs little: `gh pr view <url> --json number,url,headRefOid,updatedAt,statusCheckRollup`
+  took 0.55s and 0.54s on this repository's #209, and 0.58s and 0.57s with `,state,mergeable`
+  added, 39 bytes more; on cli/cli#14571 it was 0.77s and 0.68s without and 0.73s and 0.71s
+  with, so nothing that shows beside the checks (medians of seven runs, each pair run twice,
+  gh 2.106.0, 2026-12-04).
 - **The PRs tab's listing takes seconds on a repository with many open.** On
   NCATSTranslator/Babel's 60 open pull requests, `repoPulls`'s one GraphQL call took 5.5–6.0s and
   answered 315KB; the same call without `additions deletions changedFiles` took 3.0–3.6s, without

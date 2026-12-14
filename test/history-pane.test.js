@@ -1,10 +1,10 @@
-// The History tab's vocabulary: how prompts are grouped by day and session,
+// The History column's vocabulary: how prompts are grouped by day and session,
 // what a day is called, and what is marked as a command. The reading of the
 // file itself is test/history.test.js; this is the page's half, pure in
 // public/items.js so it runs here without a DOM.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dayKey, dayLabel, timeLabel, byDay, commandOf, hasPaste, historyMatches } from '../public/items.js';
+import { dayKey, dayLabel, timeLabel, byDay, commandOf, hasPaste, historyMatches, historyStage, shortAge } from '../public/items.js';
 
 // Local times, built with the Date constructor so the test means the same
 // in every zone: a Saturday noon, and prompts around it.
@@ -68,6 +68,9 @@ test('a prompt that starts with a slash command is marked by that command', () =
   assert.equal(commandOf('/wrap\nand then some'), '/wrap');
   assert.equal(commandOf('/plugin:skill args'), '/plugin:skill');
   assert.equal(commandOf('fix /tmp/thing'), null);
+  assert.equal(commandOf('/Users/me/shot.png what is this?'), null, 'a path is not the command /Users');
+  assert.equal(commandOf('/tmp/thing'), null);
+  assert.equal(commandOf('/tmp'), '/tmp');
   assert.equal(commandOf('/ not a command'), null);
   assert.equal(commandOf('//comment'), null);
   assert.equal(commandOf(''), null);
@@ -90,4 +93,35 @@ test('the search is case-blind over the text, and nothing matches everything', (
   assert.equal(historyMatches(row, '  '), true);
   assert.equal(historyMatches(row, undefined), true);
   assert.equal(historyMatches({ at: 1 }, 'x'), false);
+});
+
+// What the column's button says: the newest command that is a stage of the
+// work, when, and how many prompts came after it. Newest first, as sent.
+test('historyStage is the newest slash command sent here, and what followed it', () => {
+  const p = (text, n, where = '') => ({ at: 1000 - n, text, session: null, where });
+  const round = [p('and the docs', 0), p('/model opus', 1), p('fix the two findings', 2), p('/code-review high', 3), p('/clear', 4), p('write it', 5)];
+  assert.deepEqual(historyStage(round), { command: '/code-review', text: '/code-review high', at: 997, since: 2, last: round[0] },
+    'a settings command is not counted among what followed');
+  assert.equal(historyStage([p('/clear', 0), p('/code-review', 1)]).command, '/clear', '/clear is a stage');
+  assert.equal(historyStage([p('/clear', 0), p('/code-review', 1)]).since, 0);
+  const left = historyStage([p('/exit', 0), p('/model opus', 1), p('/wrap', 2)]);
+  assert.deepEqual([left.command, left.since, left.last.text], ['/wrap', 0, '/exit'], 'leaving is not a stage, though it is the last prompt');
+  const exited = historyStage([p('/exit', 0), p('fix B', 1), p('fix A', 2), p('/code-review', 3)]);
+  assert.deepEqual([exited.since, exited.last.text], [2, 'fix B'], 'the last prompt quoted is one of those counted');
+  // A worktree's session is another pull request's.
+  const mixed = historyStage([p('/wrap', 0, 'data/wt-1'), p('typed here', 1), p('/simplify', 2)]);
+  assert.deepEqual([mixed.command, mixed.since, mixed.last.text], ['/simplify', 1, 'typed here']);
+  assert.deepEqual(historyStage([p('one', 0), p('two', 1)]), { command: null, text: null, at: null, since: 2, last: p('one', 0) });
+  // A dragged-in file is not a stage.
+  const path = historyStage([p('/Users/me/err.png why does this fail', 0), p('/code-review', 1)]);
+  assert.deepEqual([path.command, path.since], ['/code-review', 1], 'a prompt that starts with a path is not a command');
+  assert.equal(historyStage([p('/wrap', 0, 'data/wt-1')]), null);
+  assert.equal(historyStage([]), null);
+});
+
+test('shortAge says how long ago in a letter', () => {
+  const min = 60_000;
+  const ages = [0, 59_000, min, 59 * min, 60 * min, 23 * 60 * min + 59 * min, 24 * 60 * min, 72 * 60 * min].map((ms) => shortAge(NOW - ms, NOW));
+  assert.deepEqual(ages, ['now', 'now', '1m', '59m', '1h', '23h', '1d', '3d']);
+  assert.equal(shortAge(NOW + 5000, NOW), 'now', 'a clock put back');
 });
