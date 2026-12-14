@@ -265,10 +265,13 @@ export const PULLS_FRESH_FOR = 60_000;
 // it: the polls are a minute apart give or take, and at a minute every other
 // one would find the last read a few milliseconds too young.
 export const REF_STATES_FRESH_FOR = 30_000;
-// How many references one read of those states asks about, the newest first.
-// Past it a tag stays as it was -- a ceiling, so a Completed tab a year long is
-// not a hundred queries a minute.
-export const REF_STATES_MOST = 200;
+// How many references one read of those states asks about, and in how many
+// gh calls (a repository each, fifty numbers to a call), which are all that
+// run at once. The page asks only about the tags on screen, so fifty is a
+// screenful with room to spare; the calls are the GraphQL budget the PR pane's
+// polls share, and refStates hands back what did not fit for a read of its own.
+export const REF_STATES_MOST = 50;
+export const REF_STATES_CALLS = 4;
 
 /**
  * The PRs tab's orders, each a comparator over pullRow's fields; the

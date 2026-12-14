@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { debug } from './term.js';
 import { mentions, repoUrl, resolveRef, printable, blocks } from './public/tasks.js';
 import { filesProgress } from './public/filelist.js';
-import { refKey, REF_STATES_MOST } from './public/items.js';
+import { refKey, REF_STATES_MOST, REF_STATES_CALLS } from './public/items.js';
 
 // Every gh call and every git call comes through run(), so this is the whole
 // count. What it is for: two browser tabs each poll on their own timer against
@@ -1454,10 +1454,16 @@ export async function lookupRef(cwd, owner, repo, number) {
  *     with no NOT_FOUND to explain it: no entry at all for those numbers, so
  *     the pane keeps what it last knew, and the reason in `unchecked`.
  *
- * One call per repository per fifty numbers, all run together: fifty aliases
- * is what a query has been seen to carry here (withLinks), and a queue is
- * where someone lines up more than that. REF_STATES_MOST is the ceiling, and
- * `refs` is in the order to keep, so what falls off the end is the oldest.
+ * One call per repository per fifty numbers: fifty aliases is what a query
+ * has been seen to carry here (withLinks). Two ceilings keep it cheap, since
+ * the tags are a convenience and the GraphQL budget they spend is the one the
+ * PR pane's polls need: REF_STATES_MOST references, and REF_STATES_CALLS
+ * calls, which are all that run at once. `refs` is in the order to keep, so
+ * what falls off the end is what matters least. A reference past
+ * REF_STATES_MOST is dropped; one in a call past REF_STATES_CALLS comes back
+ * in `skipped`, by refKey, for the page to ask about in a read of its own --
+ * a queue about many repositories then takes several small reads, not one
+ * burst of a call each.
  * Never throws: a reference that names no repository, or a number that is no
  * safe positive integer (repoLinks says why), is not asked about.
  */
@@ -1473,7 +1479,8 @@ export async function refStates(cwd, refs) {
     const numbers = [...new Set(list.map((r) => r.number))];
     for (let at = 0; at < numbers.length; at += 50) calls.push({ where, owner, name, numbers: numbers.slice(at, at + 50) });
   }
-  await Promise.all(calls.map(async ({ where, owner, name, numbers }) => {
+  const skipped = calls.slice(REF_STATES_CALLS).flatMap(({ where, numbers }) => numbers.map((issue) => refKey({ repo: where, issue })));
+  await Promise.all(calls.slice(0, REF_STATES_CALLS).map(async ({ where, owner, name, numbers }) => {
     let out;
     let reason = 'GitHub answered, but not with a repository';
     try {
@@ -1501,7 +1508,7 @@ export async function refStates(cwd, refs) {
       else if (noRepo || gone.has(`repository/i${number}`)) states[key] = { missing: true };
     }
   }));
-  return { states, unchecked: reasons[0] ?? null };
+  return { states, unchecked: reasons[0] ?? null, skipped };
 }
 
 /** The `iN: { title, url, state, isDraft, stateReason, kind, updatedAt }`

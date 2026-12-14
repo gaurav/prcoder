@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { rollup, linkedIssues, linksFrom, parsePrUrl, run, issueNumber, lf, setViewed, listPrs, loadPr, prHeads, branchPrs, lookupPrs, ownPrs, SEARCH_EVERY, UNREAD_FOR, pickPr, lookupRef, issueLinks, refStates, createIssue, repoIssues, setIssueMilestone, pullRequestFor, repoMilestones, repoPulls, pullRow, MERGE_WORD, milestoneItems } from '../github.js';
 import { taskLines } from '../public/tasks.js';
+import { REF_STATES_MOST, REF_STATES_CALLS } from '../public/items.js';
 import { withGh, ghArgs, ghCalls, unix } from './stub-gh.js';
 
 test('check states collapse into passed, failed and pending', () => {
@@ -405,12 +406,13 @@ test('the states of a queue\'s references: read, missing, and keyed case-blind',
         'gaurav/prcoder#999999': { missing: true },
       },
       unchecked: null,
+      skipped: [],
     });
   });
   // A repository GitHub has none of: every number asked of it is missing.
   await withGh(answering(answers.repo, 1), async () => {
     assert.deepEqual(await refStates(os.tmpdir(), [ref('gaurav/nope', 1), ref('gaurav/nope', 2)]),
-      { states: { 'gaurav/nope#1': { missing: true }, 'gaurav/nope#2': { missing: true } }, unchecked: null });
+      { states: { 'gaurav/nope#1': { missing: true }, 'gaurav/nope#2': { missing: true } }, unchecked: null, skipped: [] });
   });
 });
 
@@ -419,7 +421,7 @@ test('the states of a queue\'s references: read, missing, and keyed case-blind',
 test('no answer about a reference is no entry for it, and a reason', { skip: unix }, async () => {
   const none = async (script) => withGh(() => script, () => refStates(os.tmpdir(), [ref('o/r', 1)]));
   assert.deepEqual(await none(`echo 'error connecting to api.github.com' >&2\nexit 1`),
-    { states: {}, unchecked: 'o/r: error connecting to api.github.com' });
+    { states: {}, unchecked: 'o/r: error connecting to api.github.com', skipped: [] });
   // JSON, but with no repository in it and no NOT_FOUND to say why.
   for (const out of ['{}', '{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}', '{"data":{"repository":null}}', '[]', '']) {
     const { states, unchecked } = await none(`cat <<'JSON'\n${out}\nJSON\nexit 1`);
@@ -428,25 +430,39 @@ test('no answer about a reference is no entry for it, and a reason', { skip: uni
   }
   // A null alias with no NOT_FOUND of its own is not known to be missing.
   const forbidden = `{"data":{"repository":{"i1":null}},"errors":[{"type":"FORBIDDEN","path":["repository","i1"]}]}`;
-  assert.deepEqual(await none(`cat <<'JSON'\n${forbidden}\nJSON\nexit 1`), { states: {}, unchecked: null });
+  assert.deepEqual(await none(`cat <<'JSON'\n${forbidden}\nJSON\nexit 1`), { states: {}, unchecked: null, skipped: [] });
 });
 
-test('references are asked about a repository at a time, fifty to a call, up to a ceiling', { skip: unix }, async () => {
+test('references are asked about a repository at a time, up to a ceiling', { skip: unix }, async () => {
   const numbersOf = (call) => [...call.find((a) => a.startsWith('query=')).matchAll(/\bi(\d+): /g)].map(([, n]) => Number(n));
-  const refs = [...Array.from({ length: 51 }, (_, i) => ref('o/r', i + 1)), ref('Other/Repo', 7), ref('o/r', 1)];
+  const refs = [...Array.from({ length: 30 }, (_, i) => ref('o/r', i + 1)), ref('Other/Repo', 7), ref('o/r', 1)];
   const { calls } = await ghCalls("echo '{}'", () => refStates(os.tmpdir(), refs));
   const byRepo = Map.groupBy(calls, (c) => c.find((a) => a.startsWith('repo=')));
-  assert.deepEqual(byRepo.get('repo=r').map((c) => numbersOf(c).length).sort(), [1, 50]);
+  // One call for the repository, its repeated number asked once.
+  assert.deepEqual(byRepo.get('repo=r').map((c) => numbersOf(c).length), [30]);
   assert.deepEqual(byRepo.get('repo=repo').map(numbersOf), [[7]]);
   // Owner and name go as variables, as lookupRef's do.
   for (const c of calls) assert.equal(c[c.findIndex((a) => a.startsWith('owner=')) - 1], '-f');
-  // 250 in, 200 asked about, the first 200.
-  const many = await ghCalls("echo '{}'", () => refStates(os.tmpdir(), Array.from({ length: 250 }, (_, i) => ref('o/r', i + 1))));
-  assert.deepEqual(many.calls.flatMap(numbersOf).sort((a, b) => a - b), Array.from({ length: 200 }, (_, i) => i + 1));
+  // 80 in, REF_STATES_MOST asked about, the first of them.
+  const many = await ghCalls("echo '{}'", () => refStates(os.tmpdir(), Array.from({ length: 80 }, (_, i) => ref('o/r', i + 1))));
+  assert.deepEqual(many.calls.flatMap(numbersOf).sort((a, b) => a - b), Array.from({ length: REF_STATES_MOST }, (_, i) => i + 1));
   // Nothing worth asking is no call: no repo, a repo that is not owner/name, no real number.
   const nothing = await ghCalls("echo '{}'", () => refStates(os.tmpdir(),
     [ref(null, 1), ref('just-a-name', 1), ref('o/r/x', 1), ref('o/r', 0), ref('o/r', 1e21), ref('o/r', 1.5), null]));
-  assert.deepEqual([nothing.out, nothing.calls], [{ states: {}, unchecked: null }, []]);
+  assert.deepEqual([nothing.out, nothing.calls], [{ states: {}, unchecked: null, skipped: [] }, []]);
+});
+
+// The review of #232: a call a repository, all at once, was a burst of up to
+// two hundred gh calls a read for a queue about many repositories, out of the
+// GraphQL budget the PR pane's polls need.
+test('one read makes at most REF_STATES_CALLS calls, and hands back the rest as skipped', { skip: unix }, async () => {
+  const repos = Array.from({ length: 10 }, (_, i) => `o/r${i}`);
+  const refs = repos.flatMap((repo) => [ref(repo, 1), ref(repo, 2)]);
+  const { calls, out } = await ghCalls("echo '{}'", () => refStates(os.tmpdir(), refs));
+  assert.equal(calls.length, REF_STATES_CALLS);
+  // The first repositories in the order given are the ones asked about.
+  assert.deepEqual(calls.map((c) => c.find((a) => a.startsWith('repo=')).slice(5)).sort(), repos.slice(0, REF_STATES_CALLS).map((r) => r.split('/')[1]));
+  assert.deepEqual(out.skipped, repos.slice(REF_STATES_CALLS).flatMap((repo) => [`${repo}#1`, `${repo}#2`]));
 });
 
 // The repository's open issues and milestones, as GitHub answered for
