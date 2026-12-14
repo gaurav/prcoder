@@ -1073,6 +1073,11 @@ main.diff-off #diff-wrap { display: none; }
 .fold.milestone > summary { padding: 1px 0; font: 400 12px/1.5 ui-sans-serif, system-ui, sans-serif; color: var(--dim); }
 .fold.milestone > summary:hover { color: var(--fg); }
 .fold.milestone > summary h3 { display: flex; gap: 6px; align-items: baseline; }
+/* The group's name, bold and a size up from the rest of its line, which
+   stays small and dim: at the line's 12px under rows of 15px, the milestones
+   were lost among the rows (2026-12-14). No milestone's is as bold as the
+   rest; its yellow `to triage` badge is what marks it. */
+.fold.milestone > summary .group-name { font-size: 14px; font-weight: 600; color: var(--fg); }
 /* The title is the way to the milestone on GitHub, so it looks like a link:
    in the line's dim it was one nobody found (2026-10-20). */
 .fold.milestone > summary a { color: var(--accent); text-decoration: none; }
@@ -1119,12 +1124,10 @@ main.diff-off #diff-wrap { display: none; }
 .milestone-pop thead th { color: var(--dim); }
 .milestone-pop tbody th { padding-left: 0; text-align: left; }
 /* No milestone, with anything on it: the untriaged, any of which could be
-   Critical, so it is drawn first and in the text's own colour rather than
-   the dim of the other lines, with a yellow badge -- the soon-due yellow, not
-   the overdue red, since nothing about it is late yet. */
-.fold.milestone.untriaged > summary { color: var(--fg); font-weight: 600; }
+   Critical, so it is drawn first, with a yellow badge -- the soon-due yellow,
+   not the overdue red, since nothing about it is late yet. */
 .fold.milestone > summary .triage {
-  font-weight: 400; color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, transparent);
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 18%, transparent);
   padding: 0 6px; border-radius: 9px;
 }
 .fold.milestone > .sec-body { padding: 0 0 4px 10px; }

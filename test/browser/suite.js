@@ -3708,17 +3708,21 @@ test('the Issues tab groups the repository\'s open issues by milestone in rank o
     'm:none|No milestone (1) to triage|open|1',
     'm:2|v0.1 (1) due 17 days ago|closed|1', 'm:1|v1.0 (1) 2 PRs 1 merged due 5 days ago|closed|1', 'm:4|Needed soon (0)|closed|0',
     'm:3|Not urgent (1)|closed|1']);
-  // No milestone is marked as the pile to triage: its line in the text's own
-  // colour, not the dim of a milestone's, with a badge.
+  // No milestone is marked as the pile to triage by its badge alone.
   assert.equal(await fresh.locator('[data-group="m:none"].untriaged summary .triage').textContent(), 'to triage');
-  const tint = (sel) => fresh.locator(sel).evaluate((e) => getComputedStyle(e).color);
-  assert.notEqual(await tint('[data-group="m:none"] summary'), await tint('[data-group="m:3"] summary'), 'brighter than a milestone line');
   assert.equal(await fresh.locator('#queue-body .fold.untriaged').count(), 1, 'and nothing else is');
+  // Every group's name, No milestone's too, is bold and larger than the rest
+  // of its line, so the groups stand out among the rows.
+  const face = async (sel) => [await styleOf(fresh, sel, 'font-weight'), await styleOf(fresh, sel, 'font-size')];
+  for (const g of ['m:none', 'm:3']) {
+    assert.deepEqual(await face(`[data-group="${g}"] summary .group-name`), ['600', '14px'], g);
+    assert.deepEqual(await face(`[data-group="${g}"] summary .count`), ['400', '12px'], g);
+  }
   // The count is a badge right after the title, then the pull requests open
   // on the milestone, the pie of what GitHub has merged or closed of all of
   // it, the pull requests merged, and the due date, in full on hover.
   const v1 = fresh.locator('[data-group="m:1"] summary h3');
-  assert.deepEqual(await v1.evaluate((e) => [...e.children].map((c) => c.className)), ['', 'count', 'other-kind', 'breakdown', 'merged', 'due overdue']);
+  assert.deepEqual(await v1.evaluate((e) => [...e.children].map((c) => c.className)), ['group-name', 'count', 'other-kind', 'breakdown', 'merged', 'due overdue']);
   assert.equal(await v1.locator('.count').textContent(), '1');
   assert.equal(await v1.locator('.count').getAttribute('title'), '1 open issue listed');
   // The pie is a button to the breakdown, its figure the tooltip.

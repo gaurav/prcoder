@@ -696,8 +696,8 @@ visit, and again on every visit, in groups you fold -- the
 repository's issues alone, since what the pull request on screen mentions is the PR #N tab's.
 First the issues on no milestone, ahead of every milestone: they are the untriaged, and one could belong at
 any level, `Critical` included, so they are the ones to sort first. While it holds any, its
-line is in the text's own colour rather than the dim of a milestone's, with a yellow *to triage*
-badge. Then one group per open milestone, in the order the owner's
+line has a yellow *to triage* badge. Each group's name is bold and a size up from the rest of its
+line, which is small and dim, so the groups stand out among the rows. Then one group per open milestone, in the order the owner's
 milestones are read ([MILESTONES.md](https://github.com/gaurav/milestones/blob/main/MILESTONES.md)):
 `Critical`, then releases and deadlines soonest first and the undated after them, then `Needed
 soon`, `Needed later`, `Not urgent` and `Upstream`, matched by name whatever their case. A closed milestone that an open issue is still on gets a group too,

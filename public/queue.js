@@ -864,7 +864,7 @@ function issueGroups() {
   // the pile to triage (untriaged in style.css).
   const group = (key, title, list, rows, extra = [], target) => {
     const d = fold({
-      className: target === null && list.length ? 'milestone untriaged' : 'milestone', dataset: { group: key }, title: [title, ' ', countBadge(list.length, 'issues', searching), ...extra.flatMap((e) => [' ', e])],
+      className: target === null && list.length ? 'milestone untriaged' : 'milestone', dataset: { group: key }, title: [h('span', { className: 'group-name' }, title), ' ', countBadge(list.length, 'issues', searching), ...extra.flatMap((e) => [' ', e])],
       ...state(key),
     }, list.length ? [h('ul', { className: 'items' }, ...rows)] : [h('p', { className: 'empty' }, 'no open issues')]);
     if (target !== undefined) dropTarget(d.querySelector('summary'), target);
@@ -1455,7 +1455,7 @@ function pullGroups() {
     const group = (key, title, list, extra, target) => {
       const d = fold({
         className: target === null && list.length ? 'milestone untriaged' : 'milestone', dataset: { group: key },
-        title: [title, ' ', countBadge(list.length, 'pull requests', searching), ...extra.flatMap((e) => [' ', e])],
+        title: [h('span', { className: 'group-name' }, title), ' ', countBadge(list.length, 'pull requests', searching), ...extra.flatMap((e) => [' ', e])],
         ...state(key),
       }, list.length ? [h('ul', { className: 'items' }, ...list.map((p) => pullRow(p)))] : [h('p', { className: 'empty' }, 'no open pull requests')]);
       if (target !== undefined) dropTarget(d.querySelector('summary'), target, PULL, movePull);
