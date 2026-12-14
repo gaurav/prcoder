@@ -57,7 +57,7 @@ cost already accepted.
 | Alt+N |                                 |                                |                                   | dead key: ˜        |
 | Alt+O |                                 | fast mode                      |                                   | ø                  |
 | Alt+P |                                 | model picker                   |                                   | π                  |
-| Alt+Q | add the selection to the queue  |                                |                                   | œ                  |
+| Alt+Q |                                 |                                |                                   | œ                  |
 | Alt+R | type the pull request's URL     |                                |                                   | ®                  |
 | Alt+S |                                 |                                | Firefox's History menu            | ß                  |
 | Alt+T |                                 | thinking on and off            | Firefox's Tools menu              | †                  |

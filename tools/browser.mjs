@@ -372,12 +372,18 @@ await page.locator('#queue').screenshot({ path: path.join(out, 'queue-pulls-stac
 await page.locator('#queue-body select.pull-group').selectOption('milestone');
 await page.keyboard.press('Alt+KeyG');
 await page.waitForTimeout(500);
-const openPull = page.locator('#queue-body .fold.milestone[open] .item.pull button.disclose').first();
-if (await openPull.count()) {
-  await openPull.click();
-  await page.waitForSelector('#queue-body .issue-body');
-  console.log('  opened:', JSON.stringify((await page.locator('#queue-body .issue-body').first().innerText()).slice(0, 80)),
-    '(want the description as rendered text, ending in Open on GitHub)');
+// A row's milestone chip opens the list a pick is made in. Opened and shut
+// with Escape, never picked from: a pick writes to GitHub.
+const chip = page.locator('#queue-body .fold.milestone[open] .item.pull .pull-ms').first();
+if (await chip.count()) {
+  console.log('  chip:  ', JSON.stringify(await chip.innerText()), '(want when its milestone is due, or its title, or No milestone)');
+  await chip.click();
+  const list = '.picker-pop[data-picker="pull-milestone"]';
+  await page.waitForSelector(`${list}:popover-open`);
+  console.log('  list:  ', (await page.locator(`${list} [role=option] .picker-text`).allInnerTexts()).join(' | '),
+    '(want No milestone and every open milestone, an issue\'s milestone first when the pull request closes one elsewhere)');
+  await page.screenshot({ path: path.join(out, 'queue-pulls-milestone.png') });
+  await page.keyboard.press('Escape');
 }
 await page.locator('#queue').screenshot({ path: path.join(out, 'queue-pulls.png') });
 
