@@ -1458,7 +1458,10 @@ export async function lookupRef(cwd, owner, repo, number) {
  * has been seen to carry here (withLinks). Two ceilings keep it cheap, since
  * the tags are a convenience and the GraphQL budget they spend is the one the
  * PR pane's polls need: REF_STATES_MOST references, and REF_STATES_CALLS
- * calls, which are all that run at once. `refs` is in the order to keep, so
+ * calls, which are all that run at once. One call costs a point of the
+ * 5,000 an hour whether it asks about one number or fifty (2026-12-14: add
+ * `rateLimit { cost }` to the query and run it with `gh api graphql` to see it
+ * again). `refs` is in the order to keep, so
  * what falls off the end is what matters least. A reference past
  * REF_STATES_MOST is dropped; one in a call past REF_STATES_CALLS comes back
  * in `skipped`, by refKey, for the page to ask about in a read of its own --
