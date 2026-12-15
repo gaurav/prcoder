@@ -677,6 +677,31 @@ of its line, in sight rather than on hover: the same checkout, disabled by uncom
 the same reason, and `here` in its place when it is the pull request on screen. One about another
 repo's pull request has none, since no checkout here reaches it, and nor does a Completed item.
 
+On Local and Completed the tag also says what state its issue or pull request is in on GitHub, so a
+list of pull requests being worked through shows which are finished without opening each. The
+colours are the PR pane's badge's: green for open, the badge's plain grey for a draft, purple for
+merged, red for closed without merging. An issue closed as completed is the purple too, since the
+work happened, and one closed as not planned or as a duplicate is red. Every state but open says
+its word in the tag as well, `PR #91 · merged`, and the tooltip has the longer form (`closed as
+not planned`). One GitHub no longer has says `not found on GitHub` in its tooltip and keeps the
+plain tag, as does one whose state has not been read. Nothing is ticked for you: a merged pull
+request can still leave something to do, so the tick stays yours.
+
+Most states cost nothing to get: the page already reads this repository's open pull requests (the
+PRs tab's listing, and the switcher's list the Stack tab draws from) and open issues (the Issues
+tab's), the mentions in the description, and the pull request on the PR pane and the branch's own,
+merged ones included, and a tag about any of those takes its state from there. An item just added
+is drawn in the state its lookup read. A tag still without one is asked about only while it is on
+screen, on Local or Completed, with the page visible: when a scroll or a visit to the tab brings it
+into view, and with the page's poll. A merged, closed or missing one is not asked about again until
+a reload, an open one or a draft every ten minutes (`REF_STATES_FRESH_FOR`), and a tag GitHub did
+not answer about every 30 seconds. A tag held open that a newer listing leaves out is asked about
+again the next time it is on screen. When GitHub does not answer, the tags keep what they last
+showed and nothing is said. The states are kept in the page and not in the queue file, so a reload
+starts with plain tags until the first reads land. The PR #N
+tab's mention tags take the same colours from the listing they already read (below), and the
+Deleted tab's tags say none.
+
 **Local** is the working list, and it drains as you move and finish things, so a session you
 finished tidily ends with it empty. Only Local is yours to reorder. **Completed** is what you ticked
 off and what you sent, most recently finished first, with a delete-all for clearing it out;
@@ -693,7 +718,8 @@ is the issues and pull requests the description mentions without closing, the mo
 updated on GitHub first, each drawn as the Issues tab draws a row -- a pull request's tag says `PR`,
 one in another repository is tagged with that repository's name, and one no longer open is dimmed
 and followed by its state, `· closed` or `· merged`; one that is one of this repository's open
-issues is the listing's own row, body, labels and all. *Closes* is the issues the pull request
+issues is the listing's own row, body, labels and all. A mention's tag is in its state's colour,
+as Local's are, with the state as its tooltip; the word stays after the title, where it was. *Closes* is the issues the pull request
 closes, dimmed, since they are what it answers. A fold with nothing in it is left out, and one you
 close stays closed until the page is reloaded. The tab's count is what the pull request still
 points at that is open: its unticked boxes and the mentions not known to be closed -- every mention

@@ -144,6 +144,18 @@ prints every row and the stack nested under each root, and drives the first row 
 link, a dirty tree disabling its Switch but not the link, and its Switch checking the PR out. A
 fault in a later row shows only in the printed list.
 
+**`node tools/queue-states.mjs [label]`** drives the states on the queue's tags against the real
+server and real GitHub, read-only, with a queue file of its own under `data/` (`PRCODER_QUEUE`), so
+it runs from any branch and leaves the working copy's queue alone. It checks the tags of references
+whose state cannot change -- a merged pull request, one closed as a draft, issues closed both ways,
+a number GitHub has none of -- and prints the ones that can. Thirty more items run the list past
+the pane, to check that the first read leaves out the tags below the fold and a scroll asks about
+them. It then waits out a poll on the Issues tab to see that no states are read there, and goes
+back to Local, where nothing is asked, so a run is a minute and a half. It prints what each read
+asked about. Run it for a change to
+`refStates`, `POST /api/queue/states` or how the pane asks: the browser suite mocks that route, and
+passed while this repository's own tags stayed plain on a first load.
+
 **`node tools/cli.mjs`** drives the terminal half in a real PTY, because the status block, the keys
 and the quit prompt all switch off when stdout is not a tty, which is what every other driver's
 server gets. It presses `t` and `f` with `PRCODER_TERMINAL` and `PRCODER_FILE_MANAGER` set to a
@@ -195,6 +207,10 @@ already up with `PRCODER_VERBOSE=2`, or a `browser.mjs` run is already printing 
   #147). A poll that reloads the pull request adds
   `loadPr`'s GraphQL calls on top, and a poll that searches adds the search's. `PRCODER_VERBOSE=2`
   prints the count on every poll, so a change that adds a call shows up.
+  The states on the queue's tags are not in that count: they are their own route, asked by the
+  page beside the poll while Local or Completed is showing, and cost one `gh api graphql` for
+  each repository the tab's items refer to, and one more for each fifty references past the
+  first fifty in a repository. With another tab up, or no referenced item, it is none.
   A branch's open pull requests, once found, are read by URL, one `gh pr view` each, from
   `.prcoder/prs.json` (`lookupPrs` in `github.js`), and held to the branch's push target (one
   `for-each-ref`), so the eight holds however many repositories the clone has. The one chosen for
@@ -253,7 +269,9 @@ Each unit test file says at its top what it pins. Two run the server itself:
 `test/api.test.js` over real HTTP in-process, including the `Origin` and `Host` refusals
 ([Security.md](Security.md)), and `test/queue-local.test.js` in a scratch directory with `gh` and
 `git` stubbed to fail, asserting that the routes which only read or rewrite the queue never reach
-either. Filing an item with ◎ is the one queue route that does, on purpose, and is not driven.
+either. Filing an item with ◎ reaches GitHub on purpose, and is not driven. So does the read of
+the states on the queue's tags, `POST /api/queue/states`, which the same file holds to one kind of
+`gh` call, no `git`, nothing at all for a queue with no reference in it, and an unchanged list.
 `test/api.test.js` also opens a real `/pty`, with settings `sessionArgs` refuses, so the claim is
 that it closes with 1008 before the spawn. The exit bar's "Start coding agent" and Quit are
 `test/browser/suite.js`'s, against a mock socket that closes the way an exiting agent does, or

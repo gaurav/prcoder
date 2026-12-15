@@ -46,6 +46,60 @@ export const refLabel = (i) => `${i.kind === 'pull' ? 'PR ' : ''}${i.repo ? `${i
 export const refClass = (kind) => (kind === 'pull' ? 'pull' : 'issue');
 
 /**
+ * What a reference's state is filed under, on the server that reads it and in
+ * the pane that draws it: `owner/name#N`, lower-cased, since GitHub's names are
+ * case-blind and an item stores the spelling it was typed or pasted with.
+ * `home` is the repo prcoder is in, which an item with no `repo` is about; null
+ * when neither is known, or the item is about nothing.
+ */
+export const refKey = (i, home) => {
+  const repo = i?.repo ?? home;
+  return repo && i?.issue ? `${String(repo).toLowerCase()}#${i.issue}` : null;
+};
+
+/**
+ * The one word for a pull request's state, wherever it is said: the PR pane's
+ * badge, a row of the Stack tab, a queue tag. `merged` and `closed` come
+ * before `draft`, because `isDraft` stays true on a pull request closed while
+ * it was one (#82 here), and that one is closed: read the other way round, as
+ * the badge once did, its head said `draft` for good. Null for a state that
+ * is none of GitHub's.
+ */
+export const stateWord = (s) => ({ MERGED: 'merged', CLOSED: 'closed', OPEN: s?.isDraft ? 'draft' : 'open' }[s?.state] ?? null);
+
+/**
+ * How a reference's state is drawn on a queue item's tag, from what linksFrom
+ * read: `cls` colours it, `word` is said inside it, `title` is its tooltip.
+ * Null for a state not read yet, which leaves the tag as it was.
+ *
+ * The colours are the PR pane's badge's, which are GitHub's: open green,
+ * merged purple, closed without merging red, and a draft the plain grey its
+ * badge has always been. `done` is the purple: a merged pull request and an
+ * issue closed as completed are both the work having happened, and red on an
+ * issue that was done would read as the opposite. An issue closed any other
+ * way -- not planned, a duplicate -- is red, as a pull request closed unmerged
+ * is.
+ *
+ * Open has no word: it is what a reference is until something happens, and a
+ * list of `· open` says nothing. Every other state says its word as well as
+ * showing its colour, since a colour alone is no use to someone who cannot
+ * tell the two apart (docs/Panes.md, on the sync light).
+ */
+export function refState(s) {
+  if (!s) return null;
+  if (s.missing) return { cls: '', word: '', title: 'not found on GitHub' };
+  const word = stateWord(s);
+  if (word === 'merged') return { cls: 'done', word, title: 'merged' };
+  if (word === 'closed') {
+    if (s.kind === 'pull') return { cls: 'closed', word, title: 'closed without merging' };
+    const why = { NOT_PLANNED: 'closed as not planned', DUPLICATE: 'closed as a duplicate' }[s.stateReason];
+    return why ? { cls: 'closed', word, title: why } : { cls: 'done', word, title: 'closed as completed' };
+  }
+  if (word === 'draft') return { cls: 'draft', word, title: 'draft' };
+  return word ? { cls: 'open', word: '', title: 'open' } : null;
+}
+
+/**
  * What ▶ types for an item: its text, and the link to the issue or pull
  * request it is about, unless the text already refers to that one -- an item
  * whose text is the title says nothing about which issue it came from, and
@@ -206,6 +260,39 @@ export const DUE_COMING = 14 * 86400_000;
 // `prcoder choose` prints it without asking. One rule for both, since both
 // read `.prcoder/pulls.json` and either may have written it.
 export const PULLS_FRESH_FOR = 60_000;
+// How long an open issue's or pull request's state on a queue tag is used
+// before a tag on screen asks GitHub again, and how long a tag with no state
+// waits between asks. A merged or closed one is not asked again while the
+// page is open (dueKeys). The retry is half the page's 60 s poll, not the
+// whole of it: the polls are a minute apart give or take, and at a minute
+// every other one would find the last ask a few milliseconds too young.
+export const REF_STATES_FRESH_FOR = 10 * 60_000;
+export const REF_STATES_RETRY = 30_000;
+
+/**
+ * Which of `keys` (the refKeys of the tags on screen) to ask GitHub about at
+ * `now`, given the `states` on hand (refKey to `{ state, at }`, or
+ * `{ missing }`) and when each key was last `asked` (refKey to ms): one with
+ * no state, or open and read REF_STATES_FRESH_FOR ago or more, unless asked
+ * within REF_STATES_RETRY. Never one merged, closed or missing: the tags are
+ * a convenience, and asking about what will not change again is spending the
+ * GraphQL budget the PR pane needs for nothing. A reload asks afresh.
+ */
+export function dueKeys(keys, states, asked, now) {
+  return [...new Set(keys)].filter((key) => {
+    if (now - (asked.get(key) ?? -Infinity) < REF_STATES_RETRY) return false;
+    const s = states.get(key);
+    if (!s) return true;
+    return s.state === 'OPEN' && now - (s.at ?? 0) >= REF_STATES_FRESH_FOR;
+  });
+}
+// How many references one read of those states asks about, and in how many
+// gh calls (a repository each, fifty numbers to a call), which are all that
+// run at once. The page asks only about the tags on screen, so fifty is a
+// screenful with room to spare; the calls are the GraphQL budget the PR pane's
+// polls share, and refStates hands back what did not fit for a read of its own.
+export const REF_STATES_MOST = 50;
+export const REF_STATES_CALLS = 4;
 
 /**
  * The PRs tab's orders, each a comparator over pullRow's fields; the
