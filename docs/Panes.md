@@ -546,7 +546,8 @@ all one hunk, or wholly added or deleted, has no *Outline*.
 In such a diff each hunk's `@@` line stays at the top of the pane while its hunk scrolls under it,
 so the function being read is still named a screen into it. It stays put when the diff is scrolled
 sideways too, and is always one line, *Wrap* or not: one too long for the pane is cut short with an
-ellipsis, and its tooltip has the whole of it. Alt+= scrolls to the next hunk, and
+ellipsis, and its tooltip has the whole of it. It is a band tinted blue, with no line above or below
+it, so that a grey line across the column is always the edge of a pane. Alt+= scrolls to the next hunk, and
 Alt+- to the start of the one being read and then to the one before; both stop at the ends, and
 neither needs the list open.
 

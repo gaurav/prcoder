@@ -995,20 +995,26 @@ main.diff-off :is(#diff-wrap, #diff-outline-show) { display: none; }
    while its hunk scrolls under it, so the function being read is still named
    a screen into it, as an editor pins the enclosing scope. Every header is
    pinned at the same place and a later one is drawn over an earlier, so the
-   one showing is the hunk the top of the body is in. The gap above it is
-   padding here, not the margin: a pinned row's margin would be a strip of
-   the scrolling lines showing over it. So would the body's own padding, which
-   a pinned row is measured from the inside of: hence the negative top.
+   one showing is the hunk the top of the body is in. The 4px gap is padding
+   here, half on each side to centre the text in its band, not the margin: a
+   pinned row's margin would be a strip of the scrolling lines showing over it.
+   So would the body's own padding, which a pinned row is measured from the
+   inside of: hence the negative top.
    Every header is the same box, one line high and as wide as the pane, because
    covering the earlier ones and the code is all that hides them: one that
    wrapped would show its second line under the next, and one as wide as its
    text would leave code showing beside it once the body is scrolled sideways,
    which is also what `left` is for. A long one is cut with an ellipsis, under
-   Wrap too (hence the #diff, to outrank its rule); its title has it whole. */
+   Wrap too (hence the #diff, to outrank its rule); its title has it whole.
+   A tint marks it, not a --line rule: a rule across the column is where a pane
+   starts or ends, and with one under it this read as a pane's title bar, with
+   the coding agent expected next. A rule above is no better, being a gutter
+   and the bar under it. The tint is mixed into --panel, not transparent, since
+   the code scrolls by underneath. */
 #diff .dl.head {
-  position: sticky; top: calc(-1 * var(--pad)); left: 0; z-index: 1; margin-top: 0; padding-top: 4px;
+  position: sticky; top: calc(-1 * var(--pad)); left: 0; z-index: 1; margin-top: 0; padding-block: 2px;
   width: auto; white-space: pre; overflow: hidden; text-overflow: ellipsis;
-  background: var(--panel); box-shadow: 0 1px 0 var(--line);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
 }
 /* Token colours for a highlighted NEW file (highlightLines in diff.js). The
    classes are prcoder's own `tok-` names, not Prism's, so nothing else on the
