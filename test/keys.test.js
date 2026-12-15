@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { keyLabel, keyName, typesAscii } from '../public/keys.js';
+import { keyLabel, keyName, typesSymbol } from '../public/keys.js';
 
 // The shortcut sheet shows a binding's name as the reader's keyboard has it:
 // the key, not the code, and on a Mac the Option symbol, since that is what
@@ -26,12 +26,18 @@ test('a label round-trips the name a keydown binds under', () => {
   assert.equal(keyLabel(keyName(e)), 'Alt+X');
 });
 
-// On a Mac, bindKeys leaves a terminal press that types ASCII to the agent:
-// Option and the key right of P types [ on an Italian Mac, and code needs it.
-// What a US Mac types there, and a dead key, are still the shortcut's.
-test('a press that types ASCII is told apart from one that types something else', () => {
-  for (const key of ['[', ']', '@', '#', ' ']) assert.equal(typesAscii({ key }), true, key);
-  for (const key of ['“', '‘', '«', '©', 'Dead', 'Enter', 'ArrowUp']) assert.equal(typesAscii({ key }), false, key);
+// On a Mac, bindKeys leaves a terminal press that types an ASCII symbol to
+// the agent: Option and the key right of P types [ on an Italian Mac, and
+// code needs it. What a US Mac types there, and a dead key, are still the
+// shortcut's, and so is a Latin letter, which Option types on a Serbian or
+// Korean Mac, and a symbol the key types without Option too, as / on a Greek
+// Mac (typesSymbol says why).
+test('a press that types an ASCII symbol is told apart from one that types something else', () => {
+  for (const key of ['[', ']', '\\', '@', '#', '|', '~', '/', '{', '`']) assert.equal(typesSymbol({ key }), true, key);
+  for (const key of ['m', 'g', 'Q', '3', ' ', '“', '‘', '«', '©', 'Dead', 'Enter', 'ArrowUp']) assert.equal(typesSymbol({ key }), false, key);
+  assert.equal(typesSymbol({ key: '[' }, 'è'), true, 'Italian: Option gave a bracket the key does not type');
+  assert.equal(typesSymbol({ key: '/' }, 'め'), true, 'Kana: Option+/ may be the layout\'s /');
+  assert.equal(typesSymbol({ key: '/' }, '/'), false, 'Greek: Option added nothing');
 });
 
 // docs/Keys.md is the map of every Alt key and what holds it, and this keeps

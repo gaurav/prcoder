@@ -130,9 +130,11 @@ Two rules for them, and for any script after them:
   `--no-history` turns the column off.
 
   `tools/tui-probe.mjs` breaks both on purpose: what it checks is the real
-  agent's screen, which needs your login. It starts no server, kills its one
-  session, never presses Enter, and prints the screen only with `--screen`.
-  Keep it that way rather than stubbing it.
+  agent's mouse reporting and copy, which needs your login. It starts no
+  server, kills its one session, never presses Enter, and prints the screen
+  only with `--screen`. Its drag and double-click put its own line, then a word of it, on the
+  clipboard. Keep it
+  that way rather than stubbing it.
 - **No writes you do not undo.** The queue is safe. By default it writes only
   `.prcoder/`, which is gitignored and needs no cleanup, and `browser.mjs`
   leaves even that alone: it runs with `--queue data/browser-queue.json`, in the
@@ -148,8 +150,9 @@ Two rules for them, and for any script after them:
   without a write, send a number the picker never listed: it is refused
   before gh. Filing a queue item with ◎
   writes to GitHub too, and one-way: putting the queue back does not close the
-  issue. Dropping an Issues or PRs row on a milestone line, or Move in
-  its opened row, sets that milestone on GitHub, so route `/api/issue/milestone`
+  issue. Dropping an Issues or PRs row on a milestone line, Move in
+  an opened issue row, or a pick in the list a PRs row's milestone chip opens
+  (opening the list writes nothing), sets that milestone on GitHub, so route `/api/issue/milestone`
   and `/api/pull/milestone` in a driver unless a real move is the point, and put
   a real one back. Snapshot the body with `gh pr view <n> --json body -q
   .body` before, and diff after. Opening and closing a description's sections

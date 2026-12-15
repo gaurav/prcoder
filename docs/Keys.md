@@ -22,10 +22,14 @@ agent does not get the key. So a key costs whatever else would have had it:
 The Mac column is a US keyboard's. Other layouts are noted where the loss is a character a
 language or a prompt needs: Option+L types @ on a German Mac, Option+3 types # on a UK one, and
 the Polish Pro layout types its own letters with Option (ą ć ł ś ź ż and others). Where what a
-Mac types is ASCII, the shortcut gives it up in the terminal: `bindKeys` leaves such a press to
-the agent, so on an Italian or Spanish Mac, which types [ and ] with Option and the two keys right
-of P, Alt+[ and Alt+] type brackets there and switch the queue's tab only from the rest of the
-page. A non-ASCII character is still taken, so it is still a cost to weigh.
+Mac types is an ASCII symbol, the shortcut gives it up in the terminal: `bindKeys` leaves such a
+press to the agent, so on an Italian or Spanish Mac, which types [ and ] with Option and the two
+keys right of P, Alt+[ and Alt+] type brackets there and switch the queue's tab only from the rest
+of the page. A symbol the key types without Option too (/ on a Greek Mac) stays the shortcut's,
+but only in Chromium, the one browser that says what a key types alone (#250). A non-ASCII character is still taken, so it is still a cost to weigh, and so is an
+ASCII letter or digit, which many non-Latin Macs type with Option (`typesSymbol` in
+`public/keys.js` says why). `swift tools/option-layer.swift` prints, for every layout the Mac has,
+what each key types with and without Option.
 
 Claude Code's column was read from 2.1.341's default key bindings (`/keybindings`, or
 [the docs](https://code.claude.com/docs/en/keybindings)), plus the word-editing keys its prompt
@@ -54,7 +58,7 @@ cost already accepted.
 | Alt+N |                                 |                                |                                   | dead key: ˜        |
 | Alt+O |                                 | fast mode                      |                                   | ø                  |
 | Alt+P |                                 | model picker                   |                                   | π                  |
-| Alt+Q | add the selection to the queue  |                                |                                   | œ                  |
+| Alt+Q |                                 |                                |                                   | œ                  |
 | Alt+R | type the pull request's URL     |                                |                                   | ®                  |
 | Alt+S |                                 |                                | Firefox's History menu            | ß                  |
 | Alt+T |                                 | thinking on and off            | Firefox's Tools menu              | †                  |

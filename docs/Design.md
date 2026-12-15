@@ -47,8 +47,8 @@ into prcoder is [#21](https://github.com/gaurav/prcoder/issues/21)'s question.
 marks it viewed, creating a pull request pushes the branch and opens GitHub's compare page, the
 milestone viewer's button moves the pull request on screen to the milestone being looked at, and
 dropping an issue on a milestone group in the Issues tab -- or choosing one in its opened row and
-clicking Move -- sets that issue's milestone, and a drop or a pick in the PRs tab does the
-same for a pull request, which is triage and not an edit: nothing in prcoder changes what an issue
+clicking Move -- sets that issue's milestone, and a drop in the PRs tab, or a pick in the list a
+row's milestone chip opens, does the same for a pull request, which is triage and not an edit: nothing in prcoder changes what an issue
 or a pull request says, and no milestone is ever made, renamed or closed from here. None
 of them writes a description.
 
@@ -112,7 +112,19 @@ that a dropdown was open from the focus, and to hold the options (the switcher) 
 around the one focused node (`replaceKeeping`, gone with them).
 
 A `<select>` stays where a change only redraws, as the PRs tab's order and grouping, or
-where a button beside it does the writing, as a queue row's milestone and **Move**.
+where a button beside it does the writing, as an opened issue row's milestone and **Move**.
+
+A PRs row's milestone is a picker on its title line, and a pick there writes with no step after
+it. The row used to open to a select and Move, with a second Switch and an Open on GitHub beside
+them; the last two repeated the row's own Switch and its `PR #N` chip, so the opened row was one
+control behind a click, and the only place a row said which milestone it was on outside the
+by-milestone grouping. A step to confirm the pick (`Move to v1.2? Yes`) was considered, to
+guard against a stray arrow key, and left out: that is the guard the picker already is, since its
+closed button only opens and nothing in the open list is chosen but by Enter or a click. The
+chip says only `due in 3 days` under a group's line and the milestone's title elsewhere, because
+the title is the long part and the group has said it; an undated milestone's chip is its title
+in both, since a bare `move` did not say what the chip was. An issue's row keeps its select: it
+opens anyway, to the body, and has room for both.
 
 ## One milestone, in the order to work it
 
@@ -185,13 +197,16 @@ terminal answers by itself, and nothing Claude drew is looked at. Anything that 
 off limits — which is why the third state, "stopped to ask you something", is issue #51 and not a
 match against the prompt box.
 
-The one thing read back out of the pane is a selection the user drew there, for the queue's ⤓
-(`fromTerminal` in [`public/items.js`](../public/items.js)): xterm's own `getSelection()`, on a
-click or a key, and only the characters selected. Nothing is scanned for it, and the one shape of
-the TUI it assumes is the prompt marker (`❯ `, `> ` before) a triple-click on the prompt line takes
-along, which it drops. The need was a half-written prompt to park before doing something else in
-the session, which the history below cannot give: Claude Code writes a prompt there when it is
-sent, not while it is typed.
+Nothing in the pane is read back to be acted on either. Two things read xterm's buffer, and neither
+interprets it: a link's confirm prompt quotes the row the link is drawn on (`linkHandler` in
+`app.js`), and a selection the user drew goes to the clipboard when the mouse button comes up, as
+a terminal's copy-on-select would. A half-written prompt to park before doing something else in the
+session is the one need for more, which the history below cannot meet, since Claude Code writes a
+prompt there when it is sent, not while it is typed. But a drag in the pane puts it on the clipboard
+-- Claude Code copies its own drag, and the page copies xterm's -- so a paste into the queue's
+input parks it at the cost of one key, and a button that took the selection into the queue would
+cost a guess at the TUI's shapes -- its prompt marker, the gutter a wrapped line sits in -- to save
+that key.
 
 **One prcoder is one working copy, and several working copies are several prcoders.** "Multi-session
 and worktree management" stood in the list above until 2026-11-14, and half of it still does: one

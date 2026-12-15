@@ -40,16 +40,19 @@ pane to get a button.
 
 ## A choice that acts at once is a `picker`, not a `<select>`
 
-`picker()` in `picker.js` is the PR pane's switcher, its worktree line and
-the milestone viewer's choice of milestone: a
+`picker()` in `picker.js` is the PR pane's switcher, its worktree line, the
+milestone viewer's choice of milestone and the PRs tab's milestone chips: a
 button that opens a searchable list, where only Enter or a click in the open
 list picks. A native `<select>` acts on `change`, and a closed one changes on
 a bare arrow (Linux and Windows) or a letter (everywhere), so one whose change
 is a checkout or a write to GitHub does that for a key on its way to the
 terminal (#188). A `<select>` is still right where a change only redraws (the
 PRs tab's sort and grouping) or where a button beside it does the writing
-(the queue rows' milestone and **Move**). Call `picker()` on every redraw: it
-keeps its list by id, on `<body>`, so the redraw does not shut it.
+(an opened issue row's milestone and **Move**). Call `picker()` on every redraw: it
+keeps its list by id, on `<body>`, so the redraw does not shut it. That list
+is never removed, so rows that each need one share a picker: the row pressed
+last calls `picker()`, and the others draw `pickerFace()`, the same button
+with nothing behind it (`pullMilestone` in `queue.js`).
 
 ## Keyboard shortcuts go through `keys.js`
 
@@ -61,9 +64,10 @@ nothing fires behind a modal dialog such as the shortcut sheet. The
 terminal is typing too, except that a binding's `terminal()` says when the
 key would do something there -- a file open, files to step through -- and
 then it fires from the terminal and the agent does not get the key; when it
-says no, the agent does. On a Mac the agent also gets a key that types ASCII
-with Option on the reader's layout (an Italian Mac's [), whatever `terminal()`
-says. Every binding in the table has one, and a new one
+says no, the agent does. On a Mac the agent also gets a key that types an
+ASCII symbol with Option on the reader's layout (an Italian Mac's [), whatever
+`terminal()` says; a Latin letter is still the shortcut's, and so, in Chromium,
+is a symbol the key types without Option too (a Greek Mac's /). Every binding in the table has one, and a new one
 should: the loop the keys serve ends in the terminal. A keydown listener
 beside the thing it drives would have to repeat all of this. Each binding
 carries a `label`, which is its row on the shortcut sheet (Alt+/), and, where it
