@@ -5569,6 +5569,19 @@ test('a pinned header covers the pane\'s width and the headers before it', { ski
   await fresh.keyboard.press('Alt+Equal');
   assert.deepEqual(await drawn(), [1, 1, '-a'], 'and is covered by the second');
   assert.ok((await fresh.getAttribute('#diff-body .dl.head', 'title')).endsWith(long), 'its title has all of it');
+
+  // elementFromPoint does not see through a row, so what it is painted with is
+  // checked on its own: a tint with any alpha would show the code under it. And
+  // no rule under it, which is how the panes' own bars end. Alpha is read off a
+  // pixel, since the engines write a color-mix() out differently.
+  const paint = await fresh.$eval('#diff-body .dl.head', (el) => {
+    const { backgroundColor, boxShadow, borderBottomWidth } = getComputedStyle(el);
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    return { alpha: ctx.getImageData(0, 0, 1, 1).data[3], boxShadow, borderBottomWidth };
+  });
+  assert.deepEqual(paint, { alpha: 255, boxShadow: 'none', borderBottomWidth: '0px' });
   await fresh.close();
 });
 
