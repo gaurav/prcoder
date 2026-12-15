@@ -541,12 +541,14 @@ runs down the pane's right edge for every file until its ✕ hides it again. It 
 cuts a label too long for that short with an ellipsis; drag its left edge to change that.
 
 In such a diff each hunk's `@@` line stays at the top of the pane while its hunk scrolls under it,
-so the function being read is still named a screen into it. Alt+= scrolls to the next hunk, and
+so the function being read is still named a screen into it. It stays put when the diff is scrolled
+sideways too, and is always one line, *Wrap* or not: one too long for the pane is cut short with an
+ellipsis, and its tooltip has the whole of it. Alt+= scrolls to the next hunk, and
 Alt+- to the start of the one being read and then to the one before; both stop at the ends, and
 neither needs the outline open.
 
 A line longer than the pane runs off its right edge and scrolls sideways, until *Wrap* in the header
-is pressed (it fills in while pressed): then every line folds at the pane's edge, and the folded part is indented two characters
+is pressed (it fills in while pressed): then every line but those pinned `@@` ones folds at the pane's edge, and the folded part is indented two characters
 so the left column still reads as the start of each line. It is off for every file until pressed,
 Markdown and plain text included -- prcoder could guess from the extension, but a setting that
 turned itself on and off by file would read as the pane changing its mind, and it is one press.

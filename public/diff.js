@@ -471,7 +471,8 @@ export async function openDiff(f, onViewed = setViewed) {
   // Only where there is an outline: one hunk's header says nothing the bar
   // does not, and a whole file has none.
   heads = hunks.map((k) => rows[k.at]);
-  heads.forEach((head) => head.classList.add('head'));
+  // style.css cuts a header at the pane's edge, so its title has the whole of it.
+  heads.forEach((head) => { head.classList.add('head'); head.title = head.textContent; });
   countHunks(hunks.length);
 }
 

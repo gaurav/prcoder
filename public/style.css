@@ -1033,9 +1033,16 @@ main.diff-off #diff-wrap { display: none; }
    one showing is the hunk the top of the body is in. The gap above it is
    padding here, not the margin: a pinned row's margin would be a strip of
    the scrolling lines showing over it. So would the body's own padding, which
-   a pinned row is measured from the inside of: hence the negative top. */
-.dl.head {
-  position: sticky; top: calc(-1 * var(--pad)); z-index: 1; margin-top: 0; padding-top: 4px;
+   a pinned row is measured from the inside of: hence the negative top.
+   Every header is the same box, one line high and as wide as the pane, because
+   covering the earlier ones and the code is all that hides them: one that
+   wrapped would show its second line under the next, and one as wide as its
+   text would leave code showing beside it once the body is scrolled sideways,
+   which is also what `left` is for. A long one is cut with an ellipsis, under
+   Wrap too (hence the #diff, to outrank its rule); its title has it whole. */
+#diff .dl.head {
+  position: sticky; top: calc(-1 * var(--pad)); left: 0; z-index: 1; margin-top: 0; padding-top: 4px;
+  width: auto; white-space: pre; overflow: hidden; text-overflow: ellipsis;
   background: var(--panel); box-shadow: 0 1px 0 var(--line);
 }
 /* Token colours for a highlighted NEW file (highlightLines in diff.js). The

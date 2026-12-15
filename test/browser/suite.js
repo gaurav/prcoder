@@ -5521,6 +5521,57 @@ test('a hunk\'s header stays at the top of its hunk, and Alt+= and Alt+- step th
   await fresh.close();
 });
 
+// Pinned headers hide each other, and the code, only by covering them. So a
+// header longer than the pane stays one line under Wrap, or its second line
+// shows under the next hunk's; and it stays across the pane when a long line
+// is scrolled sideways, or the code shows beside it.
+test('a pinned header covers the pane\'s width and the headers before it', { skip }, async () => {
+  const fresh = await newPage();
+  const long = `function aLongName(${'anArgument, '.repeat(40)})`;
+  const wide = 'x'.repeat(600);
+  const filler = Array.from({ length: 80 }, (_, i) => ` line ${i} ${wide}`).join('\n');
+  const patch = [long, 'second'].map((name, i) => `@@ -${i * 100 + 1},81 +${i * 100 + 1},81 @@ ${name}\n-a${wide}\n+b${wide}\n${filler}`).join('\n');
+  await fresh.route('**/api/diff', (r) => r.fulfill({ json: { path: r.request().postDataJSON().path, patch } }));
+  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
+  await fresh.locator('.file[data-path="evil.js"] .path').click();
+  await fresh.waitForSelector('#diff-body .dl.head');
+  // What is drawn at the body's top left and top right, and just under the
+  // second header: the index of the header there, or the row's own text.
+  const drawn = () => fresh.evaluate(() => {
+    const body = document.getElementById('diff-body');
+    const heads = [...document.querySelectorAll('#diff-body .dl.head')];
+    const { left, top } = body.getBoundingClientRect();
+    const at = (x, y) => {
+      const row = document.elementFromPoint(left + x, top + y)?.closest('.dl');
+      return heads.includes(row) ? heads.indexOf(row) : row?.textContent.slice(0, 2);
+    };
+    return [at(4, 8), at(body.clientWidth - 4, 8), at(4, heads[1].offsetHeight + 6)];
+  });
+  const heights = () => fresh.$$eval('#diff-body .dl.head', (els) => els.map((el) => el.offsetHeight));
+
+  // Unwrapped, at both ends of a sideways scroll longer than the pane.
+  for (const end of [false, true]) {
+    const moved = await fresh.$eval('#diff-body', (el, right) => {
+      el.scrollTop = 600;
+      el.scrollLeft = right ? el.scrollWidth : 0;
+      return el.scrollLeft > el.clientWidth;
+    }, end);
+    assert.equal(moved, end, 'scrolled further than the pane is wide');
+    assert.deepEqual((await drawn()).slice(0, 2), [0, 0], `the first header is across the pane, ${end ? 'scrolled' : 'not scrolled'} sideways`);
+    await fresh.keyboard.press('Alt+Equal');
+    assert.deepEqual(await drawn(), [1, 1, '-a'], 'and the second covers it');
+  }
+
+  await fresh.click('#diff-wrap');
+  const [first, second] = await heights();
+  assert.equal(first, second, 'wrapped, a long header is still one line');
+  await fresh.$eval('#diff-body', (el) => { el.scrollTop = 600; });
+  await fresh.keyboard.press('Alt+Equal');
+  assert.deepEqual(await drawn(), [1, 1, '-a'], 'and is covered by the second');
+  assert.ok((await fresh.getAttribute('#diff-body .dl.head', 'title')).endsWith(long), 'its title has all of it');
+  await fresh.close();
+});
+
 // A diff just opened shows its first hunk a few pixels down, under the body's
 // padding and, in a renamed file, the old name. The first Alt+= has to leave
 // that hunk, not scroll those pixels to it.
