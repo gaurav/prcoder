@@ -48,7 +48,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { server } from '../../server.js';
 import { bucket } from '../../files.js';
 import { rollup } from '../../github.js';
-import { firefoxEnv } from '../../tools/driver.mjs';
+import { firefoxEnv, pinPlatform } from '../../tools/driver.mjs';
 import { QUIT_CODE } from '../../public/ui.js';
 
 // If a socket ever gets past the mock, the in-process server spawns this (read
@@ -231,9 +231,18 @@ const posted = [];
 // null for one without: whoami then says there is none to read, so no column
 // is drawn and no last-prompt notice put up, which is what every other test
 // here expects of a first open.
+// `platform` is the navigator.platform the page reads, and it is Linux unless
+// a test is about a Mac, so a run on a Mac does what CI's does. Two things
+// hang on it. xterm on a Mac leaves Alt+key to the browser, which under
+// Playwright types nothing, so a test could not tell a key the agent got from
+// one it lost; on Linux it sends ESC m for Alt+M on the keydown. And
+// Playwright's Alt+key arrives as the key's own character, `m` or `]`, and
+// on a Mac `]` is Option typing an ASCII symbol, which bindKeys leaves to the
+// agent (pinPlatform in tools/driver.mjs).
 async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', below = null, pty = () => {},
-  whoami = { model: '', effort: '' }, folds = null, init = null, clock = false, history = null, worktrees = [] } = {}) {
+  whoami = { model: '', effort: '' }, folds = null, init = null, clock = false, history = null, worktrees = [], platform = 'Linux x86_64' } = {}) {
   const p = await browser.newPage();
+  await p.addInitScript(pinPlatform, platform);
   if (init) await p.addInitScript(init);
   if (clock) await p.clock.install(clock === true ? undefined : { time: clock });
   if (folds) {
@@ -414,6 +423,122 @@ test('the queue\'s PR #N tab names each box by its line, and its ▶ types the l
   for (let i = 0; !typed.length && i < 100; i++) await new Promise((r) => setTimeout(r, 50));
   assert.deepEqual(typed, ['first task']);
   assert.equal(await box.isChecked(), false);
+  await fresh.close();
+});
+
+// Alt+[, ] and \ press the queue's Local, PRs and Issues tabs, from the page
+// and from the terminal alike, and the agent gets none of them: not ESC [,
+// which it would read as the start of a control sequence. The focus stays
+// where it was, so the prompt being typed is not left.
+test('Alt+[, Alt+] and Alt+\\ switch the queue\'s tab, from the terminal too', { skip }, async () => {
+  const { fresh, typed } = await agentPage();
+  const on = (name) => fresh.waitForSelector(`#queue-body .tab.on[data-tab="${name}"]`);
+  await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+BracketRight');
+  await on('pulls');
+  await fresh.keyboard.press('Alt+Backslash');
+  await on('issues');
+  await fresh.keyboard.press('Alt+BracketLeft');
+  await on('local');
+  assert.equal(await fresh.evaluate(() => !!document.activeElement?.closest('#term-host')), true, 'focus still in the terminal');
+  await settle(fresh);
+  assert.deepEqual(typed(), [], 'the agent got none of the three');
+  await fresh.locator('#term-host textarea').evaluate((t) => t.blur());
+  await fresh.keyboard.press('Alt+Backslash');
+  await on('issues');
+  await fresh.close();
+});
+
+// The same tab key twice in quick succession folds the diff and the coding
+// agent pane, the one way to fold both, so the queue has the column. One
+// press folds nothing, two different keys fold nothing, and the second press
+// does not click the tab again, which would reload it.
+//
+// The double press is Alt+\, a key not pressed before it, with the page's
+// clock held still across the two presses. Each press is a round trip to the
+// page, and two of them on a loaded CI runner can take longer than AGAIN_MS,
+// which would make the second press a first one. Alt+[ again would race the
+// other way: on a fast machine it lands within AGAIN_MS of the Alt+[ before
+// it, and one press folds.
+test('a queue tab\'s key pressed twice folds the diff and the coding agent pane', { skip }, async () => {
+  const { fresh, typed } = await agentPage();
+  const off = () => fresh.$eval('main', (m) => ['diff', 'term', 'queue'].filter((p) => m.classList.contains(`${p}-off`)));
+  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
+  await fresh.locator('.file[data-path="app.tsx"] .path').click();
+  await fresh.waitForSelector('#diff-body .dl');
+  await fresh.evaluate(() => {
+    window.tabClicks = 0;
+    document.querySelector('#queue-body').addEventListener('click', (e) => { if (e.target.closest('.tab')) window.tabClicks++; }, true);
+  });
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+BracketRight');
+  await fresh.keyboard.press('Alt+BracketLeft');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="local"]');
+  assert.deepEqual(await off(), [], 'two different keys are two switches');
+  assert.equal(await fresh.evaluate(() => window.tabClicks), 2);
+  await fresh.evaluate(() => {
+    const now = performance.now();
+    performance.now = () => now;   // an own property, over Performance.prototype's
+  });
+  await fresh.keyboard.press('Alt+Backslash');
+  await fresh.keyboard.press('Alt+Backslash');
+  await fresh.evaluate(() => { delete performance.now; });
+  await fresh.waitForFunction(() => ['diff-off', 'term-off'].every((c) => document.querySelector('main').classList.contains(c)));
+  assert.deepEqual(await off(), ['diff', 'term']);
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="issues"]');
+  assert.equal(await fresh.evaluate(() => window.tabClicks), 3, 'the second press does not reload the tab');
+  assert.equal(await fresh.evaluate(() => document.activeElement?.id), 'term-fold', 'the focus is on the ▼ that brings the terminal back');
+  await settle(fresh);
+  assert.deepEqual(await off(), ['diff', 'term'], 'and nothing unfolds either one');
+  assert.deepEqual(typed(), [], 'the agent got none of it');
+  await fresh.keyboard.press('Alt+KeyG');
+  await fresh.waitForFunction(() => !document.querySelector('main').classList.contains('term-off'));
+  await fresh.close();
+});
+
+// A navigator.keyboard whose layout map says what each key types without
+// Option, as Chromium's does, for a test to choose the layout. bindKeys reads
+// it before the first press.
+const layoutMap = (keys) => `Object.defineProperty(Navigator.prototype, 'keyboard', { configurable: true,
+  get: () => ({ getLayoutMap: async () => new Map(${JSON.stringify(Object.entries(keys))}) }) });`;
+
+// On a Mac whose layout types [ and ] with Option, as an Italian or Spanish
+// one does, the terminal keeps them: Alt+] there is a bracket for the prompt,
+// not a tab switch. Playwright's Alt+] arrives as `]`, which is that press
+// on a page that reads a Mac's platform, and the key right of P types + alone
+// on an Italian Mac. From anywhere else on the page it still switches the tab.
+test('Alt+] that types ] on a Mac goes to the agent, and switches the tab only outside the terminal', { skip }, async () => {
+  const fresh = await newPage({ platform: 'MacIntel', init: layoutMap({ BracketRight: '+' }) });
+  const tab = () => fresh.locator('#queue-body .tab.on').getAttribute('data-tab');
+  await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
+  const before = await tab();
+  assert.notEqual(before, 'pulls');
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+BracketRight');
+  await settle(fresh);
+  assert.equal(await tab(), before, 'the terminal kept the key');
+  await fresh.locator('#term-host textarea').evaluate((t) => t.blur());
+  await fresh.keyboard.press('Alt+BracketRight');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="pulls"]');
+  // A letter is still the shortcut's: Alt+G arrives as `g`, which a Serbian
+  // or Korean Mac types with Option, and it folds the pane from the terminal
+  // (typesSymbol in public/keys.js says why).
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+KeyG');
+  await fresh.waitForFunction(() => document.querySelector('main').classList.contains('term-off'));
+  await fresh.close();
+});
+
+// Where the key types ] without Option too, as / does on a Greek Mac, Option
+// added nothing the agent needs, so the terminal's Alt+] switches the tab.
+test('Alt+] that types what ] types alone on a Mac switches the tab from the terminal', { skip }, async () => {
+  const fresh = await newPage({ platform: 'MacIntel', init: layoutMap({ BracketRight: ']' }) });
+  await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
+  assert.notEqual(await fresh.locator('#queue-body .tab.on').getAttribute('data-tab'), 'pulls');
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+BracketRight');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="pulls"]');
   await fresh.close();
 });
 
@@ -2174,7 +2299,7 @@ test('Alt+/ shows every shortcut, from the terminal too, and Escape puts the foc
   await fresh.locator('#term-host').click();
   await fresh.keyboard.press('Alt+Slash');
   await fresh.waitForFunction(() => document.getElementById('keys').open);
-  // agentPage is on Linux (onLinux, below), so the sheet spells Alt+V as the
+  // newPage is on Linux, so the sheet spells Alt+V as the
   // table does, on a Mac too; keyLabel's ⌥V is the unit test's.
   const documented = readFileSync(new URL('../../docs/Panes.md', import.meta.url), 'utf8')
     .split('\n').map((l) => l.match(/^\| (Alt\+\S+) /)?.[1]).filter(Boolean);
@@ -5293,18 +5418,12 @@ test('@ and Alt+M type the mention from a folded diff and leave it folded', { sk
   await fresh.close();
 });
 
-// What xterm sends for Alt+M depends on the platform it reads: on a Mac it
-// leaves the key to the browser, which under Playwright types nothing, so a
-// test there could not tell a key the agent got from one it lost. On Linux it
-// sends ESC m on the keydown, so the Alt+M tests pretend to be on Linux.
-const onLinux = () => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'Linux x86_64' });
-
 // The keyboard's way to the same button -- and, unlike every other shortcut,
 // from inside the terminal too, which is where a request about the file is
 // being typed.
 test('Alt+M types the mention from the diff and from the terminal', { skip }, async () => {
   const frames = [];
-  const fresh = await newPage({ init: onLinux, pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))) });
+  const fresh = await newPage({ pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))) });
   const typed = () => frames.filter((f) => f.type === 'input');
   await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
   await fresh.locator('.file[data-path="app.tsx"] .path').click();
@@ -5327,7 +5446,7 @@ test('Alt+M types the mention from the diff and from the terminal', { skip }, as
 // are dropped, rather than each typing it again or sending ESC m.
 test('Alt+M held down in the terminal types the mention once', { skip }, async () => {
   const frames = [];
-  const fresh = await newPage({ init: onLinux, pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))) });
+  const fresh = await newPage({ pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))) });
   const typed = () => frames.filter((f) => f.type === 'input');
   await openFile(fresh, 'app.tsx');
   await fresh.locator('#term-host').click();
@@ -5346,7 +5465,7 @@ test('Alt+M held down in the terminal types the mention once', { skip }, async (
 // so the keydown is dispatched with isComposing set.
 test('Alt+M during a composition in the terminal is left to xterm', { skip }, async () => {
   const frames = [];
-  const fresh = await newPage({ init: onLinux, pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))) });
+  const fresh = await newPage({ pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))) });
   const typed = () => frames.filter((f) => f.type === 'input');
   await openFile(fresh, 'app.tsx');
   await fresh.locator('#term-host').click();
@@ -5365,7 +5484,7 @@ test('Alt+M during a composition in the terminal is left to xterm', { skip }, as
 // to the agent, as it did before Alt+M fired there at all.
 test('Alt+M in the terminal with no file open goes to the agent', { skip }, async () => {
   const frames = [];
-  const fresh = await newPage({ init: onLinux, pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))) });
+  const fresh = await newPage({ pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))) });
   const typed = () => frames.filter((f) => f.type === 'input');
   await fresh.locator('#term-host').click();
   await fresh.keyboard.press('Alt+KeyM');
@@ -5376,11 +5495,11 @@ test('Alt+M in the terminal with no file open goes to the agent', { skip }, asyn
 });
 
 // The review loop's keys. Each fires from the terminal while it has something
-// to do, and otherwise the agent gets the key; onLinux above says why the
-// terminal tests pretend to be on Linux. `typed` is what reached the agent.
+// to do, and otherwise the agent gets the key; newPage says why every page
+// here is on Linux. `typed` is what reached the agent.
 const agentPage = async (opts = {}) => {
   const frames = [];
-  const fresh = await newPage({ init: onLinux, pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))), ...opts });
+  const fresh = await newPage({ pty: (ws) => ws.onMessage((m) => frames.push(JSON.parse(m))), ...opts });
   return { fresh, typed: () => frames.filter((f) => f.type === 'input') };
 };
 const openPath = (p) => p.evaluate(() => document.getElementById('diff-path').textContent);
@@ -5389,12 +5508,10 @@ const settle = (p) => p.waitForTimeout(200);
 
 // Alt+R types the pull request's URL, unsent, for a command that wants a
 // target, and copies it; from the terminal too. With no pull request the
-// agent gets the key and nothing is copied. Both inits run in the page, so
-// they go in as one script.
-const onLinuxWithClipboard = `(${onLinux})(); (${stubClipboard})();`;
+// agent gets the key and nothing is copied.
 const copiedText = (p) => p.evaluate(() => window.copiedText);
 test('Alt+R types and copies the pull request\'s URL, and goes to the agent with none', { skip }, async () => {
-  const { fresh, typed } = await agentPage({ init: onLinuxWithClipboard });
+  const { fresh, typed } = await agentPage({ init: stubClipboard });
   await fresh.locator('#term-host').click();
   await fresh.keyboard.press('Alt+KeyR');
   for (let i = 0; !typed().length && i < 100; i++) await fresh.waitForTimeout(50);
@@ -5403,7 +5520,7 @@ test('Alt+R types and copies the pull request\'s URL, and goes to the agent with
   assert.deepEqual(await copiedText(fresh), [`${REPO}/pull/12`]);
   await fresh.close();
 
-  const { fresh: bare, typed: bareTyped } = await agentPage({ init: onLinuxWithClipboard,
+  const { fresh: bare, typed: bareTyped } = await agentPage({ init: stubClipboard,
     st: { ...status, pr: null }, ready: '#pr-head .pr-branch-name' });
   await bare.locator('#term-host').click();
   await bare.keyboard.press('Alt+KeyR');
@@ -5529,7 +5646,8 @@ test('with the agent reporting the mouse, Option-drag on a Mac selects in the te
   let sock;
   const frames = [];
   const fresh = await newPage({
-    init: `Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }); (${stubClipboard})();`,
+    platform: 'MacIntel',
+    init: stubClipboard,
     pty: (ws) => { sock = ws; ws.onMessage((m) => frames.push(JSON.parse(m))); },
   });
   const reports = () => frames.filter((f) => f.type === 'input' && f.data.startsWith('\x1b[<')).length;
