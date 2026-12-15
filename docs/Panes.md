@@ -80,7 +80,7 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
 
-Holding Alt (Option) on its own for a moment shows each key on the control it presses: [ on the
+Holding Alt (Option) on its own for two seconds shows each key on the control it presses: [ on the
 Local tab, G on the coding agent pane's ▼, and so on. Pressing another key first, as typing with
 Option or a shortcut you know does, keeps them hidden; letting go of Alt hides them again. Once
 shown, they stay through Alt+[ and the other keys while Alt is still held, and letting go then does

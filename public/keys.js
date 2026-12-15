@@ -46,8 +46,14 @@
 //
 // This file loads only in the browser; nothing on the server imports it.
 
-/** How long Alt is held alone before the keys show on the controls (bindKeys). */
-export const HINT_MS = 300;
+/**
+ * How long Alt is held alone before the keys show on the controls (bindKeys).
+ * Long enough that holding Option for a character, or pausing on Alt before
+ * the rest of a shortcut, never shows them; someone looking for a key waits
+ * it out once. 300ms flashed them in ordinary use. 3s is the next to try if
+ * 2s still does; #247 is where that is decided.
+ */
+export const HINT_MS = 2000;
 /**
  * How far a key badge reaches past its control's top and right edges: the
  * raise in style.css's `.alt-held [data-hint]::after` (11px and 12px) and its
@@ -142,7 +148,7 @@ export function bindKeys(map, term) {
   // listener. Only once Alt has been held HINT_MS with no other key: a Mac
   // types with Option, and Option+letter, or a shortcut pressed by someone
   // who knows it, comes well inside that, so the badges do not flash on every
-  // one. ponytail: one fixed delay, by guess; #247 is where to tune it. Once
+  // one. One fixed delay, set by feel (HINT_MS says what to try next). Once
   // they are up they stay while Alt is held, through Alt+[ and the like. A
   // keyup of Alt, any key without Alt, or the window losing focus (Alt+Tab
   // away, whose keyup never comes back) puts them away.
