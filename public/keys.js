@@ -48,6 +48,12 @@
 
 /** How long Alt is held alone before the keys show on the controls (bindKeys). */
 export const HINT_MS = 300;
+/**
+ * How far a key badge reaches past its control's top and right edges: the
+ * raise in style.css's `.alt-held [data-hint]::after` (11px and 12px) and its
+ * 2px ring. A control nearer the window's edge than this has its badge moved.
+ */
+const HINT_ROOM = 14;
 
 /** The inputs nothing is typed into, which a shortcut may fire from. */
 const NOT_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'color', 'range']
@@ -148,10 +154,21 @@ export function bindKeys(map, term) {
   // never repeats Option, and elsewhere the repeat moves to the key pressed
   // after it. The observer watches childList only, so stamping, an attribute
   // change, does not wake it.
+  //
+  // The badge is raised off the control's top-right corner (style.css), so
+  // where that would leave the window it is marked to hang below the corner or
+  // tuck in from the right instead. HINT_ROOM is the raise and the badge's ring
+  // there; which controls lack it depends on the notices and folds, so it is
+  // measured on every stamp.
   const stamp = () => {
     for (const [name, binding] of Object.entries(map)) {
       if (!binding?.at) continue;
-      for (const el of document.querySelectorAll(binding.at)) el.dataset.hint = keyOf(name.split('+').pop());
+      for (const el of document.querySelectorAll(binding.at)) {
+        el.dataset.hint = keyOf(name.split('+').pop());
+        const r = el.getBoundingClientRect();
+        el.toggleAttribute('data-hint-below', r.top < HINT_ROOM);
+        el.toggleAttribute('data-hint-inside', innerWidth - r.right < HINT_ROOM);
+      }
     }
   };
   const redraws = new MutationObserver(stamp);

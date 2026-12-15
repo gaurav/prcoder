@@ -482,6 +482,17 @@ test('holding Alt shows each shortcut\'s key on the control it presses', { skip 
   assert.equal(await badge('#queue-body .tab[data-tab="issues"]'), '\\');
   assert.equal(await badge('#term-fold'), 'G');
   assert.equal(await badge('#queue-body .tab[data-tab="done"]'), null, 'a tab with no key has no badge');
+  // Every badge inside the window, the PR switcher's included: its header is
+  // at the window's top, where the badge's usual raise would cut it off.
+  const outside = await fresh.evaluate(() => [...document.querySelectorAll('[data-hint]')]
+    .filter((el) => el.checkVisibility())
+    .filter((el) => {
+      const r = el.getBoundingClientRect();
+      const after = getComputedStyle(el, '::after');
+      return r.top + parseFloat(after.top) < 0 || r.right - parseFloat(after.right) > innerWidth;
+    })
+    .map((el) => el.dataset.hint));
+  assert.deepEqual(outside, [], 'a badge past the window\'s edge');
   // Alt+] redraws the tab strip, and no repeat of Alt comes to redraw the
   // badges: a Mac never repeats Option, and elsewhere the repeat moves to ].
   await fresh.keyboard.press('BracketRight');
