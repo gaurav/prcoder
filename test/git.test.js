@@ -402,9 +402,6 @@ test('a worktree for a branch is the one it is checked out in, or a new one on i
   }
 });
 
-// `prcoder --worktree <pr>` up to the checkout, which is startOnPr's in the
-// directory this answers: the working copy already on the pull request, by
-// its branch's name or its config, or a worktree at its directory.
 // `prcoder --worktree <branch> --base <ref>`: a new branch made from the
 // base -- a local branch first, then one origin has, then any commit -- and
 // an existing branch used only when the base is already in its history.
@@ -444,6 +441,10 @@ test('a worktree for a new branch with a base is made from that base', { skip: u
       await noUpstream(at('child'));
       // The same command again: the base is in its history, so it starts there.
       assert.equal((await worktreeFor(work, 'child', opts('parent'))).made, false);
+      // Not a branch's name, so no remote is asked: ls-remote and a fetch
+      // refspec read `*` as a pattern, which would match theirs and fetch it.
+      await assert.rejects(worktreeFor(work, 'starred', opts('the*')), { message: 'the* is not a branch, tag or commit here or on origin' });
+      await assert.rejects(testGit(work, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/theirs'));
       // A branch only origin has: fetched, and made from as origin has it.
       assert.equal((await worktreeFor(work, 'on-theirs', opts('theirs'))).said,
         `made a worktree in ${at('on-theirs')} on on-theirs, a new branch from origin's theirs`);
@@ -470,6 +471,9 @@ test('a worktree for a new branch with a base is made from that base', { skip: u
   }
 });
 
+// `prcoder --worktree <pr>` up to the checkout, which is startOnPr's in the
+// directory this answers: the working copy already on the pull request, by
+// its branch's name or its config, or a worktree at its directory.
 test('a worktree for a pull request is the one on its branch, or one made at its directory', { skip: unix }, async () => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-wtpr-')));
   const work = path.join(dir, 'work');
@@ -1048,12 +1052,12 @@ test('a start is on the pull request\'s branch, or refused over uncommitted work
     // Another prcoder running here refuses the checkout, which would move its
     // agent's working copy, and is asked only when there is one to make.
     let asked = 0;
-    const inUse = async () => (asked++, 'another prcoder is running in this directory');
+    const inUse = async () => (asked++, 'another prcoder is already running in this directory, at http://localhost:1 on main (#3); use that one, or quit it first');
     await withGh(() => 'exit 9', async () => {
       assert.deepEqual(await startOnPr(dir, { ...p, headRefName: 'main' }, { inUse }), { branch: 'main', said: null });
       assert.equal(asked, 0);
-      await assert.rejects(startOnPr(dir, p, { inUse }), { message: '#76 is on topic, and another prcoder is running in' +
-        ' this directory; a checkout would move the working copy under its agent. Quit that one first, or start in a worktree of its own: prcoder --worktree 76' });
+      await assert.rejects(startOnPr(dir, p, { inUse }), { message: 'another prcoder is already running in this directory,' +
+        ' at http://localhost:1 on main (#3); use that one, or quit it first.\nTo start #76 in a worktree instead, run: prcoder --worktree 76' });
       assert.equal(asked, 1);
     });
     assert.equal(await branch(), 'main');

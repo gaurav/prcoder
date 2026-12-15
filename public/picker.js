@@ -210,6 +210,26 @@ function make(id) {
 }
 
 /**
+ * A picker's button as it is drawn and named, without a picker behind it:
+ * what picker() dresses its own with, and what a list of rows that share one
+ * picker draws on each row that does not hold it (the PRs tab's milestone
+ * chips, pullMilestone in queue.js). The options are picker()'s.
+ */
+export function pickerFace(b, { text, title = null, label, lead = null, leadLabel = '', detail = null, cls = '', disabled = false }) {
+  b.className = `picker${cls ? ` ${cls}` : ''}`;
+  const caret = h('span', { className: 'caret' }, '▾');
+  caret.setAttribute('aria-hidden', 'true');
+  const after = detail ? h('span', { className: `picker-detail${detail.cls ? ` ${detail.cls}` : ''}`, ...(detail.title ? { title: detail.title } : {}) }, detail.text) : null;
+  b.replaceChildren(...(lead ? [lead] : []), h('span', { className: 'picker-value' }, text), ...(after ? [after] : []), caret);
+  b.title = title ?? '';
+  b.disabled = disabled;
+  b.setAttribute('aria-haspopup', 'listbox');
+  b.setAttribute('aria-expanded', 'false');
+  b.setAttribute('aria-label', `${label}: ${[text, detail?.text, leadLabel].filter(Boolean).join(', ')}`);
+  return b;
+}
+
+/**
  * The button of picker `id`, showing `text`, for the caller to put on the
  * page -- or `button`, one already there, made into it. Called on every
  * redraw: the picker itself is kept by `id`, so its open list stays open, and
@@ -231,23 +251,18 @@ function make(id) {
  *   label    the control's name, for a screen reader; `placeholder` the
  *            search field's; `empty` and `none` what the list says with no
  *            rows at all and with none matching.
+ *   detail   `{ text, cls, title }`, said after the value on the button as a
+ *            row's is after its text (the PRs tab's chip: when its milestone
+ *            is due), and in the button's name.
  *   lead     a node drawn on the button in front of the value, for something
  *            about the value that is a shape and not words (the switcher's
  *            stack mark). The button is otherwise text, and its name is
  *            written here and not read from its children, so what the shape
  *            says goes in `leadLabel`, which ends that name.
  */
-export function picker(id, { button = null, text, title = null, label, lead = null, leadLabel = '', cls = '', disabled = false, scope = '', dataset = {}, placeholder = 'search', ...opts }) {
+export function picker(id, { button = null, text, title = null, label, lead = null, leadLabel = '', detail = null, cls = '', disabled = false, scope = '', dataset = {}, placeholder = 'search', ...opts }) {
   const p = pickers.get(id) ?? make(id);
-  const b = button ?? h('button', { type: 'button' });
-  b.className = `picker${cls ? ` ${cls}` : ''}`;
-  const caret = h('span', { className: 'caret' }, '▾');
-  caret.setAttribute('aria-hidden', 'true');
-  b.replaceChildren(...(lead ? [lead] : []), h('span', { className: 'picker-value' }, text), caret);
-  b.title = title ?? '';
-  b.disabled = disabled;
-  b.setAttribute('aria-haspopup', 'listbox');
-  b.setAttribute('aria-label', `${label}: ${text}${leadLabel ? `, ${leadLabel}` : ''}`);
+  const b = pickerFace(button ?? h('button', { type: 'button' }), { text, title, label, lead, leadLabel, detail, cls, disabled });
   [...Object.keys(b.dataset)].forEach((k) => delete b.dataset[k]);
   Object.assign(b.dataset, dataset, { picker: id });
   b.style.setProperty('anchor-name', `--picker-${id}`);

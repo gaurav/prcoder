@@ -17,7 +17,7 @@ import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
 import { readHistory } from './history.js';
-import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree } from './cli.js';
+import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
 import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
@@ -76,14 +76,14 @@ const repoFacts = async () => (info ??= await repoInfo(repo));
 // opened a browser or fell off a --port pin it was never given.
 let pinnedPort = Number(process.env.PRCODER_PORT) || 0;
 let noOpen = !!process.env.PRCODER_NO_OPEN;
-// --no-history, or PRCODER_NO_HISTORY: the History tab off. The agent's name
+// --no-history, or PRCODER_NO_HISTORY: History off. The agent's name
 // is held with it, from --agent in main (cli.js, AGENTS): the history prcoder
 // reads is Claude Code's own file (history.js), so another agent has none to
 // show. PRCODER_AGENT_BIN does not change it: that names the named agent's
 // executable -- a wrapper, or the drivers' stub -- not another agent.
 let noHistory = false;
 let agent = 'claude';
-// Whether the History tab is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
+// Whether History is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
 // Code's own switch: set in the environment the `claude` child inherits, it
 // writes no history, so the tab would show the prompts from before it was set
 // and nothing after -- better hidden than half there. Both variables are read
@@ -353,7 +353,7 @@ const repaint = () => term.status(last
  * tab's listing is seconds long on a repository with many open;
  * what it writes, `.prcoder/pulls.json`, is its own file, replaced whole by
  * a rename (writePulls), and its fresh reads queue among themselves
- * (freshPulls) rather than behind everything else. The History tab's read
+ * (freshPulls) rather than behind everything else. The History column's read
  * touches neither git nor `.prcoder/`: Claude Code's own files, read only.
  * The worktree line's list is one local git call that writes nothing, and a
  * probe of each other working copy's prcoder, which can take its two seconds
@@ -538,27 +538,35 @@ const routes = {
   // `started` is what the exit bar fills its fields with: the model and effort
   // given after -- on prcoder's command line, so starting the agent again offers
   // what it was started with rather than a blank nobody remembers the meaning of.
-  // `history` is whether the History tab is there to draw (historyOn).
+  // `history` is whether the History column is there to draw (historyOn).
   // `tabs` is how many tabs are connected, each one a coding agent session:
   // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
   // with none open is likely forgotten (worktrees.js).
-  'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null,
+  // `pr` is the number of the pull request on screen, so a start refused for
+  // this one (runningHere, in another prcoder) can say which it is.
+  'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null, pr: last?.pr?.number ?? null,
     nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
 
   /**
-   * The History tab: what was sent to the coding agent from this working copy,
-   * read from Claude Code's own history file (readHistory) -- never written,
-   * and nothing of the pastes. `limit` is how many of the newest, for a
-   * caller that wants only those; the page reads the whole listing once, on
-   * opening, and draws both the tab and the Claude pane's last-prompt notice
-   * from it.
-   * `{ enabled: false }` with the tab off, so the page can tell "nothing yet"
+   * The History column: what was sent to the coding agent from this working
+   * copy, read from Claude Code's own history file (readHistory) -- never
+   * written, and nothing of the pastes. `limit` is how many of the newest,
+   * for a caller that wants only those; the page reads the whole listing on
+   * opening, and draws both the column and the Claude pane's last-prompt
+   * notice from it.
+   * `have` is the `version` of the listing the caller already holds: when it
+   * is still the one, the answer is `unchanged` and carries no prompts, which
+   * is what lets the page ask every few seconds while the column is open.
+   * The file is looked at either way; only the answer is shorter.
+   * `{ enabled: false }` with History off, so the page can tell "nothing yet"
    * from "not read".
    */
-  'POST /api/history': async ({ limit } = {}) => {
+  'POST /api/history': async ({ limit, have } = {}) => {
     if (!historyOn()) return { enabled: false };
     const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 1000) : 1000;
-    return { enabled: true, ...await readHistory(repo, { limit: n }) };
+    const h = await readHistory(repo, { limit: n });
+    if (typeof have === 'string' && have === h.version) return { enabled: true, unchanged: true, version: h.version, read: h.read };
+    return { enabled: true, ...h };
   },
 
   'GET /api/prs': () => listPrs(repo),
@@ -1145,7 +1153,7 @@ const wss = new WebSocketServer({ server, path: '/pty' }).on('error', () => {}).
     cols: 80,
     rows: 24,
     cwd: repo,
-    env: { ...process.env, TERM: 'xterm-256color' },
+    env: agentEnv(process.env),
   });
 
   ptys.add(pty);
@@ -1253,7 +1261,7 @@ async function runningHere() {
   for (const { pid } of records.filter(({ pid }) => !alive(pid))) dropRunning(top, pid);
   const live = records.filter(({ pid }) => alive(pid));
   const starting = live.find(({ port }) => !port);
-  if (starting) return `another prcoder is starting in this working copy (pid ${starting.pid})`;
+  if (starting) return startingHere(starting.pid);
   // Not this one's own port, once it listens: the Switch asks too, and
   // would find itself.
   const own = server.listening ? server.address().port : null;
@@ -1264,7 +1272,22 @@ async function runningHere() {
   if (!found) return null;
   const { port, other } = found;
   const where = other.repo === repo ? 'this directory' : `this working copy (in ${other.repo})`;
-  return `another prcoder is running in ${where} (http://localhost:${port}${other.branch ? `, on ${other.branch}` : ''})`;
+  // The URL first, since it is what to do next: open that one. Its branch and
+  // pull request say which window it is; one from before whoami said `pr`
+  // has only the branch. `pr` only as a number: it is whatever answered on
+  // that port, and it goes to the terminal, where a string could carry
+  // escape sequences.
+  return `another prcoder is already running in ${where}, at http://localhost:${port}` +
+    `${other.branch ? ` on ${other.branch}` : ''}${Number.isInteger(other.pr) ? ` (#${other.pr})` : ''}; use that one, or quit it first`;
+}
+
+/**
+ * runningHere's and claim's answer for a prcoder in this working copy that
+ * has no port yet. It has no URL, so it is not "use that one" as a running
+ * one's answer is: that pointed at nothing.
+ */
+function startingHere(pid) {
+  return `another prcoder is starting in this working copy (pid ${pid}); wait for it and use that one, or quit it first`;
 }
 
 /**
@@ -1278,7 +1301,7 @@ async function runningHere() {
  */
 async function claim() {
   const holder = await claimStart(top).catch((e) => (term.debug(`start lock not taken: ${e.message}`), null));
-  if (holder) return `another prcoder is starting in this working copy (pid ${holder})`;
+  if (holder) return startingHere(holder);
   const busy = await runningHere();
   if (busy) {
     releaseStart(top);
