@@ -462,8 +462,12 @@ test('holding Alt shows each shortcut\'s key on the control it presses', { skip 
   const held = () => fresh.evaluate(() => document.documentElement.classList.contains('alt-held'));
   // The key a control shows, or null: its data-hint while the ::after is
   // drawn. Not the ::after's content, which Firefox reports as the attr()
-  // unresolved and Chromium with the backslash escaped.
-  const badge = (sel) => fresh.$eval(sel, (el) => (getComputedStyle(el, '::after').content === 'none' ? null : el.dataset.hint));
+  // unresolved and Chromium with the backslash escaped. One evaluate, not
+  // $eval, since the queue redraws its tabs (test/CLAUDE.md).
+  const badge = (sel) => fresh.evaluate((s) => {
+    const el = document.querySelector(s);
+    return getComputedStyle(el, '::after').content === 'none' ? null : el.dataset.hint;
+  }, sel);
   const past = () => fresh.waitForTimeout(HINT_MS + 200);
   await fresh.locator('#term-host').click();
   await fresh.keyboard.down('Alt');
@@ -474,6 +478,15 @@ test('holding Alt shows each shortcut\'s key on the control it presses', { skip 
   assert.equal(await badge('#queue-body .tab[data-tab="issues"]'), '\\');
   assert.equal(await badge('#term-fold'), 'G');
   assert.equal(await badge('#queue-body .tab[data-tab="done"]'), null, 'a tab with no key has no badge');
+  // Alt+] redraws the tab strip, and no repeat of Alt comes to redraw the
+  // badges: a Mac never repeats Option, and elsewhere the repeat moves to ].
+  await fresh.keyboard.press('BracketRight');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="pulls"]');
+  assert.equal(await held(), true, 'still held through Alt+]');
+  assert.equal(await badge('#queue-body .tab[data-tab="local"]'), '[', 'a tab the redraw replaced keeps its badge');
+  assert.equal(await badge('#queue-body .tab[data-tab="issues"]'), '\\');
+  await fresh.keyboard.press('BracketLeft');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="local"]');
   await fresh.keyboard.up('Alt');
   assert.equal(await held(), false);
   assert.equal(await badge('#queue-body .tab[data-tab="local"]'), null);

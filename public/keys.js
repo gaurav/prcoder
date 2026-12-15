@@ -38,8 +38,8 @@
 //   control it presses, a binding written `{ fn, at }` with `at` that
 //   control's selector.
 //   A key that presses nothing on screen (J, K, X, R) has no `at`, and the
-//   shortcut sheet is where to find it. The hints are read again on every
-//   repeat of the held Alt, so a control a render replaced gets one too.
+//   shortcut sheet is where to find it. While they show, a control a render
+//   replaced gets its badge again (bindKeys says how).
 // - Modifiers are spelled in a fixed order, Ctrl+Alt+Shift+Meta, so a binding
 //   is a plain string with one spelling.
 //
@@ -139,13 +139,26 @@ export function bindKeys(map, term) {
   // they are up they stay while Alt is held, through Alt+[ and the like. A
   // keyup of Alt, any key without Alt, or the window losing focus (Alt+Tab
   // away, whose keyup never comes back) puts them away.
+  //
+  // A badge is a data-hint on the control, so a control a render replaces
+  // loses it: Alt+[ redraws the queue's tabs, and so does a push from the
+  // server. While the badges are up, an observer stamps them again after
+  // every change to the page. A repeat of the held Alt would not do: a Mac
+  // never repeats Option, and elsewhere the repeat moves to the key pressed
+  // after it. The observer watches childList only, so stamping, an attribute
+  // change, does not wake it.
+  const stamp = () => {
+    for (const [name, binding] of Object.entries(map)) {
+      if (!binding?.at) continue;
+      for (const el of document.querySelectorAll(binding.at)) el.dataset.hint = keyOf(name.split('+').pop());
+    }
+  };
+  const redraws = new MutationObserver(stamp);
   const hints = (on) => {
     if (on) {
-      for (const [name, binding] of Object.entries(map)) {
-        if (!binding?.at) continue;
-        for (const el of document.querySelectorAll(binding.at)) el.dataset.hint = keyOf(name.split('+').pop());
-      }
-    }
+      stamp();
+      redraws.observe(document.body, { childList: true, subtree: true });
+    } else redraws.disconnect();
     document.documentElement.classList.toggle('alt-held', on);
   };
   let pending = null;
@@ -153,9 +166,9 @@ export function bindKeys(map, term) {
   const hide = () => { wait(); hints(false); };
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey) {
-      // A repeat of the held Alt redraws, for a control a render replaced.
-      if (document.documentElement.classList.contains('alt-held')) hints(true);
-      else pending ??= setTimeout(() => { pending = null; hints(true); }, HINT_MS);
+      if (!document.documentElement.classList.contains('alt-held')) {
+        pending ??= setTimeout(() => { pending = null; hints(true); }, HINT_MS);
+      }
     } else if (!e.altKey) hide();
     else wait();
   }, true);
