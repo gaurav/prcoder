@@ -286,9 +286,15 @@ request's button would be, **Create PR** opens GitHub's compare page, pushing th
 GitHub has not seen it; on the default branch or a detached HEAD there is nothing to create, and
 the button is left out. The page compares against the branch this one is built on, as the Stack
 tab finds it, so a branch stacked on another (`--worktree <b> --base <ref>`) does not open a pull
-request carrying the commits below it; the toast says so when that is not the default branch. Cut
-from the default branch, when git cannot tell, or in a clone of a fork (whose branches the base
-repository's compare page cannot name), it is the default branch. The editing controls are disabled.
+request carrying the commits below it; the toast says so when that is not the default branch.
+Since that decides where a real pull request merges, the branch below has to pass more than the
+Stack tab's guess: it is the head of an open pull request, or this branch's reflog says it was made
+from it (as `--worktree --base` and `checkout -b <b> <base>` record); it has no merged pull request;
+and origin still has it, asked afresh rather than read from a fetch that may not have pruned it.
+One that fails is passed over for the branch under it, so a pushed backup of this branch does not
+become its base. Cut from the default branch, when nothing below passes, or in a clone of a fork
+(whose branches the base repository's compare page cannot name), it is the default branch; `-v`
+says why a branch was passed over. The editing controls are disabled.
 
 It also lists the open pull requests that merge *into* the branch you are on, which on `main` is
 the question that branch is interesting for, with each one's stack nested under it. A row's `#N`

@@ -716,7 +716,10 @@ test('--worktree starts on a branch when gh cannot be asked anything', { skip: p
 // `--worktree impl --base idea` would otherwise carry idea's commits too. A
 // bare repo at .../o/r.git is origin, so its owner is the base repository's;
 // one at .../fork/r.git is a fork's, whose branches the base repository's
-// compare page cannot name.
+// compare page cannot name. What GitHub says of a branch's pull requests --
+// open, merged -- is a file per head in the stub's directory, none being none:
+// a branch the walk finds is the base only while it is open and origin has it,
+// and a backup of this branch is passed over for the branch under both.
 test('Create PR compares a stacked branch against the branch it is built on', { skip: process.platform === 'win32' && 'sh' }, async () => {
   const fs = await import('node:fs/promises');
   const os = await import('node:os');
@@ -727,9 +730,14 @@ test('Create PR compares a stacked branch against the branch it is built on', { 
   const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
     { cwd, env: gitless(), encoding: 'utf8' }).trim();
   const create = (at) => fetch(`http://${at}/api/pr/create`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.json());
-  const gh = () => `case "$1 $2" in
+  const gh = (stub) => `case "$1 $2" in
   "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  "pr list") h=; for a; do case "$a" in --head=*) h="\${a#--head=}";; esac; done
+    [ -n "$h" ] || { echo "gh $* was not expected" >&2; exit 9; }
+    cat "${stub}/head-$h" 2>/dev/null || echo '[]';;
   *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  const states = (stub, branch, ...list) => fs.writeFile(path.join(stub, `head-${branch}`),
+    JSON.stringify(list.map((state) => ({ state, isCrossRepository: false }))));
   try {
     await fs.mkdir(path.join(dir, 'o'));
     git(`init -q --bare -b main ${path.join(dir, 'o', 'r.git')}`, dir);
@@ -743,10 +751,26 @@ test('Create PR compares a stacked branch against the branch it is built on', { 
     git('push -q origin idea');
     git('checkout -q -b impl');
     git('commit -q --allow-empty -m "impl, not pushed"');
-    await withGh(gh, async () => {
+    await withGh(gh, async (stub) => {
       const s = await serve(main, { agent: '/usr/bin/false' });
       try {
-        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/idea...o:impl?expand=1', pushed: true, base: 'idea' });
+        // impl's reflog says only HEAD, so idea's open pull request is what vouches for it.
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...o:impl?expand=1', pushed: true, base: 'main' });
+        await states(stub, 'idea', 'OPEN');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/idea...o:impl?expand=1', pushed: false, base: 'idea' });
+        // A backup of impl from before its newest commit is the walk's first
+        // guess, and has neither a pull request nor the reflog.
+        git('push -q origin impl:impl-backup');
+        git('commit -q --allow-empty -m "impl, after the backup"');
+        git('push -q origin impl');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/idea...o:impl?expand=1', pushed: false, base: 'idea' });
+        // idea merged, or deleted on GitHub while this clone still remembers it.
+        await states(stub, 'idea', 'MERGED');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...o:impl?expand=1', pushed: false, base: 'main' });
+        await states(stub, 'idea', 'OPEN');
+        git('branch -q -D idea', path.join(dir, 'o', 'r.git'));
+        assert.ok(git('rev-parse --verify --quiet refs/remotes/origin/idea'));
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...o:impl?expand=1', pushed: false, base: 'main' });
         // One cut from the default branch compares against it, as before.
         git('checkout -q -b solo main');
         git('commit -q --allow-empty -m solo');
@@ -786,9 +810,14 @@ test('a quit removes its worktree only once the agent has exited', { skip: proce
   const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
     { cwd, env: gitless(), encoding: 'utf8' }).trim();
   const exists = (p) => fs.access(p).then(() => true, () => false);
-  const gh = () => `case "$1 $2" in
+  const gh = (stub) => `case "$1 $2" in
   "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  "pr list") h=; for a; do case "$a" in --head=*) h="\${a#--head=}";; esac; done
+    [ -n "$h" ] || { echo "gh $* was not expected" >&2; exit 9; }
+    cat "${stub}/head-$h" 2>/dev/null || echo '[]';;
   *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  const states = (stub, branch, ...list) => fs.writeFile(path.join(stub, `head-${branch}`),
+    JSON.stringify(list.map((state) => ({ state, isCrossRepository: false }))));
   try {
     await fs.mkdir(main);
     git('init -q -b main');

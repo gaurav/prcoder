@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
-import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems } from './github.js';
-import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
+import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
+import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
@@ -1428,8 +1428,15 @@ async function openGithub() {
  *
  * The open pull requests break the walk's ties, as they do for /api/below:
  * the PRs tab's listing, or `.prcoder/pulls.json` of any age, since a head
- * and base change rarely; none is git alone. A walk that fails is the default
- * branch, which is what a compare page was before.
+ * and base change rarely; none is git alone.
+ *
+ * The walk is a guess the Stack tab can afford and a pull request's base
+ * cannot, so each branch it found, nearest first, is held to whyNotBase in
+ * git.js -- built on by more than git's guess, not merged, still on origin --
+ * and the first that passes is the base. Going on past one that fails is what
+ * gets past a backup of this branch to the branch below both. None passing,
+ * or a walk or a check that fails, is the default branch, which is what a
+ * compare page was before.
  *
  * ponytail: origin only. The walk reads `refs/remotes/origin`, and the compare
  * page is the base repository's, so in a clone of a fork (`owner` not the base
@@ -1442,7 +1449,12 @@ async function compareBase(branch, { nameWithOwner, defaultBranch }, owner) {
     const listed = pulls ?? await readPulls(repo, nameWithOwner).catch(() => null);
     const prs = (listed?.pulls ?? []).filter((p) => !p.isCrossRepository)
       .map(({ headRefName, baseRefName }) => ({ headRefName, baseRefName }));
-    return (await branchesBelow(repo, branch, defaultBranch, { current: true, prs })).names[0] ?? defaultBranch;
+    for (const name of (await branchesBelow(repo, branch, defaultBranch, { current: true, prs })).names) {
+      const why = await whyNotBase(repo, branch, name, await headStates(repo, nameWithOwner, name));
+      if (!why) return name;
+      term.verbose(`not comparing ${branch} against ${name}: ${why}`);
+    }
+    return defaultBranch;
   } catch (e) {
     term.debug(`compared against ${defaultBranch}, not the branch below ${branch}: ${e.message}`);
     return defaultBranch;
