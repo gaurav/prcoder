@@ -30,10 +30,14 @@ test('a label round-trips the name a keydown binds under', () => {
 // the agent: Option and the key right of P types [ on an Italian Mac, and
 // code needs it. What a US Mac types there, and a dead key, are still the
 // shortcut's, and so is a Latin letter, which Option types on a Serbian or
-// Korean Mac (typesSymbol says why).
+// Korean Mac, and a symbol the key types without Option too, as / on a Greek
+// Mac (typesSymbol says why).
 test('a press that types an ASCII symbol is told apart from one that types something else', () => {
   for (const key of ['[', ']', '\\', '@', '#', '|', '~', '/', '{', '`']) assert.equal(typesSymbol({ key }), true, key);
   for (const key of ['m', 'g', 'Q', '3', ' ', '“', '‘', '«', '©', 'Dead', 'Enter', 'ArrowUp']) assert.equal(typesSymbol({ key }), false, key);
+  assert.equal(typesSymbol({ key: '[' }, 'è'), true, 'Italian: Option gave a bracket the key does not type');
+  assert.equal(typesSymbol({ key: '/' }, 'め'), true, 'Kana: Option+/ may be the layout\'s /');
+  assert.equal(typesSymbol({ key: '/' }, '/'), false, 'Greek: Option added nothing');
 });
 
 // docs/Keys.md is the map of every Alt key and what holds it, and this keeps

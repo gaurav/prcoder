@@ -17,14 +17,14 @@
 // - A binding names a physical key (`e.code`, Alt+KeyW), not what it types:
 //   on macOS Option+W types ∑, and on other layouts Alt+letter types other
 //   things again, while the key itself stays where it is.
-// - On a Mac, a terminal binding never takes a press that types an ASCII
-//   symbol. Option types a character there, and where it is ASCII punctuation
-//   some layout needs it for code or Markdown: [ and ] are Option and the two
-//   keys right of P on an Italian or Spanish Mac, and @ is Option+L on a
-//   German one. Such a press goes to the agent, and the shortcut still fires
-//   from the rest of the page. On Linux and Windows Alt types nothing, and
-//   `e.key` is the key's own character, so the rule is a Mac's only (see
-//   `mac` below). An ASCII letter or digit is still the shortcut's: see
+// - On a Mac, a terminal binding never takes a press whose Option typed an
+//   ASCII symbol the key does not type alone. Option types a character there,
+//   and where it is ASCII punctuation some layout needs it for code or
+//   Markdown: [ and ] are Option and the two keys right of P on an Italian or
+//   Spanish Mac, and @ is Option+L on a German one. Such a press goes to the
+//   agent, and the shortcut still fires from the rest of the page. On Linux
+//   and Windows Alt types nothing, and `e.key` is the key's own character, so
+//   the rule is a Mac's only (see `mac` below). An ASCII letter or digit is still the shortcut's: see
 //   typesSymbol for why.
 // - A held key fires once. Its repeats are taken and dropped, so holding
 //   Alt+M a moment too long does not type the mention over and over into the
@@ -75,18 +75,28 @@ export const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
 /**
  * Whether a keydown types one ASCII symbol -- printable ASCII other than a
  * letter, a digit or a space -- which on a Mac is what Option typed with the
- * key. A letter or digit does not count, because many non-Latin Macs
- * (Bulgarian, Serbian, Macedonian, Korean, Kana, Zhuyin, Cangjie) type the
+ * key, and one other than `alone`, what the key types without Option. A
+ * letter or digit does not count, because many non-Latin Macs (Bulgarian,
+ * Serbian, Macedonian, Korean, Kana, Zhuyin, Cangjie) type the
  * key's Latin letter with Option, and the Stroke and Wubihua layouts type the
  * same letter as without it; counting those would leave every Alt+letter shortcut
  * dead in the terminal there, for a letter that is a layout switch away.
  * `swift tools/option-layer.swift` lists what each Mac layout types with
  * Option. A letter a language needs (ç, ą) is still taken from the prompt,
- * which is why docs/Keys.md still matters for choosing a key. A symbol that
- * Option types the same as the key alone (2-Set Korean's [) still goes to
- * the agent, since `e.key` cannot tell the two apart: #250.
+ * which is why docs/Keys.md still matters for choosing a key.
+ *
+ * A symbol Option types the same as the key alone does not count either:
+ * Option+/ types / on 18 layouts whose / key types it alone too (Greek,
+ * 2-Set Korean, Bulgarian – QWERTY), and the agent loses nothing a plain /
+ * does not give it, while counting it would leave the shortcut sheet
+ * unreachable from the terminal there. Where the / key alone types
+ * something else (め on Kana, य on the InScript layouts), Option+/ may be how
+ * the layout types /, and it still goes to the agent. `alone` comes
+ * from `navigator.keyboard.getLayoutMap()`, which only Chromium has; where it
+ * is undefined (Firefox, Safari) every ASCII symbol counts, so those layouts
+ * still lose Alt+/, Alt+. and the queue's tab keys in the terminal: #250.
  */
-export const typesSymbol = (e) => /^[!-/:-@[-`{-~]$/.test(e.key);
+export const typesSymbol = (e, alone) => /^[!-/:-@[-`{-~]$/.test(e.key) && e.key !== alone;
 
 /** The name a keydown event binds under: its modifiers, then its physical key. */
 export const keyName = (e) => [
@@ -117,17 +127,24 @@ export function bindKeys(map, term) {
   // xterm's textarea, which isTyping counts as typing. That is what keeps one
   // press from firing twice, so isTyping must keep counting the terminal.
   //
-  // On a Mac, a key that types an ASCII symbol is left to xterm too, as the
-  // header says.
+  // On a Mac, a key whose Option typed an ASCII symbol is left to xterm too,
+  // as the header says. What each key types alone is read from the layout
+  // map, where the browser has one, and read again on every Alt press. The
+  // map comes back asynchronously and the press is decided now, so the first
+  // Alt press after a switch of input source is still judged by the old one.
   //
   // A key pressed in the middle of an IME composition is left to xterm, whose
   // composition helper runs after this hook: taken here, the mention would
   // reach the agent ahead of the text still being composed. So is every
   // keyup, which only resets xterm's own state (its cursor style, and whether
   // a keypress was handled), and which xterm skips entirely on a false.
+  let layout;
+  const readLayout = () => navigator.keyboard?.getLayoutMap?.().then((m) => { layout = m; }, () => {});
+  if (mac) readLayout();
   term.attachCustomKeyEventHandler((e) => {
     const binding = map[keyName(e)];
-    if (e.type === 'keyup' || e.isComposing || (mac && typesSymbol(e)) || !binding?.terminal?.()) return true;
+    if (mac && e.altKey && e.type === 'keydown') readLayout();
+    if (e.type === 'keyup' || e.isComposing || (mac && typesSymbol(e, layout?.get(e.code))) || !binding?.terminal?.()) return true;
     if (e.type === 'keydown') {
       e.preventDefault();
       if (!e.repeat) binding.fn(e);

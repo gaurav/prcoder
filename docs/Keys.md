@@ -25,7 +25,8 @@ the Polish Pro layout types its own letters with Option (ą ć ł ś ź ż and o
 Mac types is an ASCII symbol, the shortcut gives it up in the terminal: `bindKeys` leaves such a
 press to the agent, so on an Italian or Spanish Mac, which types [ and ] with Option and the two
 keys right of P, Alt+[ and Alt+] type brackets there and switch the queue's tab only from the rest
-of the page. A non-ASCII character is still taken, so it is still a cost to weigh, and so is an
+of the page. A symbol the key types without Option too (/ on a Greek Mac) stays the shortcut's,
+but only in Chromium, the one browser that says what a key types alone (#250). A non-ASCII character is still taken, so it is still a cost to weigh, and so is an
 ASCII letter or digit, which many non-Latin Macs type with Option (`typesSymbol` in
 `public/keys.js` says why). `swift tools/option-layer.swift` prints, for every layout the Mac has,
 what each key types with and without Option.

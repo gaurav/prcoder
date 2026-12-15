@@ -497,13 +497,19 @@ test('a queue tab\'s key pressed twice folds the diff and the coding agent pane'
   await fresh.close();
 });
 
+// A navigator.keyboard whose layout map says what each key types without
+// Option, as Chromium's does, for a test to choose the layout. bindKeys reads
+// it before the first press.
+const layoutMap = (keys) => `Object.defineProperty(Navigator.prototype, 'keyboard', { configurable: true,
+  get: () => ({ getLayoutMap: async () => new Map(${JSON.stringify(Object.entries(keys))}) }) });`;
+
 // On a Mac whose layout types [ and ] with Option, as an Italian or Spanish
 // one does, the terminal keeps them: Alt+] there is a bracket for the prompt,
 // not a tab switch. Playwright's Alt+] arrives as `]`, which is that press
-// on a page that reads a Mac's platform. From anywhere else on the page it
-// still switches the tab.
+// on a page that reads a Mac's platform, and the key right of P types + alone
+// on an Italian Mac. From anywhere else on the page it still switches the tab.
 test('Alt+] that types ] on a Mac goes to the agent, and switches the tab only outside the terminal', { skip }, async () => {
-  const fresh = await newPage({ platform: 'MacIntel' });
+  const fresh = await newPage({ platform: 'MacIntel', init: layoutMap({ BracketRight: '+' }) });
   const tab = () => fresh.locator('#queue-body .tab.on').getAttribute('data-tab');
   await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
   const before = await tab();
@@ -521,6 +527,18 @@ test('Alt+] that types ] on a Mac goes to the agent, and switches the tab only o
   await fresh.locator('#term-host').click();
   await fresh.keyboard.press('Alt+KeyG');
   await fresh.waitForFunction(() => document.querySelector('main').classList.contains('term-off'));
+  await fresh.close();
+});
+
+// Where the key types ] without Option too, as / does on a Greek Mac, Option
+// added nothing the agent needs, so the terminal's Alt+] switches the tab.
+test('Alt+] that types what ] types alone on a Mac switches the tab from the terminal', { skip }, async () => {
+  const fresh = await newPage({ platform: 'MacIntel', init: layoutMap({ BracketRight: ']' }) });
+  await fresh.locator('#queue-body .tab[data-tab="issues"]').waitFor();
+  assert.notEqual(await fresh.locator('#queue-body .tab.on').getAttribute('data-tab'), 'pulls');
+  await fresh.locator('#term-host').click();
+  await fresh.keyboard.press('Alt+BracketRight');
+  await fresh.waitForSelector('#queue-body .tab.on[data-tab="pulls"]');
   await fresh.close();
 });
 

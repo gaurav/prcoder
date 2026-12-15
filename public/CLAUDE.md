@@ -66,7 +66,8 @@ key would do something there -- a file open, files to step through -- and
 then it fires from the terminal and the agent does not get the key; when it
 says no, the agent does. On a Mac the agent also gets a key that types an
 ASCII symbol with Option on the reader's layout (an Italian Mac's [), whatever
-`terminal()` says; a Latin letter is still the shortcut's. Every binding in the table has one, and a new one
+`terminal()` says; a Latin letter is still the shortcut's, and so, in Chromium,
+is a symbol the key types without Option too (a Greek Mac's /). Every binding in the table has one, and a new one
 should: the loop the keys serve ends in the terminal. A keydown listener
 beside the thing it drives would have to repeat all of this. Each binding
 carries a `label`, which is its row on the shortcut sheet (Alt+/): the sheet
