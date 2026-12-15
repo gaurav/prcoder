@@ -1,8 +1,8 @@
 // The routes, over real HTTP. Everything that listens in server.js is behind
 // `import.meta.main`, so importing it starts nothing and this can listen on a
 // free port in-process -- no spawn, no port to pin, no server left running.
-// No `claude` either: a PTY is spawned only by a /pty websocket, and nothing
-// here opens one.
+// No `claude` either: a PTY is spawned only by a /pty websocket, and the
+// one opened here is refused before the spawn.
 //
 // Only the routes that need no `gh`. `ready()` never runs without the main
 // guard, so `pr` and `info` stay null and the handlers that shell out would be
@@ -31,7 +31,7 @@ after(() => new Promise((res) => server.close(res)));
 // What a second prcoder asks the holder of its port. Answering from cache is
 // the contract: a probe that waited on gh would time out and the busy-port note
 // would name the wrong thing.
-// The History tab's two switches are cleared first: either one exported in
+// History's two switches are cleared first: either one exported in
 // the shell that runs the suite (CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
 // Code's documented privacy switch) would answer `history: false`.
 test('/api/whoami answers from cache, before any poll has run', async () => {
@@ -80,6 +80,12 @@ test('/api/history reads Claude Code\'s file for this working copy, and says whe
     // A limit that is not a count is the default, not an error.
     assert.equal((await post({ limit: 'all' })).prompts.length, 2);
     assert.equal((await post({ limit: -4 })).prompts.length, 2);
+    // The version held is still the one: no prompts come back. One that is
+    // not, or not a string, gets the whole listing.
+    assert.deepEqual(Object.keys(await post({ have: h.version })).sort(), ['enabled', 'read', 'unchanged', 'version']);
+    assert.equal((await post({ have: h.version })).unchanged, true);
+    assert.equal((await post({ have: 'stale' })).prompts.length, 2);
+    assert.equal((await post({ have: 7 })).prompts.length, 2);
     // Claude Code's own switch off: the child writes nothing, so the tab is hidden.
     process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY = '1';
     assert.deepEqual(await post({}), { enabled: false });
@@ -294,6 +300,35 @@ test('a /pty socket with settings that are not allowed is closed unspawned', asy
   const ws = new WebSocket(`ws://127.0.0.1:${port}/pty?model=--help`);
   const [code] = await new Promise((res) => ws.on('close', (...a) => res(a)));
   assert.equal(code, 1008);
+});
+
+// A page's own socket is the tab whoami counts: a page at the exit bar has no
+// agent socket, and is still someone's. It spawns nothing -- this file has no
+// `claude` to spawn -- and is refused from another origin, as /pty is.
+test('a /page socket counts as a tab while it is open, and spawns nothing', async () => {
+  const { port } = server.address();
+  const tabs = async () => (await (await fetch(`${base}/api/whoami`)).json()).tabs;
+  assert.equal(await tabs(), 0);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/page`);
+  await new Promise((res, rej) => ws.on('open', res).on('error', rej));
+  assert.equal(await tabs(), 1);
+  ws.close();
+  await new Promise((res) => ws.on('close', res));
+  for (let i = 0; i < 50 && await tabs(); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(await tabs(), 0, 'gone once the page is');
+
+  const foreign = new WebSocket(`ws://127.0.0.1:${port}/page`, { origin: 'https://evil.test' });
+  const [code] = await new Promise((res) => foreign.on('close', (...a) => res(a)));
+  assert.equal(code, 1008);
+});
+
+// One server answers both paths, so it is told which: anything else is
+// refused before the handshake, as a path that was not `path` was.
+test('a socket on any other path is refused', async () => {
+  const { port } = server.address();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/elsewhere`);
+  const res = await new Promise((r) => ws.on('unexpected-response', (_, response) => r(response)).on('error', () => {}));
+  assert.equal(res.statusCode, 400);
 });
 
 // What startup warns about. Empty here, because this checkout has been

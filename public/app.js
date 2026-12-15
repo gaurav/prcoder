@@ -7,11 +7,11 @@ import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention, canStepHunk, stepHunk } from './diff.js';
-import { initQueue, addItem, setAddTo, setItems, paintPulls, setHistoryOn, primeIssues } from './queue.js';
-import { historyStale, lastPrompt } from './history.js';
-import { age, dayLabel, timeLabel, fromTerminal } from './items.js';
+import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
+import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
+import { age, dayLabel, timeLabel } from './items.js';
 import { opensUnasked, printable } from './tasks.js';
-import { bindKeys, keyLabel, isTyping } from './keys.js';
+import { bindKeys, keyLabel, isTyping, mac } from './keys.js';
 import { fold, folded, canFold } from './folds.js';
 import './panes.js';   // draggable pane gutters; nothing here calls into it
 
@@ -36,12 +36,12 @@ const term = new Terminal({
     },
   },
   // Claude Code's fullscreen view turns on mouse reporting (?1000h, ?1002h,
-  // ?1003h, ?1006h, read from 2.1.330's output on 2026-11-22, and
-  // tools/tui-probe.mjs notes whether it still does), and then a drag
+  // ?1003h, ?1006h, read from 2.1.330's output on 2026-11-22; `node
+  // tools/tui-probe.mjs` checks the current one still does), and then a drag
   // goes to the agent, not to xterm's selection. xterm forces a selection with
-  // Shift-drag, except on a Mac, where it is Option-drag and only with this
-  // set: without it nothing in the pane could be selected there, and the
-  // queue's ⤓ had nothing to take.
+  // Shift-drag, except on a Mac, where it is Option-drag, as in Terminal.app
+  // and iTerm2, and only with this set: without it nothing in the pane could
+  // be selected by xterm there, only by the agent's own drag.
   macOptionClickForcesSelection: true,
 });
 const fit = new FitAddon();
@@ -65,8 +65,11 @@ term.open(document.getElementById('term-host'));
 // letters there (F E V S B T H) are avoided where there is a choice, and so
 // are the Option+letter dead keys of a US Mac keyboard (E I N U `), which
 // would leave a composition pending, and the keys Claude Code binds in its
-// prompt (Alt+B D F O P T Y, Alt+Enter, and Alt+Up/Down in its /diff panel).
-// W for wrap: the owner chose it over VS Code's Alt+Z. M for mention, the
+// prompt (Alt+B D F O P T W Y, Alt+Enter, and Alt+Up/Down in its /diff panel;
+// docs/Keys.md has the whole map, and test/keys.test.js holds the table to it).
+// W for wrap: the owner chose it over VS Code's Alt+Z, before Claude Code
+// bound Alt+W to its workflow keyword, which the agent now loses while a file
+// is open and the diff unfolded (#242). M for mention, the
 // diff header's @: not Alt+2, the key @ is on. V for the viewed box, the one
 // Firefox letter taken, since nothing else says it: a keydown's preventDefault
 // is expected to keep the View menu shut on Linux and Windows, which #128 and
@@ -83,46 +86,97 @@ term.open(document.getElementById('term-host'));
 // Ω and Polish ż. G over R for "go to the agent", which unfolding does. R
 // types the pull request's URL and copies it: the owner asked for P, Claude
 // Code's model switch, then U, a dead key, and took R, whose ® nobody types
-// into a prompt either. Q adds the terminal's selection to the queue: Q for
-// queue, free in every browser and in Claude Code, no dead key. Option+Q types
-// œ on a Mac, which French does type, but the key is the page's only while the
-// terminal has a selection, and typing into xterm clears one, so a prompt
-// being typed never loses it. Period opens the switcher with the caret in its
+// into a prompt either. Period opens the switcher with the caret in its
 // search field, so a pull request is Alt+. and a number and Enter away: no
-// letter is left that passes all of the above (Q is the queue's, and A C L Z
+// letter is left that passes all of the above (A C L Q Z
 // type something on a Mac, which a key that fires from the terminal whenever
 // the switcher is there would take from a prompt), and Option+. types ≥, which
 // a prompt can spare. No browser, Claude Code or desktop takes Alt+. itself.
 // It fires from the terminal while the switcher is there to open, and the
-// pick hands the focus back to the terminal (picker.js). = and - step through
-// the open diff's hunks, forward and back: = is the right of the pair, as the
-// next hunk is further on. No pair of letters is left, and N and P, the usual
-// pair, are a dead key and Claude Code's model switch. The brackets were the
-// first choice, and are the queue's tabs. Option+= and Option+- type ≠ and –
-// on a US Mac, which a prompt can spare, and a Czech or Slovak Mac has a dead
-// key on each, as more layouts have on the brackets. No browser takes Alt with
-// either (zoom is Ctrl), and Claude Code binds neither.
+// pick hands the focus back to the terminal (picker.js). H for history, the
+// second Firefox letter taken, as V is and for the same reason: no letter is
+// left free of all of the above, and H costs only Firefox's Help menu on Linux
+// and Windows, which the keydown's preventDefault is expected to keep shut
+// (#128 and #127 again). Claude Code binds no Alt+H, and Option+H types ˙ on a
+// Mac, which nobody types into a prompt; so firing from the terminal whenever
+// there is a history, which is nearly always, costs the agent nothing. [, ]
+// and \ switch the queue to its Local, PRs and Issues tabs: three keys in a
+// row on a US keyboard, in the strip's order, left to right. No letter was
+// left for them: the owner asked for L, I and P, but Option+L types @ on a
+// German Mac, Option+I is a dead key and Alt+P is Claude Code's model switch,
+// and the free letters that remain (A C Q S Z) all type a letter some language
+// needs. Nor digits: besides tab switching, Option+3 types # on a UK Mac,
+// which takes #123 from the prompt. Claude Code binds no Alt+punctuation, no
+// browser or desktop takes these three, and on a US Mac they type “ ‘ and «,
+// which a prompt can spare. The three tabs are always on the strip, so the
+// keys fire from the terminal always -- and the agent never gets ESC [, which
+// a terminal reads as the start of a control sequence -- except on a Mac
+// whose layout types an ASCII symbol with them, as an Italian or Spanish one types [
+// and ], which bindKeys leaves to the agent. = and - step through the open
+// diff's hunks, forward and back: = is the right of the pair, as the next hunk
+// is further on. No pair of letters is left, and N and P, the usual pair, are
+// a dead key and Claude Code's model switch; the brackets, which point the
+// way, are the queue's tabs. Option+= and Option+- type ≠ and – on a US Mac,
+// which a prompt can spare, and a Czech or Slovak Mac has a dead key on each,
+// as more layouts have on the brackets. No browser takes Alt with either (zoom
+// is Ctrl), and Claude Code binds neither. docs/Keys.md has every Alt key and
+// what holds it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
-// is built from this table and so can only list keys the page has. The
+// is built from this table and so can only list keys the page has. `at` is the
+// control it presses, which shows the key while Alt is held (keys.js). The
 // order here is the sheet's order: the review loop first, then the rest.
 const switcher = document.getElementById('pr-switch');
 const KEYS = {
-  'Alt+KeyV': { fn: toggleViewed, terminal: canTickViewed, label: 'mark the open file viewed, or unviewed' },
+  'Alt+KeyV': { fn: toggleViewed, terminal: canTickViewed, at: '#diff-viewed-label', label: 'mark the open file viewed, or unviewed' },
   'Alt+KeyX': { fn: tickAndNext, terminal: () => selectedPath() != null || nextUnviewed(last?.pr?.files, null) != null, label: 'mark the open file viewed and open the next unviewed one' },
   'Alt+KeyJ': { fn: () => stepFile(1), terminal: anyFiles, label: 'open the next file' },
   'Alt+KeyK': { fn: () => stepFile(-1), terminal: anyFiles, label: 'open the previous file' },
   'Alt+Equal': { fn: () => stepHunk(1), terminal: canStepHunk, label: 'scroll the diff to the next hunk' },
   'Alt+Minus': { fn: () => stepHunk(-1), terminal: canStepHunk, label: 'scroll the diff to the start of this hunk, then the previous one' },
-  'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, label: 'mention the open file to the coding agent' },
-  'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, label: 'wrap long lines in the diff' },
+  'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, at: '#diff-mention', label: 'mention the open file to the coding agent' },
+  'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, at: '#diff-wrap', label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
-  'Alt+KeyQ': { fn: stashSelection, terminal: () => term.hasSelection(), label: 'add the text selected in the coding agent pane to the queue' },
-  'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, label: 'find a pull request by number or title, and switch to it' },
-  'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), label: 'fold or unfold the coding agent pane' },
+  'Alt+KeyH': { fn: () => showHistory(), terminal: historyThere, at: '#queue-history-toggle', label: 'show or hide what you sent the coding agent, beside the queue' },
+  'Alt+BracketLeft': { fn: () => showQueueTab('local'), terminal: () => true, at: '#queue-body .tab[data-tab="local"]', label: 'switch the queue to the Local tab' },
+  'Alt+BracketRight': { fn: () => showQueueTab('pulls'), terminal: () => true, at: '#queue-body .tab[data-tab="pulls"]', label: 'switch the queue to the PRs tab' },
+  'Alt+Backslash': { fn: () => showQueueTab('issues'), terminal: () => true, at: '#queue-body .tab[data-tab="issues"]', label: 'switch the queue to the Issues tab' },
+  'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, at: '#pr-switch', label: 'find a pull request by number or title, and switch to it' },
+  'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), at: '#term-fold', label: 'fold or unfold the coding agent pane' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
 };
 bindKeys(KEYS, term);
+
+/**
+ * Alt+[, ] and \: press the queue's tab `name`, unfolding the queue first. The
+ * focus stays where it was, in the terminal or not. The same key again within
+ * AGAIN_MS gives the queue the column: see bigQueue. The second press does not
+ * click the tab again, since a click on the tab that is showing reloads it.
+ */
+const AGAIN_MS = 500;
+let lastTabKey = { name: null, at: -Infinity };
+function showQueueTab(name) {
+  const tab = document.querySelector(`#queue-body .tab[data-tab="${name}"]`);
+  if (!tab) return;
+  const at = performance.now();
+  const again = lastTabKey.name === name && at - lastTabKey.at < AGAIN_MS;
+  lastTabKey = again ? { name: null, at: -Infinity } : { name, at };   // a third press starts over
+  if (folded('queue')) setFold('queue', false);
+  if (again) bigQueue();
+  else tab.click();
+}
+
+/**
+ * Fold the diff (when a file is open) and the coding agent pane, so the queue
+ * has the whole column. This is the one way to fold both, which settleFolds
+ * otherwise refuses, so it folds them without asking it. A fold that hides the
+ * focus puts it on that pane's ▼ (folds.js), so Alt+G or Enter brings the
+ * terminal back.
+ */
+function bigQueue() {
+  if (selectedPath() && canFold('diff')) foldAndStore('diff', true);
+  if (canFold('term')) foldAndStore('term', true);
+}
 
 const PTY_SEEN = 'prcoder:pty';
 // The server serves only public/, so the docs are linked where they live.
@@ -142,7 +196,7 @@ const send = (msg) => {
   ws.send(JSON.stringify(msg));
   // A line sent is the start of a turn -- Enter in the terminal, or an item
   // sent from the queue, which appends its own. See the tab icon below. It is
-  // also a prompt the History tab does not have yet, and the end of what the
+  // also a prompt the History column does not have yet, and the end of what the
   // last-prompt notice was for.
   if (msg.type === 'input' && msg.data.endsWith('\r')) {
     turn(true);
@@ -342,10 +396,10 @@ function connect(query = '') {
     // Start, not the first button: Quit is first in the bar, and Enter after
     // an exit should start again rather than ask about quitting.
     document.getElementById('term-start').focus();
-    // Closed, this tab is out of reach of the next quit's QUIT_CODE, so it is
-    // the poll that finds prcoder gone (loadStatus). A Start that never
-    // connected asks at once: a prcoder that quit while the bar was up is the
-    // usual reason.
+    // A quit while the bar is up comes down the page's own socket (/page,
+    // below). One that sends no code, a crash or a kill, is the poll's to find
+    // (loadStatus). A Start that never connected asks at once: a prcoder that
+    // quit while the bar was up is the usual reason.
     if (!reached) loadStatus();
   };
 }
@@ -380,11 +434,11 @@ exitForm.onsubmit = (e) => {
 
 // The last prompt sent from this working copy, when the agent connects: on
 // opening the page after a break, what you were doing; after Start in the
-// exit bar, the prompt the session died on. Text only: the History tab's
+// exit bar, the prompt the session died on. Text only: the History column's
 // rows have ▶ to type one back in, and a button here was the one thing on
 // the page that typed text the user could not see whole. A notice, since it
 // waits to be read; the next Enter in the terminal takes it down
-// (dismissLastPrompt), since by then it has been. From the History tab's own
+// (dismissLastPrompt), since by then it has been. From the History column's own
 // listing (lastPrompt), not a read of its own. It goes up beside whatever
 // ws.onopen said about the reconnect -- a reload's toast, or the notice a
 // restored or duplicated tab gets -- which it used to give way to when the two
@@ -540,11 +594,8 @@ document.getElementById('menu-keys').onclick = () => {
 // the dialog itself as its target, but so does one on the dialog's padding,
 // so it is the click's position, outside the dialog's box, that says backdrop.
 const keysDialog = document.getElementById('keys');
-// navigator.platform, deprecated as it is, because it is what xterm reads to
-// decide whether the key is Option (its Platform.ts), so the sheet calls the
-// key what the terminal treats it as. Where a browser reports a false one, a
-// Mac is shown Alt, which is printed on its Option key anyway.
-const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+// `mac` (keys.js) is what xterm decides, so the sheet calls the key what the
+// terminal treats it as.
 document.getElementById('keys-list').replaceChildren(...Object.entries(KEYS).map(([name, { label }]) =>
   h('tr', {}, h('td', {}, h('kbd', {}, keyLabel(name, mac))), h('td', {}, label))));
 // keyLabel spells a key as a US keyboard prints it, and a binding is the key's
@@ -553,7 +604,8 @@ document.getElementById('keys-list').replaceChildren(...Object.entries(KEYS).map
 // label alone names a key that layout does not have there.
 document.getElementById('keys-note').textContent = (mac ? 'Alt is Option. ' : '')
   + 'Keys are named as on a US keyboard; on another layout, press the key in the same place. '
-  + 'Each key works from the coding agent\'s terminal too, while it has something to do; otherwise the agent gets it.';
+  + 'Each key works from the coding agent\'s terminal too, while it has something to do; otherwise the agent gets it. '
+  + `Hold ${mac ? 'Option' : 'Alt'} to see the keys on the buttons they press.`;
 document.querySelector('#menu-keys kbd').textContent = keyLabel('Alt+Slash', mac);   // the menu's hint, in the same spelling
 document.getElementById('keys-close').onclick = () => keysDialog.close();
 keysDialog.addEventListener('click', (e) => {
@@ -571,8 +623,168 @@ function toggleKeys() {
 }
 connect();
 
+// The page's own socket, open for as long as the page is, which is how the
+// server counts tabs (`pages` in server.js): the agent's socket closes when
+// the agent exits, and a page at the exit bar is still someone's, with a
+// Start or Continue that `prcoder cleanup` must not quit out from under them.
+// It carries nothing but the quit's QUIT_CODE, which reaches a page at the
+// exit bar through it at once. Not reopened when it drops for any other
+// reason: prcoder is local, so that is prcoder gone, and the poll finds that.
+new WebSocket(`ws://${location.host}/page`).onclose = (e) => { if (e.code === QUIT_CODE) gone(); };
+
 term.onData((d) => send({ type: 'input', data: d }));
 new ResizeObserver(sync).observe(document.getElementById('term-host'));
+
+// Copying from the terminal pane. A drag there makes one of two selections,
+// and either way "drag, then paste" holds what was dragged over:
+//
+// - The agent's, when it reports the mouse (Claude Code's fullscreen view
+//   does) and the press is a plain one. Claude Code copies it itself (its
+//   copyOnSelect, on by default) two ways at once: with the clipboard tool of
+//   the machine it runs on -- pbcopy, or xclip or wl-copy on Linux, which a
+//   machine may not have -- and with OSC 52, which the handler below takes.
+// - xterm's own, for a plain drag when the agent is not reporting the mouse,
+//   or Option-drag on a Mac and Shift-drag elsewhere when it is, by the rule
+//   xterm forces a selection by (macOptionClickForcesSelection above). The
+//   page copies that one when the button comes up, so nothing needs a copy
+//   key: Ctrl+C goes to the agent on Linux and Windows, and Chrome keeps
+//   Ctrl+Shift+C for its inspector.
+//
+// Whose press it was is decided at mousedown, and only for a press on the
+// cells (.xterm-screen): a press on the host's padding changes no selection,
+// and copying on its release would put an old one back over whatever was
+// copied since. (xterm 6's scrollbar sends no mousedown here at all.)
+// Decided there rather than from onSelectionChange, which stays quiet when a
+// drag selects the same range as the last one did, and would leave a second
+// identical drag uncopied. A plain drag the agent takes is then never
+// followed by xterm's older selection copied over the agent's own copy. On
+// mouseup, so a drag is copied once, at its end; on the window, because a
+// drag can end outside the pane.
+const termHost = document.getElementById('term-host');
+let press = null;   // 'xterm' or 'agent', from mousedown to mouseup
+// When the button last came up on a press of the agent's that selected
+// something, which is when Claude Code sends its OSC 52; see the handler
+// below. A press selects something there when it is a drag, the pointer
+// reaching another cell before the button comes up, or the second or third
+// click of a double- or triple-click, which select a word and a line. A
+// plain click selects nothing and sends no OSC 52 (tools/tui-probe.mjs
+// checks both), so it opens no window: a click to focus the pane, made while
+// the agent streams a tool's output, would otherwise let that output write
+// the clipboard.
+//
+// Each such release lets one OSC 52 through, not as many as arrive in the
+// window: Claude Code sends one for a drag or a double-click, so a second
+// one after a drag is something else's, and taking it would replace what was
+// dragged. They add up within the window because a triple-click's second
+// and third clicks each send one, the word and then the line, and the third
+// release can come before the second click's copy has arrived.
+//
+// An owed one that comes after AGENT_COPY_MS, but within AGENT_LATE_MS, is
+// offered rather than dropped without a word: the agent can be slow
+// to send it (busy rendering a long turn, or behind an SSH tunnel), and where
+// its machine has no clipboard tool, a paste would otherwise park whatever
+// was copied before. Offered, not taken: a notice with the start of the text
+// and a Copy button, so writing it is the user's click on text they can see,
+// since anything in the output could be what arrived.
+let agentReleased = -Infinity;
+let agentCopies = 0;   // OSC 52s still to take for the releases in the window
+const AGENT_COPY_MS = 2000;
+const AGENT_LATE_MS = 10000;
+function agentSelected() {
+  const now = performance.now();
+  if (now - agentReleased > AGENT_COPY_MS) agentCopies = 0;
+  agentCopies += 1;
+  agentReleased = now;
+}
+// The cell an agent press started on, and whether the pointer has left it.
+let agentPress = null;
+const cellAt = (screen, e) => {
+  const r = screen.getBoundingClientRect();
+  return `${Math.floor((e.clientX - r.left) / (r.width / term.cols))},${Math.floor((e.clientY - r.top) / (r.height / term.rows))}`;
+};
+termHost.addEventListener('mousedown', (e) => {
+  press = null;
+  agentPress = null;
+  const screen = e.button === 0 && e.target.closest('.xterm-screen');
+  if (!screen) return;
+  const forced = term.modes.mouseTrackingMode === 'none' || (mac ? e.altKey : e.shiftKey);
+  press = forced ? 'xterm' : 'agent';
+  if (press === 'agent') agentPress = { screen, cell: cellAt(screen, e), dragged: false };
+}, true);
+window.addEventListener('mousemove', (e) => {
+  if (press === 'agent' && !agentPress.dragged) agentPress.dragged = cellAt(agentPress.screen, e) !== agentPress.cell;
+}, true);
+window.addEventListener('mouseup', (e) => {
+  const was = press;
+  press = null;
+  if (was === 'agent' && (agentPress.dragged || e.detail >= 2)) agentSelected();
+  if (was !== 'xterm' || !term.hasSelection()) return;
+  copyOrOffer(term.getSelection(), 'The browser refused the clipboard, so the selection was not copied.');
+});
+
+// A copy from the pane the browser refuses leaves the clipboard holding
+// whatever was copied before, and the next paste puts that into the queue
+// instead. So a refusal is a notice that waits, not a toast that goes, and
+// it keeps the text for a Copy button: that click is a fresh user
+// activation, which is what the refused write lacked. Firefox and Chromium
+// let a page write the clipboard only within five seconds of the press that
+// started a gesture, and nothing during a drag renews it -- for a mouse,
+// only a press counts -- so a drag that took longer than that is refused,
+// whether the write is the page's own on mouseup or the agent's OSC 52 just
+// after. `node tools/clipboard-probe.mjs` measures it. A copy that does go
+// takes down a notice an earlier one left, which offers text that is no
+// longer the latest.
+function copyOrOffer(text, refused) {
+  navigator.clipboard.writeText(text).then(() => dismissNotice('clipboard'), () => notice(
+    `${refused} Browsers refuse after a drag that took more than five seconds; Copy puts it there now.`,
+    { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } }));
+}
+
+// OSC 52, the agent asking the terminal to put text on the clipboard: Claude
+// Code's copy of a drag, above. Taken only within AGENT_COPY_MS of the button
+// coming up on a press of the agent's that selected something. Anything that reaches the PTY's output
+// can send OSC 52 -- a file the agent prints, a tool's output -- and the
+// browser's clipboard may be on a machine the agent cannot otherwise reach,
+// so an OSC 52 at any other time is dropped. The cost is that a copy the
+// agent makes without a drag (its /copy) reaches only the clipboard of its
+// own machine. Two seconds is far more than the round trip from a release to
+// the copy. It narrows what other output can do rather than ending it: an OSC
+// 52 that happens to arrive in the two seconds after a drag, ahead of the
+// agent's own copy, is still taken, and the agent's is then dropped.
+// See "The clipboard" in docs/Security.md.
+// Writes only: `?` asks for the clipboard back, and an answer would type
+// whatever is on it into the session, so it gets none. An empty payload,
+// which some terminals take as "clear it", is ignored too. A refusal gets a
+// notice with a Copy button (copyOrOffer): where the agent's machine has no
+// clipboard tool this was the only copy.
+// Read from 2.1.337's bundle on 2026-12-07; `node tools/tui-probe.mjs`
+// checks that a drag still sends it.
+term.parser.registerOscHandler(52, (data) => {
+  const since = performance.now() - agentReleased;
+  if (!agentCopies || since > AGENT_LATE_MS) return true;
+  const sep = data.indexOf(';');
+  const payload = sep < 0 ? '' : data.slice(sep + 1);
+  if (payload === '' || payload === '?') return true;
+  let text;
+  try {
+    text = new TextDecoder().decode(Uint8Array.from(atob(payload), (c) => c.charCodeAt(0)));
+  } catch {
+    return true;   // not base64: nothing to copy
+  }
+  agentCopies -= 1;
+  if (since > AGENT_COPY_MS) {
+    agentCopies = 0;
+    const start = text.replace(/\s+/g, ' ').trim();
+    const shown = start.length > 60 ? `${start.slice(0, 60)}…` : start;
+    const refused = 'The browser refused the coding agent\'s copy.';
+    notice(`The coding agent's copy came ${(since / 1000).toFixed(1)}s after the drag, too late to take on its own, so it `
+      + `is on the clipboard only if the agent's own machine copied it: “${shown}”`,
+    { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } });
+    return true;
+  }
+  copyOrOffer(text, 'The browser refused the coding agent\'s copy, so it is on the clipboard only if the agent\'s own machine copied it.');
+  return true;
+});
 
 // Folding a pane to its header line (folds.js paints; this is the rules).
 // The PTY keeps its size while the terminal is folded: a display:none host has
@@ -594,7 +806,9 @@ function setFold(pane, off) {
 // a click on a bar, the folds a reload restores, a closed diff -- rather than
 // beside each one, which is how a way round them got in. Never the diff and
 // the terminal both: each fold hands its room to the other, and both folded
-// would hand it to the queue, which nobody asked for. And never every pane:
+// would hand it to the queue, which a click on a bar does not ask for. A
+// queue tab's key pressed twice does, and bigQueue folds both without asking
+// here; nothing this checks after undoes that. And never every pane:
 // with no diff open, a folded terminal and a folded queue leave the column
 // empty. Whichever pane was just folded keeps its fold and the other comes
 // back; with none (a reload, a closed diff) the terminal does.
@@ -674,58 +888,6 @@ async function mentionPr() {
     : !typed ? 'The coding agent is not connected — nothing was typed, but the URL is on the clipboard.'
     : 'The browser refused the clipboard — the URL was not copied.', true);
 }
-
-// The queue header's ⤓ and Alt+Q: the text selected in the terminal, onto
-// Local, which is how a half-written prompt is parked while something else is
-// done in the session (another prompt, a /model). Claude Code writes its
-// history only on submit, so a draft is nowhere else prcoder could read it;
-// this reads the selection the user drew, through xterm's own API, and nothing
-// more of the screen (Design.md, "nothing parses the terminal"). addItem does
-// the rest as for a typed item: the ↓/↑ end, the reference tag, the refusal
-// toast, the flash of Local from another tab. Nothing is sent to the agent, so
-// the prompt is still in its box afterwards, to be cleared there by hand:
-// which key does that is Claude Code's to decide. Clearing the selection is
-// the sign it was taken, and it disables the button again; the focus goes
-// back to the terminal, where the next thing to do is that clearing.
-//
-// One at a time: addItem can wait a second on GitHub for a reference (`Fix
-// #93`), and a second click or Alt+Q meanwhile read the same selection and
-// added it twice, as Enter in the input would without its read-only guard.
-// The button is dimmed for the wait. And the selection is cleared only if it
-// is still the one taken, since the user may have drawn another meanwhile.
-let stashing = false;
-async function stashSelection() {
-  if (stashing) return;
-  const taken = term.getSelection();
-  const text = fromTerminal(taken);
-  if (!text) return;
-  stashing = true;
-  syncStash();
-  try {
-    if (!await addItem(text)) return;
-    if (term.getSelection() === taken) term.clearSelection();
-    term.focus();
-  } finally {
-    stashing = false;
-    syncStash();
-  }
-}
-const stashButton = document.getElementById('queue-selection');
-stashButton.onclick = stashSelection;
-function syncStash() { stashButton.disabled = stashing || !term.hasSelection(); }
-term.onSelectionChange(syncStash);
-// onSelectionChange alone is not enough. xterm's clearSelection() fires it
-// without recording that the selection is gone (its SelectionService keeps the
-// last range only in _fireOnSelectionChange, which clearSelection skips), so
-// the next selection of the *same* range -- ⤓, then another drag over the same
-// prompt -- compares equal to the last one and fires nothing, and the button
-// stayed dimmed over a live selection. Seen in @xterm/xterm 6.0.0. The mouse is
-// the only way to select in xterm -- with Option or Shift held, while the agent
-// has mouse reporting on (macOptionClickForcesSelection above) -- so its
-// release is the other moment to look, after xterm's own mouseup handler. That handler is on the window, because a
-// drag begun in the terminal can end anywhere -- over the queue, the diff --
-// and so is this one: on #term-host it missed every such drag.
-window.addEventListener('mouseup', () => setTimeout(syncStash));
 
 // The diff header's ⧉: the open file's path from the repository root, the way
 // the bar and GitHub name it, onto the clipboard, with a ✓ for a moment to say
@@ -924,8 +1086,15 @@ function pickWorktree(where) {
   const w = worktrees?.find((x) => x.path === where);
   if (!w) return;
   const on = w.branch ? ` (on ${w.branch})` : '';
-  if (w.url) {
-    notice(`${w.name}${on} has a prcoder running. If a tab is already open on it, use that one: `
+  // With its tabs counted (a prcoder from before `whoami` said has none),
+  // the notice can say which: no tab open is the one case where the link is
+  // the way back in rather than a second session.
+  if (w.url && w.tabs === 0) {
+    notice(`${w.name}${on} has a prcoder running with no tab open: this link opens one, `
+      + 'and starts a coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
+  } else if (w.url) {
+    const open = w.tabs ? `, with ${w.tabs} tab${w.tabs > 1 ? 's' : ''} open` : '';
+    notice(`${w.name}${on} has a prcoder running${open}. If a tab is already open on it, use that one: `
       + 'a second tab starts a second coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
   } else if (w.prunable) {
     notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it, `
@@ -1323,10 +1492,10 @@ async function loadStatus({ search = false } = {}) {
     paint(await api('/api/status', undefined, search ? 'POST' : 'GET'));
   } catch (e) {
     // No answer at all -- fetch's TypeError, not an error the server sent --
-    // with the agent's socket closed. QUIT_CODE goes down a socket, so a tab
-    // whose agent had already exited when prcoder went was never told; this is
-    // how it finds out. With the socket open, the socket says it, so a poll
-    // that fails then is left to read as one.
+    // with the agent's socket closed. A quit's QUIT_CODE reaches such a tab
+    // down its /page socket, but a prcoder that crashed or was killed sends
+    // none; this is how it finds out. With the agent's socket open, that
+    // socket says it, so a poll that fails then is left to read as one.
     if (e instanceof TypeError && ws.readyState === WebSocket.CLOSED) return gone();
     const failed = { error: e.message, dirtyFiles: [], pr: null };
     renderHeader(failed, prs, handlers);
@@ -1373,10 +1542,14 @@ async function createPr(btn) {
   creating = true;
   btn.disabled = true;
   try {
-    const { url, pushed } = await api('/api/pr/create');
+    const { url, pushed, base } = await api('/api/pr/create');
     if (win) win.location = url;
     else notice('Popup blocked — the compare page is at', { bad: true, link: { href: url, text: url }, kind: 'popup' });
-    if (pushed) toast('Pushed this branch to origin first.');
+    // The base is said when it is not the default branch, which is what a
+    // compare page used to be against and what a reader expects of one.
+    const said = [pushed && 'Pushed this branch to origin first.',
+      base && base !== last?.defaultBranch && `Comparing against ${base}, the branch this is built on.`].filter(Boolean);
+    if (said.length) toast(said.join(' '));
   } catch (e) {
     win?.close();
     toast(e.message, true);

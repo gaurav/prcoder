@@ -36,7 +36,7 @@ export const free = (port) => new Promise((res, rej) => {
  * PRCODER_AGENT_BIN stubbed -- every page load opens a websocket and spawns it in a
  * PTY, and unstubbed each run starts a real Claude session and leaves it
  * running -- and CLAUDE_CONFIG_DIR pointed at a fixture (claudeConfig), so the
- * History tab and the last-prompt notice show made-up prompts rather than the
+ * History column and the last-prompt notice show made-up prompts rather than the
  * owner's real ones, which they would otherwise read from ~/.claude and put in
  * every screenshot. The stub is `tools/claude-stub.mjs` rather than /bin/cat:
  * it echoes as cat does, and it also sends the cursor-position probe a real
@@ -120,6 +120,19 @@ export function killOnExit(child) {
 }
 
 /**
+ * An init script that sets the page's `navigator.platform`, which xterm and
+ * the page read to tell whether they are on a Mac. A page Playwright drives
+ * is told it is not on one: Playwright's keyboard is a US PC's, and with
+ * Alt held it sends the key's own character (`[`, `g`) and types nothing. A
+ * page that believed it was on a Mac would read a press of a punctuation key
+ * as Option typing an ASCII symbol, which public/keys.js leaves to the agent,
+ * so Alt+[ or Alt+/ pressed in the terminal would not fire.
+ */
+export function pinPlatform(platform) {
+  Object.defineProperty(Navigator.prototype, 'platform', { get: () => platform, configurable: true });
+}
+
+/**
  * A page at the server's root, retried while the server is still starting.
  * 1440x900 is a common laptop size with room for all three panes.
  *
@@ -129,6 +142,7 @@ export function killOnExit(child) {
  */
 export async function openPage(browser, port) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.addInitScript(pinPlatform, 'Linux x86_64');
   page.on('pageerror', (e) => console.log('PAGE EXCEPTION:', e.message));
   for (let i = 0; i < 30; i++) {
     try { await page.goto(`http://localhost:${port}/`); break; } catch { await page.waitForTimeout(500); }
