@@ -185,8 +185,8 @@ no milestone.
 The worktree line is under the milestone's, and only in a repository with more than one working
 copy: the main one and each that `git worktree add` made. It is a picker too, showing the
 directory this prcoder is in. Its list is every working copy by its directory's name, the main one
-marked, each followed by the branch it is on and one of *here*, *prcoder running*, *no prcoder
-running* or *directory gone*; typing narrows them by name, branch or path. A pick moves nothing:
+marked, each followed by the branch it is on and one of *here*, *prcoder running* (with how many
+tabs it has open, when that prcoder says), *no prcoder running* or *directory gone*; typing narrows them by name, branch or path. A pick moves nothing:
 it puts up a notice saying where that working copy's prcoder is, as a link, or the command that
 starts one there. The word *worktree* in front links to [Worktrees.md](Worktrees.md), which says
 why a prcoder stays in the working copy it was started in. The branch-only pane has the line as
@@ -617,10 +617,11 @@ Once prcoder itself has gone, nothing on the page works -- the pull request pane
 the terminal all talk to it -- so the whole window says so: a box over the panes, which are dimmed
 behind it and take no click or key, and a tab titled `prcoder (not running)`. It comes up after a
 Quit from the page, and also however else prcoder stopped -- quit from its own terminal or another
-tab, its terminal closed: on the way out it closes every tab's connection with a code of its own,
-and waits for each tab to have it. A tab whose agent had already exited has no connection to be
-told on. A prcoder that crashes may not get the code out, and one killed outright (`kill -9`)
-sends none, so its tabs show the exit bar as if only the agent had gone. All of these find out from
+tab, its terminal closed: on the way out it closes every tab's connections with a code of its own,
+and waits for each tab to have it. A tab whose agent had already exited is told on the page's own
+connection, which it holds for as long as it is open, apart from the agent's. A prcoder that
+crashes may not get the code out, and one killed outright (`kill -9`) sends none, so its tabs
+show the exit bar as if only the agent had gone. Both find out from
 the page's next poll of prcoder, which gets no answer: at once on a Start that cannot connect,
 otherwise within the minute or on coming back to the tab. The terminal's last line says `[prcoder quit]` rather than
 `[coding agent exited]`.

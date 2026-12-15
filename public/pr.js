@@ -908,15 +908,20 @@ export const WORKTREES_DOC = 'https://github.com/gaurav/prcoder/blob/main/docs/W
 /**
  * The worktree picker's rows, one for each of the repository's working copies
  * as `GET /api/worktrees` lists them: its directory's name, then the branch it
- * is on and whether a prcoder is running there. Found by the path too, since
- * two can share a name.
+ * is on and whether a prcoder is running there, with how many tabs it has
+ * open when it says: one with none is likely forgotten, and a pick of it says
+ * so (pickWorktree in app.js). Found by the path too, since two can share a name.
  */
+/** `, 2 tabs open`, `, no tab open`, or nothing for a count not known. */
+export const tabsOpen = (n) => (n === undefined || n === null ? ''
+  : n ? `, ${n} tab${n > 1 ? 's' : ''} open` : ', no tab open');
+
 export const worktreeChoices = (list) => list.map((w) => ({
   key: w.path,
   text: w.main ? `${w.name} (main working copy)` : w.name,
   detail: {
     text: `${w.branch ?? 'detached HEAD'} · ${w.here ? 'here' : w.prunable ? 'directory gone'
-      : w.url ? 'prcoder running' : 'no prcoder running'}`,
+      : w.url ? `prcoder running${tabsOpen(w.tabs)}` : 'no prcoder running'}`,
   },
   search: `${w.name} ${w.branch ?? ''} ${w.path}`,
   title: w.path,

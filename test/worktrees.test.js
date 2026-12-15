@@ -86,11 +86,13 @@ async function starting(where) {
 
 // A prcoder running in `where`, as far as cleanup can tell: a live process's
 // record with a port, and `whoami` on that port answering from `where` with
-// `tabs` open. Resolves what to stop.
+// `tabs` open (a function, called on each ask, for a count that changes).
+// Resolves what to stop; anything but whoami is a 500.
 async function running(where, tabs) {
   const server = http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ prcoder: true, repo: where, top: where, tabs }));
+    if (req.url !== '/api/whoami') return void res.writeHead(500).end('{"error":"not whoami"}');
+    res.end(JSON.stringify({ prcoder: true, repo: where, top: where, tabs: typeof tabs === 'function' ? tabs() : tabs }));
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60_000)'], { stdio: 'ignore' });
@@ -197,6 +199,32 @@ test('cleanup says how many tabs a prcoder it leaves alone has open', async () =
     assert.match(d.text, new RegExp(`in use +${at.grows} \\(grows\\): prcoder at http://localhost:\\d+, so left alone`));
   } finally {
     for (const stop of stops) stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A tab opened between the listing and the yes is a coding agent session
+// someone is in: the quit is not sent.
+test('cleanup does not quit a prcoder a tab has been opened on since it was listed', async () => {
+  const { dir, root, at } = await fixture();
+  let asked = 0;
+  const stop = await running(at.clean, () => (asked++ ? 1 : 0));
+  try {
+    const d = dialog();
+    const done = cleanup({ root, input: d.input, output: d.output });
+    await d.until('remove the clean worktree? [y/N] ');
+    d.type('n');
+    await d.until(`remove ${at.grows}? [y/N]`);
+    d.type('n');
+    await d.until(`remove ${at.holds}? [y/N]`);
+    d.type('n');
+    await d.until('It has no tab open. [y/N] ');
+    d.type('y');
+    await done;
+    assert.match(d.text, /not quit: a tab has been opened on http:\/\/localhost:\d+ since/);
+    assert.ok(await exists(at.clean));
+  } finally {
+    stop();
     await fs.rm(dir, { recursive: true, force: true });
   }
 });

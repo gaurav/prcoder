@@ -30,7 +30,8 @@ your shell sets a title of its own, which most do at the next prompt.
 Everything in the block is what the browser's poll already worked out, so it costs no extra `git`
 or `gh` calls. That also means it only moves when the browser polls, and the browser polls only
 while its tab is *visible*: switch away and the numbers stop updating, while the socket stays open
-and the tab count keeps saying `1 tab`. Once the numbers are more than two minutes old the block
+and the tab count keeps saying `1 tab`. The count is pages open on prcoder, each holding a socket
+of its own for as long as it is open, so a tab at the exit bar, its coding agent gone, counts. Once the numbers are more than two minutes old the block
 says `checked 7m ago` next to that count, rather than presenting them as current. `r` polls now.
 
 ## Keys
@@ -62,7 +63,7 @@ says `checked 7m ago` next to that count, rather than presenting them as current
 ## Quitting
 
 Quitting kills the PTY, and with it the Claude session in the browser. So when there is something
-to lose -- tabs open, unpushed commits, uncommitted files -- Ctrl-C asks first and says which;
+to lose -- coding agents running in tabs, unpushed commits, uncommitted files -- Ctrl-C asks first and says which;
 with nothing to lose it quits on one press. A second Ctrl-C at the prompt quits immediately, and
 so does one pressed while the prompt is still being worked out (in a worktree that takes a moment);
 nothing here can make prcoder unkillable. The Quit button on the Claude pane, once Claude has

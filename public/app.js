@@ -387,10 +387,10 @@ function connect(query = '') {
     // Start, not the first button: Quit is first in the bar, and Enter after
     // an exit should start again rather than ask about quitting.
     document.getElementById('term-start').focus();
-    // Closed, this tab is out of reach of the next quit's QUIT_CODE, so it is
-    // the poll that finds prcoder gone (loadStatus). A Start that never
-    // connected asks at once: a prcoder that quit while the bar was up is the
-    // usual reason.
+    // A quit while the bar is up comes down the page's own socket (/page,
+    // below). One that sends no code, a crash or a kill, is the poll's to find
+    // (loadStatus). A Start that never connected asks at once: a prcoder that
+    // quit while the bar was up is the usual reason.
     if (!reached) loadStatus();
   };
 }
@@ -613,6 +613,15 @@ function toggleKeys() {
   else keysDialog.showModal();
 }
 connect();
+
+// The page's own socket, open for as long as the page is, which is how the
+// server counts tabs (`pages` in server.js): the agent's socket closes when
+// the agent exits, and a page at the exit bar is still someone's, with a
+// Start or Continue that `prcoder cleanup` must not quit out from under them.
+// It carries nothing but the quit's QUIT_CODE, which reaches a page at the
+// exit bar through it at once. Not reopened when it drops for any other
+// reason: prcoder is local, so that is prcoder gone, and the poll finds that.
+new WebSocket(`ws://${location.host}/page`).onclose = (e) => { if (e.code === QUIT_CODE) gone(); };
 
 term.onData((d) => send({ type: 'input', data: d }));
 new ResizeObserver(sync).observe(document.getElementById('term-host'));
@@ -1068,8 +1077,15 @@ function pickWorktree(where) {
   const w = worktrees?.find((x) => x.path === where);
   if (!w) return;
   const on = w.branch ? ` (on ${w.branch})` : '';
-  if (w.url) {
-    notice(`${w.name}${on} has a prcoder running. If a tab is already open on it, use that one: `
+  // With its tabs counted (a prcoder from before `whoami` said has none),
+  // the notice can say which: no tab open is the one case where the link is
+  // the way back in rather than a second session.
+  if (w.url && w.tabs === 0) {
+    notice(`${w.name}${on} has a prcoder running with no tab open: this link opens one, `
+      + 'and starts a coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
+  } else if (w.url) {
+    const open = w.tabs ? `, with ${w.tabs} tab${w.tabs > 1 ? 's' : ''} open` : '';
+    notice(`${w.name}${on} has a prcoder running${open}. If a tab is already open on it, use that one: `
       + 'a second tab starts a second coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
   } else if (w.prunable) {
     notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it, `
@@ -1467,10 +1483,10 @@ async function loadStatus({ search = false } = {}) {
     paint(await api('/api/status', undefined, search ? 'POST' : 'GET'));
   } catch (e) {
     // No answer at all -- fetch's TypeError, not an error the server sent --
-    // with the agent's socket closed. QUIT_CODE goes down a socket, so a tab
-    // whose agent had already exited when prcoder went was never told; this is
-    // how it finds out. With the socket open, the socket says it, so a poll
-    // that fails then is left to read as one.
+    // with the agent's socket closed. A quit's QUIT_CODE reaches such a tab
+    // down its /page socket, but a prcoder that crashed or was killed sends
+    // none; this is how it finds out. With the agent's socket open, that
+    // socket says it, so a poll that fails then is left to read as one.
     if (e instanceof TypeError && ws.readyState === WebSocket.CLOSED) return gone();
     const failed = { error: e.message, dirtyFiles: [], pr: null };
     renderHeader(failed, prs, handlers);
