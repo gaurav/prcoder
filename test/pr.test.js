@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   pageTitle, withoutHtml, inline, headLinks, noPrLinks, prsInto, prTree, stackOn, stackLabel, stackShape, stackUnder, stackTree, stackTitle, stackBase, stackOrder, stackEmpty, intoEmpty, switcherRows, sideLabel, sides, branchGroup, lookedIn,
-  tabLabel, taskCount, filesName, checkCount, checksName, worst, milestoneChoices, switcherChoices, switcherFilter,
+  tabLabel, taskCount, filesName, checkCount, checksName, worst, switcherChoices, switcherFilter,
 } from '../public/pr.js';
 import { filesProgress } from '../public/filelist.js';
 import { tabDone } from '../public/ui.js';
@@ -828,6 +828,20 @@ test('the Checks tab is named in words, so a failed 1/3 and a pending one differ
   assert.equal(checksName({ passed: 3, failed: 0, pending: 0 }), 'Checks (3/3)');
 });
 
+// A row with its own word -- the Mergeable row's -- is named as it reads, not
+// counted as a run that failed or is still going.
+test('the Checks tab names the Mergeable row in its own words, apart from the counts', () => {
+  const merges = (state, word, rest = [], counts = {}) => ({ passed: 0, failed: 0, pending: 0,
+    ...counts, list: [{ name: 'Mergeable', state, word, url: null }, ...rest] });
+  const ci = (state) => ({ name: 'CI / test', state, url: null });
+  assert.equal(checksName(merges('fail', 'conflicts', [ci('pass')], { passed: 1, failed: 1 })),
+    'Checks (1/2): Mergeable conflicts');
+  assert.equal(checksName(merges('pend', 'checking', [ci('fail')], { failed: 1, pending: 1 })),
+    'Checks (0/2): Mergeable checking, 1 failed');
+  assert.equal(checksName(merges('pass', undefined, [ci('pend')], { passed: 1, pending: 1 })),
+    'Checks (1/2): 1 pending');
+});
+
 // The Files tab's mark is hidden like every tab's, so what its pie says that
 // the count does not -- how much of the reviewing is by lines -- goes in the
 // name, after the label as shown. Nothing to add once every file is viewed, or
@@ -912,29 +926,6 @@ test('the repositories looked in read as a list', () => {
   assert.equal(lookedIn(['a/b']), 'a/b');
   assert.equal(lookedIn(['a/b', 'c/d']), 'a/b or c/d');
   assert.equal(lookedIn(['a/b', 'c/d', 'e/f']), 'a/b, c/d or e/f');
-});
-
-// The picker leads with none, then the open milestones in the Issues tab's
-// order, and always has the pull request's own, even one the list lacks.
-// None asks for triage only while it is where the pull request is. A dated
-// one says when it is due after its title, as the milestone line does.
-test('the milestone picker offers none, the open milestones in rank, and the pull request\'s own', () => {
-  const list = [{ number: 3, title: 'Not urgent', dueOn: null }, { number: 1, title: 'v1.0', dueOn: '2026-10-14T00:00:00Z' },
-    { number: 4, title: 'Needed soon', dueOn: null }];
-  // Noon on the 12th, local time, so the 14th is two days off in any zone.
-  const now = new Date(2026, 9, 12, 12).getTime();
-  assert.deepEqual(milestoneChoices(null, list, now), [
-    { key: '', text: 'no milestone — needs triage' },
-    { key: '1', text: 'v1.0', detail: { text: 'due in 2 days', cls: 'due soon', title: 'Wednesday, October 14, 2026' } },
-    { key: '4', text: 'Needed soon' },
-    { key: '3', text: 'Not urgent' },
-  ]);
-  assert.equal(milestoneChoices(null, list, new Date(2026, 9, 20, 12).getTime())[1].detail.cls, 'due overdue');
-  const closed = { number: 9, title: 'v0.1', dueOn: null };
-  assert.deepEqual(milestoneChoices(closed, list).map((c) => c.key), ['', '1', '4', '3', '9']);
-  assert.equal(milestoneChoices(closed, list)[0].text, 'no milestone');
-  assert.deepEqual(milestoneChoices(list[2], list).map((c) => c.key), ['', '1', '4', '3'], 'listed once');
-  assert.deepEqual(milestoneChoices(closed, null), [{ key: '', text: 'no milestone' }, { key: '9', text: 'v0.1' }], 'before the list lands');
 });
 
 // The switcher's rows: the stack indented, the branch's own in a group, a

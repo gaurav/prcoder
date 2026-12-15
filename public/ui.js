@@ -109,10 +109,13 @@ export function toast(msg, bad = false) {
  * textContent, since it is often something a server said. `kind` names what
  * the notice is about: a second one of a kind replaces the first, so a repeat
  * (two switches, two reloads) is one line, and dismissNotice(kind) is how the
- * page takes one down itself. No button for an action yet -- the first notice
- * that needs one adds it.
+ * page takes one down itself. `action` is `{ label, run }` for a button
+ * before the ✕ that does the one thing the notice is waiting for, and then
+ * takes the line away: run() is called from the click itself, so it carries
+ * the click's user activation, which is the point of a clipboard notice's
+ * Copy.
  */
-export function notice(msg, { bad = false, link = null, kind = null } = {}) {
+export function notice(msg, { bad = false, link = null, kind = null, action = null } = {}) {
   // Not dismissNotice(kind): drop() moves a focus it finds on the old line to
   // another line or into the terminal, so a switch made from the keyboard sent
   // the next key to the agent. The new line is the old one's successor, so the
@@ -127,6 +130,7 @@ export function notice(msg, { bad = false, link = null, kind = null } = {}) {
   box.onchange = gone;
   line.append(box,
     h('span', { className: 'text' }, msg, link ? ' ' : null, link ? ext(link.href, link.text) : null),
+    action ? btn(action.label, () => { action.run(); gone(); }, { className: 'act' }) : null,
     btn('✕', gone, { title: 'dismiss this notice', ariaLabel: 'dismiss this notice' }));
   document.getElementById('notices').append(line);
   if (held) line.querySelector(held).focus();
@@ -155,8 +159,13 @@ function drop(line) {
   (next?.querySelector(control(at)) ?? terminal())?.focus();
 }
 
-/** Which of a line's two controls `at` is, as a selector for the same one on another line. */
-const control = (at) => (at.matches('input') ? ':scope > input' : ':scope > button');
+/**
+ * Which of a line's controls `at` is, as a selector for the same one on
+ * another line. A line without an action has no `.act`, and the focus then
+ * goes on as if the list had run out.
+ */
+const control = (at) => (at.matches('input') ? ':scope > input'
+  : at.matches('.act') ? ':scope > button.act' : ':scope > button:not(.act)');
 
 /**
  * Where the focus goes when it has nowhere left in the list. A folded terminal

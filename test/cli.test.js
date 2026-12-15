@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { openRepoArgs, OPEN_REPO_VARS, REPO_ENV, parseCli, usage, AGENTS, VERSION, portFor, portCandidates, PORT_BASE, PORT_SPAN, statusLines, ago, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeTarget, worktreeDir, agentWorktree, ownerColour, OWNER_COLOURS } from '../cli.js';
+import { openRepoArgs, OPEN_REPO_VARS, REPO_ENV, parseCli, usage, AGENTS, VERSION, portFor, portCandidates, PORT_BASE, PORT_SPAN, statusLines, ago, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeTarget, worktreeDir, agentWorktree, agentEnv, ownerColour, OWNER_COLOURS } from '../cli.js';
 import { queueChanges } from '../queue.js';
 import { plain } from '../term.js';
 
@@ -69,6 +69,20 @@ test('--worktree takes a branch or a pull request, and stands in for the positio
   assert.equal(parseCli(['--', '--worktree', 'abc']).worktree, undefined);
 });
 
+// --base says what a new branch is made from, so it goes with --worktree
+// <branch> and nothing else; its value reaches git too.
+test('--base goes with --worktree <branch>, and is refused anywhere it would be ignored', () => {
+  assert.deepEqual(parseCli(['-w', 'child', '--base', 'parent']).worktree, { branch: 'child', base: 'parent' });
+  assert.deepEqual(parseCli(['--base=v1.2', '--worktree', 'child']).worktree, { branch: 'child', base: 'v1.2' });
+  for (const args of [['--base', 'main'], ['42', '--base', 'main'], ['choose', '--base', 'main'], ['cleanup', '--base', 'main']]) {
+    assert.throws(() => parseCli(args), { message: '--base is for a new branch: prcoder --worktree <branch> --base <ref>' }, args.join(' '));
+  }
+  assert.throws(() => parseCli(['-w', '12', '--base', 'main']), { message: '--base is for a new branch, and pull request 12 has a base already' });
+  for (const bad of [['--base'], ['--base', '-x'], ['--base=--force'], ['--base='], ['--base', 'a b']]) {
+    assert.throws(() => parseCli(['-w', 'child', ...bad]), { message: '--base wants a branch, tag or commit' }, bad.join(' '));
+  }
+});
+
 // The mistake --worktree exists because of: the flag after --, where it is
 // the agent's and the pane cannot follow. Said at startup; still passed on.
 test('--worktree among the agent\'s arguments is passed on, and said to be the agent\'s', () => {
@@ -77,6 +91,14 @@ test('--worktree among the agent\'s arguments is passed on, and said to be the a
     assert.match(agentWorktree(args), /^--worktree after -- goes to the coding agent.*prcoder --worktree <branch\|pr>$/);
   }
   for (const args of [[], ['--model', 'opus'], ['--continue'], ['-p', 'what is a worktree']]) assert.equal(agentWorktree(args), null);
+});
+
+// The agent draws to the page's xterm, not to a tmux or screen that prcoder
+// was started in, so it is not told it is inside one; the rest goes through.
+test('the agent\'s environment is prcoder\'s, with xterm\'s TERM and no tmux or screen', () => {
+  const env = { PATH: '/bin', HOME: '/h', TERM: 'screen-256color', TMUX: '/tmp/tmux-1/default,1,0', TMUX_PANE: '%0', STY: '1.pts-0' };
+  assert.deepEqual(agentEnv(env), { PATH: '/bin', HOME: '/h', TERM: 'xterm-256color' });
+  assert.equal(env.TMUX, '/tmp/tmux-1/default,1,0', 'and the one passed in is left alone');
 });
 
 // Where a worktree is made: outside the repository, in a directory of the
@@ -138,7 +160,7 @@ test('bad input is an error that names the problem', () => {
 test('the help names every flag, env var and agent', () => {
   const text = usage();
   for (const s of ['--port', '--no-open', '--no-history', '--verbose', '--agent', '--help', '--version', '-- ',
-    '--queue', 'PRCODER_QUEUE', '--worktree', 'PRCODER_WORKTREES', 'PRCODER_PORT', 'PRCODER_NO_OPEN', 'PRCODER_NO_HISTORY', 'PRCODER_VERBOSE', 'PRCODER_BROWSER', 'PRCODER_AGENT_BIN', ...AGENTS,
+    '--queue', 'PRCODER_QUEUE', '--worktree', '--base', 'PRCODER_WORKTREES', 'PRCODER_PORT', 'PRCODER_NO_OPEN', 'PRCODER_NO_HISTORY', 'PRCODER_VERBOSE', 'PRCODER_BROWSER', 'PRCODER_AGENT_BIN', ...AGENTS,
     ...Object.values(OPEN_REPO_VARS)]) {
     assert.ok(text.includes(s), `help mentions ${s}`);
   }
@@ -722,18 +744,101 @@ test('--worktree starts on a branch when gh cannot be asked anything', { skip: p
     await fs.mkdir(main);
     git('init -q -b main');
     git('commit -q --allow-empty -m x');
-    git('branch topic');
+    git('checkout -q -b topic');
+    git('commit -q --allow-empty -m "on topic"');
+    git('checkout -q main');
     await withGh(() => 'echo "error connecting to api.github.com" >&2; exit 1', async () => {
-      for (const branch of ['topic', 'brand-new']) {
+      // And --base reaches worktreeFor: the stacked branch is made from topic.
+      for (const [branch, ...more] of [['topic'], ['brand-new'], ['stacked', '--base', 'topic']]) {
         const wt = worktreeDir(base, main, branch);
-        const s = await serve(main, { agent: '/usr/bin/false', args: ['--worktree', branch], env: { PRCODER_WORKTREES: base } });
+        const s = await serve(main, { agent: '/usr/bin/false', args: ['--worktree', branch, ...more], env: { PRCODER_WORKTREES: base } });
         try {
           assert.equal((await fetch(`http://${s.base}/api/whoami`).then((r) => r.json())).top, wt);
           assert.equal(git('symbolic-ref --short HEAD', wt), branch);
+          assert.equal(git('rev-parse HEAD', wt), git(`rev-parse ${branch === 'brand-new' ? 'main' : 'topic'}`));
         } finally {
           s.server.kill();
           await s.exited;
         }
+      }
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Create PR on a branch stacked on another compares against that branch,
+// as the Stack tab finds it, not the default branch: a pull request from
+// `--worktree impl --base idea` would otherwise carry idea's commits too. A
+// bare repo at .../o/r.git is origin, so its owner is the base repository's;
+// one at .../fork/r.git is a fork's, whose branches the base repository's
+// compare page cannot name. What GitHub says of a branch's pull requests --
+// open, merged -- is a file per head in the stub's directory, none being none:
+// a branch the walk finds is the base only while it is open and origin has it,
+// and a backup of this branch is passed over for the branch under both.
+test('Create PR compares a stacked branch against the branch it is built on', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { withGh } = await import('./stub-gh.js');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-cmpbase-')));
+  const main = path.join(dir, 'main');
+  const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd, env: gitless(), encoding: 'utf8' }).trim();
+  const create = (at) => fetch(`http://${at}/api/pr/create`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.json());
+  const gh = (stub) => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  "pr list") h=; for a; do case "$a" in --head=*) h="\${a#--head=}";; esac; done
+    [ -n "$h" ] || { echo "gh $* was not expected" >&2; exit 9; }
+    cat "${stub}/head-$h" 2>/dev/null || echo '[]';;
+  *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  const states = (stub, branch, ...list) => fs.writeFile(path.join(stub, `head-${branch}`),
+    JSON.stringify(list.map((state) => ({ state, isCrossRepository: false }))));
+  try {
+    await fs.mkdir(path.join(dir, 'o'));
+    git(`init -q --bare -b main ${path.join(dir, 'o', 'r.git')}`, dir);
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m one');
+    git(`remote add origin ${path.join(dir, 'o', 'r.git')}`);
+    git('push -q origin main');
+    git('checkout -q -b idea');
+    git('commit -q --allow-empty -m idea');
+    git('push -q origin idea');
+    git('checkout -q -b impl');
+    git('commit -q --allow-empty -m "impl, not pushed"');
+    await withGh(gh, async (stub) => {
+      const s = await serve(main, { agent: '/usr/bin/false' });
+      try {
+        // impl's reflog says only HEAD, so idea's open pull request is what vouches for it.
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...o:impl?expand=1', pushed: true, base: 'main' });
+        await states(stub, 'idea', 'OPEN');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/idea...o:impl?expand=1', pushed: false, base: 'idea' });
+        // A backup of impl from before its newest commit is the walk's first
+        // guess, and has neither a pull request nor the reflog.
+        git('push -q origin impl:impl-backup');
+        git('commit -q --allow-empty -m "impl, after the backup"');
+        git('push -q origin impl');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/idea...o:impl?expand=1', pushed: false, base: 'idea' });
+        // idea merged, or deleted on GitHub while this clone still remembers it.
+        await states(stub, 'idea', 'MERGED');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...o:impl?expand=1', pushed: false, base: 'main' });
+        await states(stub, 'idea', 'OPEN');
+        git('branch -q -D idea', path.join(dir, 'o', 'r.git'));
+        assert.ok(git('rev-parse --verify --quiet refs/remotes/origin/idea'));
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...o:impl?expand=1', pushed: false, base: 'main' });
+        // One cut from the default branch compares against it, as before.
+        git('checkout -q -b solo main');
+        git('commit -q --allow-empty -m solo');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...o:solo?expand=1', pushed: true, base: 'main' });
+        // In a clone of a fork, the default branch, whatever git can tell.
+        git(`clone -q --bare ${path.join(dir, 'o', 'r.git')} ${path.join(dir, 'fork', 'r.git')}`, dir);
+        git(`remote set-url origin ${path.join(dir, 'fork', 'r.git')}`);
+        git('checkout -q impl');
+        assert.deepEqual(await create(s.base), { url: 'https://github.com/o/r/compare/main...fork:impl?expand=1', pushed: false, base: 'main' });
+      } finally {
+        s.server.kill();
+        await s.exited;
       }
     });
   } finally {
@@ -761,9 +866,14 @@ test('a quit removes its worktree only once the agent has exited', { skip: proce
   const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
     { cwd, env: gitless(), encoding: 'utf8' }).trim();
   const exists = (p) => fs.access(p).then(() => true, () => false);
-  const gh = () => `case "$1 $2" in
+  const gh = (stub) => `case "$1 $2" in
   "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  "pr list") h=; for a; do case "$a" in --head=*) h="\${a#--head=}";; esac; done
+    [ -n "$h" ] || { echo "gh $* was not expected" >&2; exit 9; }
+    cat "${stub}/head-$h" 2>/dev/null || echo '[]';;
   *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  const states = (stub, branch, ...list) => fs.writeFile(path.join(stub, `head-${branch}`),
+    JSON.stringify(list.map((state) => ({ state, isCrossRepository: false }))));
   try {
     await fs.mkdir(main);
     git('init -q -b main');
@@ -827,7 +937,80 @@ test('a start in a subdirectory is refused while a prcoder runs at the top of th
     return out;
   }));
   assert.equal(result.code, 2, result.stderr);
-  assert.match(result.stderr, /^prcoder: #7 is on other, and another prcoder is running in this working copy \(in .*\) \(http:\/\/localhost:\d+\)/);
+  assert.match(result.stderr, /^prcoder: another prcoder is already running in this working copy \(in .*\), at http:\/\/localhost:\d+.*; use that one, or quit it first\.$/m);
+  assert.match(result.stderr, /^To start #7 in a worktree instead, run: prcoder --worktree 7$/m);
+});
+
+/**
+ * `prcoder 7 --no-open` in a fresh repository, with gh stubbed to find #7 on
+ * another branch, after `before(dir)` has set the scene; `{ code, stderr }`.
+ * For a start refused before it checks out: anything past repoInfo and
+ * pullRequestFor fails with gh's exit 9.
+ */
+async function refusedStart(before) {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const { withGh } = await import('./stub-gh.js');
+  const pr = { url: 'https://github.com/o/r/pull/7', number: 7, headRefName: 'other', isCrossRepository: false };
+  const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  "pr view") echo '${JSON.stringify(pr)}';;
+  *) echo "gh $* was not expected" >&2; exit 9;; esac`;
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-refused-'));
+  try {
+    execSync('git init -q', { cwd: dir, env: gitless() });
+    await before(await fs.realpath(dir));
+    return await withGh(gh, () => promisify(execFile)('node', [fileURLToPath(new URL('../server.js', import.meta.url)), '7', '--no-open'],
+      { cwd: dir, env: { ...gitless(), PRCODER_AGENT_BIN: '/usr/bin/false' }, timeout: 15_000 })
+      .then((r) => ({ code: 0, ...r }), (e) => ({ code: e.code, stdout: e.stdout, stderr: e.stderr })));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
+
+// One still starting has no URL yet, so the refusal does not say "use that
+// one" as it does for one that is running: it said so for both, and pointed
+// at nothing. The record is this test's own pid with no port, which is what
+// a starting prcoder leaves (writeRunning(top, null)).
+test('a start refused for a prcoder still starting here says to wait for it', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const { writeRunning } = await import('../store.js');
+  const result = await refusedStart((top) => writeRunning(top, null));
+  assert.equal(result.code, 2, result.stderr);
+  assert.match(result.stderr, new RegExp(`^prcoder: another prcoder is starting in this working copy \\(pid ${process.pid}\\); ` +
+    'wait for it and use that one, or quit it first\\.$', 'm'));
+  assert.match(result.stderr, /^To start #7 in a worktree instead, run: prcoder --worktree 7$/m);
+});
+
+// The other prcoder's `pr` is whatever answered on its port, and the refusal
+// goes to the terminal, so only a number is put in it: here a string carrying
+// an escape sequence (one that would retitle the terminal) is left out. The
+// answer is a stand-in on this test's own record.
+test('a start refused for another prcoder here names its pull request only by number', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const http = await import('node:http');
+  const { once } = await import('node:events');
+  const { writeRunning } = await import('../store.js');
+  let top;
+  const fake = http.createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ prcoder: true, repo: top, top, branch: 'main', pr: '\u001b]0;x\u0007' }));
+  });
+  fake.listen(0);
+  await once(fake, 'listening');
+  try {
+    const result = await refusedStart(async (dir) => {
+      top = dir;
+      await writeRunning(dir, fake.address().port);
+    });
+    assert.equal(result.code, 2, result.stderr);
+    assert.ok(!result.stderr.includes('\u001b'), JSON.stringify(result.stderr));
+    assert.match(result.stderr, /^prcoder: another prcoder is already running in this directory, at http:\/\/localhost:\d+ on main; use that one/);
+  } finally {
+    fake.close();
+  }
 });
 
 // The pane's Switch is startOnPr, as a start is: held to this clone's

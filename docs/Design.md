@@ -44,11 +44,11 @@ goes through the same coercion the page's writes do; whether Claude should get a
 into prcoder is [#21](https://github.com/gaurav/prcoder/issues/21)'s question.
 
 **What else reaches GitHub, and only on a click or a drag:** ◎ files an item as a new issue, a file's checkbox
-marks it viewed, creating a pull request pushes the branch and opens GitHub's compare page, the PR
-pane's milestone picker moves the pull request on screen to another milestone, and
+marks it viewed, creating a pull request pushes the branch and opens GitHub's compare page, the
+milestone viewer's button moves the pull request on screen to the milestone being looked at, and
 dropping an issue on a milestone group in the Issues tab -- or choosing one in its opened row and
-clicking Move -- sets that issue's milestone, and a drop or a pick in the PRs tab does the
-same for a pull request, which is triage and not an edit: nothing in prcoder changes what an issue
+clicking Move -- sets that issue's milestone, and a drop in the PRs tab, or a pick in the list a
+row's milestone chip opens, does the same for a pull request, which is triage and not an edit: nothing in prcoder changes what an issue
 or a pull request says, and no milestone is ever made, renamed or closed from here. None
 of them writes a description.
 
@@ -64,7 +64,7 @@ in place -- so that the next thing to do is picked with the issue read, and hand
 with its link, rather than built from memory. On 2026-11-08 the mentions moved to the PR #N tab,
 so that each tab is about one thing: the repository, or the pull request on screen. What it still is not is a tracker: nothing here
 changes what an issue says, and the groups are GitHub's milestones, not a list of prcoder's own.
-Nothing asks which milestone to look at, because the ranking already says which group to open first. The PRs tab
+Nothing on these tabs asks which milestone to look at, because the ranking already says which group to open first; looking at one milestone is the pull request pane's [milestone viewer](#one-milestone-in-the-order-to-work-it). The PRs tab
 (2026-10-19, called Pull requests until 2026-11-08) is the same shape for the other thing a repository holds, built for the repository
 with sixty open where the switcher's titles were not enough to pick from: grouped by the pull
 request's own milestone, sorted smallest first, with the facts the choice turns on in one line
@@ -84,9 +84,11 @@ the list away, and merging a branch put its unfinished items out of reach for go
 
 ## A choice that acts is made in an open list
 
-The pull request switcher and the milestone line are pickers of prcoder's own (`public/picker.js`,
-[Panes.md](Panes.md#pickers)), not native selects, because each acts the moment a value is chosen:
-one checks out another branch under the coding agent, the other writes to GitHub. A closed
+The pull request switcher and the milestone line were made pickers of prcoder's own (`public/picker.js`,
+[Panes.md](Panes.md#pickers)), not native selects, because each acted the moment a value was chosen:
+one checks out another branch under the coding agent, the other wrote to GitHub. (The milestone
+picker has since moved into the milestone viewer, where it chooses what to look at and a button
+beside it does the writing; it is still a picker, for its search and its due dates.) A closed
 `<select>` changes its value on a bare arrow on Linux and Windows and on a letter everywhere, and
 the page is this one's terminal with two panes of controls beside it, so a key meant for the agent
 lands on whatever was clicked last. The milestone line's first answer (#168) was to keep the select
@@ -101,7 +103,7 @@ to act on. A field for the number alone, beside the select, would have left the 
 
 So there is one control, and its rule is that only Enter or a click in the open list picks. That
 is also what makes search safe: typing narrows the list and never chooses from it. The search is
-what the switcher was missing for a repository with dozens open, where the Pull requests tab is
+what the switcher was missing for a repository with dozens open, where the PRs tab is
 for choosing by what a pull request is, and the switcher for going to one already in mind.
 
 The list is a popover on `<body>`, not a child of the pane that draws its button. Both panes are
@@ -109,8 +111,72 @@ redrawn by the poll, and a list inside one was shut by it; the selects needed th
 that a dropdown was open from the focus, and to hold the options (the switcher) or redraw the head
 around the one focused node (`replaceKeeping`, gone with them).
 
-A `<select>` stays where a change only redraws, as the Pull requests tab's order and grouping, or
-where a button beside it does the writing, as a queue row's milestone and **Move**.
+A `<select>` stays where a change only redraws, as the PRs tab's order and grouping, or
+where a button beside it does the writing, as an opened issue row's milestone and **Move**.
+
+A PRs row's milestone is a picker on its title line, and a pick there writes with no step after
+it. The row used to open to a select and Move, with a second Switch and an Open on GitHub beside
+them; the last two repeated the row's own Switch and its `PR #N` chip, so the opened row was one
+control behind a click, and the only place a row said which milestone it was on outside the
+by-milestone grouping. A step to confirm the pick (`Move to v1.2? Yes`) was considered, to
+guard against a stray arrow key, and left out: that is the guard the picker already is, since its
+closed button only opens and nothing in the open list is chosen but by Enter or a click. The
+chip says only `due in 3 days` under a group's line and the milestone's title elsewhere, because
+the title is the long part and the group has said it; an undated milestone's chip is its title
+in both, since a bare `move` did not say what the chip was. An issue's row keeps its select: it
+opens anyway, to the body, and has room for both.
+
+## One milestone, in the order to work it
+
+The pull request pane's milestone viewer ([Panes.md](Panes.md#the-milestone-viewer)) is one
+milestone's open issues and pull requests, ordered by their `Priority:` and `Effort:` labels, for
+choosing what to work on next from beside the work in hand. It is the single-milestone column of
+the [milestones](https://github.com/gaurav/milestones) board, which is where that choice was being
+made, brought to where the checkout is.
+
+**It reads a standard, and takes no code.** How priority and effort are written, and what order
+they put a milestone in, is
+[LABELS.md](https://github.com/gaurav/milestones/blob/main/LABELS.md); which milestones there are
+and what they mean is MILESTONES.md beside it. Both are written to be read by a person or an agent
+in any repository, and `public/milestone.js` is prcoder's reading of the first, as `rankMilestones`
+in `public/items.js` is of the second. The board is not a dependency: it is a Python server and a
+bundled front end, and what prcoder needs of it is two tables and a sort.
+
+**It looks at any milestone, and the choosing writes nothing.** The head's milestone line was a
+picker that moved the pull request the moment a row was picked, shown in the warning colour on
+every pull request without a milestone -- and most pull requests in a repository that uses
+milestones for some things never get one. Now the picker chooses what the viewer shows, the line
+under it says how the pull request stands to that, and one button moves it there. That is the
+[rule for a choice that acts](#a-choice-that-acts-is-made-in-an-open-list) turned the way a queue
+row's milestone already was: the control only redraws, and a button beside it does the writing,
+after what the milestone holds has been seen. A pull request with no milestone can look at any of
+them, which is what makes the viewer worth opening from one.
+
+**It is in the pull request pane, opened from the head's line.** The other places were weighed
+(2026-11-15). The queue is wide, but it is for the task in hand and the repository's own lists,
+and its PRs and Issues tabs already group by milestone. A fifth tab in the pull request pane does
+not fit: four fill their row at the pane's 375px, so a fifth wraps them, and making the row scroll
+hides part of a control. A sidebar on the right, closed most of the time, either narrows the
+terminal -- a resize of the PTY and a redraw by the agent each time it opens and shuts, for
+something opened briefly and often -- or covers it, and needs a third column, a gutter, a
+remembered size, a fold and a shortcut that the pane's body needs none of. So the line that
+already said which milestone the pull request is on opens the viewer where the tabs' content is,
+and any tab closes it. The viewer draws into whatever it is given (`milestoneView`), so moving it
+to a sidebar, if the pane proves too narrow, is a change of layout and not of the viewer.
+
+**Why this is not the table that was moved out.** The PRs tab replaced a table of the
+repository's pull requests in this same column ([#151](https://github.com/gaurav/prcoder/pull/151)),
+which was too narrow to scan and had put its slow call on the switcher's path. The viewer's rows
+are cards of two lines, which is what the board draws in a column about this wide, not a table's
+one line of facts; it lists one milestone, not the repository; and its read is its own, made as it
+opens (`POST /api/milestone`), unlocked, and kept a few minutes.
+
+**What it does not do yet:** change a row's milestone, priority or effort
+([#204](https://github.com/gaurav/prcoder/issues/204)). Every row links to GitHub, where that is
+done. Setting a label would be a new kind of write for prcoder, which so far changes only where an
+issue or a pull request is filed, never what is on it. Nor is it on a branch with no pull request,
+which has no milestone line to open it from
+([#205](https://github.com/gaurav/prcoder/issues/205)).
 
 ## What it deliberately does not do
 
@@ -131,13 +197,16 @@ terminal answers by itself, and nothing Claude drew is looked at. Anything that 
 off limits — which is why the third state, "stopped to ask you something", is issue #51 and not a
 match against the prompt box.
 
-The one thing read back out of the pane is a selection the user drew there, for the queue's ⤓
-(`fromTerminal` in [`public/items.js`](../public/items.js)): xterm's own `getSelection()`, on a
-click or a key, and only the characters selected. Nothing is scanned for it, and the one shape of
-the TUI it assumes is the prompt marker (`❯ `, `> ` before) a triple-click on the prompt line takes
-along, which it drops. The need was a half-written prompt to park before doing something else in
-the session, which the history below cannot give: Claude Code writes a prompt there when it is
-sent, not while it is typed.
+Nothing in the pane is read back to be acted on either. Two things read xterm's buffer, and neither
+interprets it: a link's confirm prompt quotes the row the link is drawn on (`linkHandler` in
+`app.js`), and a selection the user drew goes to the clipboard when the mouse button comes up, as
+a terminal's copy-on-select would. A half-written prompt to park before doing something else in the
+session is the one need for more, which the history below cannot meet, since Claude Code writes a
+prompt there when it is sent, not while it is typed. But a drag in the pane puts it on the clipboard
+-- Claude Code copies its own drag, and the page copies xterm's -- so a paste into the queue's
+input parks it at the cost of one key, and a button that took the selection into the queue would
+cost a guess at the TUI's shapes -- its prompt marker, the gutter a wrapped line sits in -- to save
+that key.
 
 **One prcoder is one working copy, and several working copies are several prcoders.** "Multi-session
 and worktree management" stood in the list above until 2026-11-14, and half of it still does: one
@@ -194,7 +263,11 @@ flag for that reason, where `prcoder worktree <branch>` was the first thought: i
 target, so it takes the positional's place and is refused beside one. It tells a pull request
 from a branch by its shape -- digits or a URL -- and does not ask gh, as the positional does,
 because a branch with no pull request is a fine thing to start a worktree on, and "gh found none"
-must not read the same as "gh could not be asked". `--port`, `--no-open`, `--no-history`, `--queue` and `-v`
+must not read the same as "gh could not be asked". `--base <ref>` qualifies `--worktree <branch>`
+and is refused without it, `cleanup` included: it says what a new branch is made from, and means
+nothing where no branch is made. A flag is named for what it means, so `--base` is only ever a
+base; a subcommand that acts on a branch or ref takes it as its positional (`prcoder cleanup
+[ref]`, were it to grow one), not as a `--branch` flag. `--port`, `--no-open`, `--no-history`, `--queue` and `-v`
 each have an environment variable of the same meaning, which the flag overrides; `--agent` has none
 yet, `--worktree` has none on purpose, since one left set in a shell would start every prcoder
 in a worktree, and `PRCODER_BROWSER`, `PRCODER_TERMINAL`, `PRCODER_FILE_MANAGER`,
@@ -223,7 +296,7 @@ block). Every mechanism that would close it — a `--settings` JSON carrying a h
 to take rather than a patch to write.
 
 **What prcoder reads of Claude Code's own files, and why it reads rather than records.** The queue
-pane's History tab -- what you sent the agent, with when -- is for coming back after a break and
+pane's History column -- what you sent the agent, with when -- is for coming back after a break and
 not knowing whether the tests are written or `/code-review` has been run, and Claude Code has no
 scrollbar to find out with. The first design was for prcoder to capture it: a `UserPromptSubmit`
 hook through `--settings`, or the keystrokes into the PTY reassembled into lines. Neither was
@@ -236,9 +309,26 @@ not published, so the reader checks each and skips what it does not recognise. I
 default because it makes no new record: the file is already on the machine, written by the agent
 the user chose to run, and prcoder shows it to the same user on the same machine, less the pasted
 text. `--no-history` and `PRCODER_NO_HISTORY` are for anyone who would rather it did not, and
-Claude Code's own `CLAUDE_CODE_SKIP_PROMPT_HISTORY` hides the tab too, since under it the file
+Claude Code's own `CLAUDE_CODE_SKIP_PROMPT_HISTORY` hides the column too, since under it the file
 stops. The agent's name is the other switch: the file is Claude Code's, so another agent (#30) has
-no tab until it has a record of its own to read.
+no column until it has a record of its own to read.
+
+**Why History is a column beside the queue's tabs, and why only an open one is polled.** In use it
+turned out to be less a thing to visit after a break than the running account of a pull request's
+round -- write, `/clear`, review, fix, wrap -- since it is the session seen as only what was typed,
+which the terminal's own scrollback buries. That is read together with Local, what is next, so it
+sits beside the tabs rather than among them, where showing one hid the other; on the right, where a
+list of short rows leaves the pane empty, as the diff's outline sits beside the diff. A column
+across the whole page, opposite the pull request pane, would have taken width from the terminal
+for a list this narrow. The header's ↺ minimises it, and that one control is also the answer to
+"is this wanted now?": open, in a page in view, the file is read every five seconds; minimised,
+only after a prompt sent from the page. So there is no setting for the rate and no timer behind a
+column nobody is looking at. The read can be that frequent because one that finds nothing new is a
+`stat` of the history file and of each transcript it names, with no file opened, and a few bytes
+back: the page says which listing it holds (`have`) and is
+told `unchanged`. The button itself says the last slash command, its age and the prompts since,
+rather than a count of the day's prompts: the stages of a round are mostly commands, so the last
+one is most of the answer to "where was I?", and it is there with the column minimised.
 
 **The pane shows what is checked out.** The pull request pane only ever shows a pull request of
 the branch the working copy is on, and changes when the branch does: the switcher, `prcoder

@@ -7,7 +7,8 @@ rule keeps its reason beside it, so a change can see what it is trading away.
 
 ## Layout
 
-Every line between the panes is a splitter, and so is the diff outline's left edge: drag it to
+Every line between the panes is a splitter, and so are the left edges of the diff's outline and
+the queue's History column: drag it to
 resize, double-click it to go back to the default. The two lines across the right-hand column --
 under the diff and over the queue -- carry a small grip at their middle so they can be found, and
 any splitter's line lights up under the pointer, while it is dragged, and when it has the keyboard's
@@ -35,9 +36,9 @@ click on the rest of the bar -- the title, the path, the gaps, the ▼ -- folds 
 and *Outline* go with the body they act on, and Alt+W presses nothing until it is back; the **@**,
 the *viewed* box and their keys (Alt+M, Alt+V, Alt+X) still work folded. Clicking a file in the list, the open one included, unfolds it; a
 push that refreshes the open file does not, since a fold made to talk to the agent must survive
-the agent's own push; closing the pane forgets the fold. The two never fold
+the agent's own push; closing the pane forgets the fold. A click never folds the two
 together: folding one unfolds the other, since each hands its room to the other, and both folded
-would hand it to the queue.
+would hand it to the queue. Pressing a queue tab's key twice is how to ask for that (below).
 
 Which panes fold is one list in `index.html`, `data-folds` on `<main>`: `diff term` today. A pane
 left out keeps a plain bar and no ▼. The queue's fold is built and left off, because prcoder is
@@ -71,10 +72,19 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+M | presses **@** in the diff pane                                                   | a file that has one is open                      |
 | Alt+W | presses *Wrap* in the diff pane                                                  | a file is open and the pane is not folded        |
 | Alt+R | types the pull request's URL into the coding agent's prompt, unsent; copies it   | the branch has a pull request                    |
-| Alt+Q | presses the queue's ⤓: adds the text selected in the coding agent pane to Local | the coding agent pane has text selected          |
+| Alt+H | presses the queue's ↺: opens the History column, or minimises it                | there is a prompt history to read                |
+| Alt+[ | switches the queue to its Local tab, unfolding the queue if it is folded         | always                                           |
+| Alt+] | switches the queue to its PRs tab, likewise                                      | always                                           |
+| Alt+\ | switches the queue to its Issues tab, likewise                                   | always                                           |
 | Alt+. | opens the pull request switcher with the caret in its search field               | the switcher is there: no uncommitted work, or the branch has pull requests of its own to pick between |
 | Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
+
+Holding Alt (Option) on its own for two seconds shows each key on the control it presses: [ on the
+Local tab, G on the coding agent pane's ▼, and so on. Pressing another key first, as typing with
+Option or a shortcut you know does, keeps them hidden; letting go of Alt hides them again. Once
+shown, they stay through Alt+[ and the other keys while Alt is still held, and letting go then does
+not hand the browser its menu bar, as a bare Alt does in Firefox on Windows and Linux. A key with no control of its own (J, K, X, R) is only on the shortcut sheet.
 
 The terminal belongs to the coding agent, and every key pressed in it is the agent's -- except
 these, while the *While* column holds. The loop these keys are for ends in the terminal, asking
@@ -85,6 +95,15 @@ deleted one, Alt+J with no pull request -- the key goes to the agent as if it we
 The column is the whole test, not whether this press would change anything: Alt+J on the last
 file and Alt+K on the first do nothing, and the agent does not get them either, since a step that
 runs off the end of the list is still a step, and typing ∆ or ESC j into the prompt is worse.
+Alt+[, Alt+] and Alt+\ are the queue's first three tabs, in the strip's order, left to right, and
+leave the focus where it was, so a tab can be switched without leaving the prompt. On a Mac whose
+layout types [ or ] with Option, as an Italian or Spanish one does, the prompt gets the bracket
+and the key switches the tab only from outside the terminal. No letter was
+free for them; [Keys.md](Keys.md) has every Alt key and what holds it.
+The same key pressed twice within half a second also folds the diff, if a file is open, and the
+coding agent pane, so the queue has the whole column. The second press does not reload the tab.
+Alt+G, or the coding agent pane's ▼, which has the focus if the terminal had it, brings the
+terminal back.
 
 Alt+J, Alt+K and Alt+X open a file the way a click does: the diff unfolds, and the row scrolls
 into view if the Files tab is showing. They also open the group and directory the row is in, if
@@ -124,7 +143,7 @@ it was on is hidden.
 Which pull request you are in stays at the top, in the order it is used: the title; then the way
 out of the window, with this pull request on GitHub drawn as a button beside plain links to the
 repository's issues, pulls and milestones, and the repository they are all in at the end of that
-row; then the milestone the pull request is on; then, when the repository has more than one
+row; then where it stands on a milestone; then, when the repository has more than one
 working copy, which of them this is; then the state and the branch it targets, with the pull request that branch belongs to
 beside it as `#N` when it is another open one's head, since that is the one you want next.
 
@@ -144,25 +163,24 @@ checkout you are in. It is drawn as a chip rather than a fifth link: the links a
 and the chip is the one thing in the head that answers which checkout this is, so it is filled
 and its name is bold: with several windows open it is what you look for first.
 
-The milestone has a line of its own, on every pull request, because one on no milestone is the one
-that needs something done: it still has to be triaged, so its line is in the warning colour and
-reads *no milestone — needs triage*. The line is a picker ([Pickers](#pickers)), as wide as the
-line leaves it. It offers
-none, then the repository's open milestones in the order the queue's Issues tab groups them, so the
-dated ones soonest first, and the pull request's own milestone even when that one is closed; each is
-its title, and a dated one says when it is due after it, in the line's own words and colours.
-Typing narrows them by title. Picking one puts
-the pull request on it on GitHub there and then, and picking none takes it off; until GitHub
-answers the picker shows the pick, disabled, through any redraw. The word *milestone*
-in front links to the milestone on GitHub while there is one, and a dated milestone says when it is
-due after the picker, as the queue's milestone lines do: *due in 3 days*, yellow within a week, a
-red badge once past, with the date on hover. The list is every open milestone, as the queue's tabs
-have, and is read when the pull request's repository changes -- from the server's last read of it,
-while that is a few minutes old -- and from GitHub again as the pointer or the focus reaches the
-picker or its list opens, so a milestone made on GitHub since is there to pick. A poll that lands
-while the list is open redraws the head and brings the list's rows up to date where they are; only
-a move to another pull request, or to a branch with none, shuts it. It was a chip after the repository's to begin with, which
-said nothing on a pull request with no milestone and had nowhere to put a picker.
+The milestone has a line of its own, which says where the pull request stands in one line and is
+the button that opens [the milestone viewer](#the-milestone-viewer) in the pane's body. On a
+milestone it is a pie of how much of that milestone is done -- its pull requests and its issues
+together, as the queue's milestone lines count them, the figures on hover -- then the milestone's
+title, clipped when it is long, and for a dated one when it is due, as the queue's milestone lines
+say it: *due in 3 days*, coloured by how near it is, a red badge once past, with the date on hover. On no
+milestone it is a yellow dot and *No milestone*: a nudge, in the dim of the rest of the head, and
+not the warning-coloured line it was. A pull request on no milestone in a repository with no open
+milestones has no line at all, since there is nothing to put it on. Pressing the line shows the
+viewer where the tabs' content is, with no tab lit and the line drawn as the one that is; pressing
+it again, or any tab, goes back. It is a line of the head and not a fifth tab because four tabs
+fill their row at the pane's default width, and a fifth would wrap them. The pie is drawn from the
+counts of the repository's open milestones, which are read when the pull request's repository
+changes -- from the server's last read of it, while that is a few minutes old -- and from GitHub
+again as the pointer or the focus reaches the line, so a milestone the list lacks, a closed one,
+has its title and no pie. The line was a picker that moved the pull request the moment a row was
+picked, and before that a chip after the repository's, which said nothing on a pull request with
+no milestone.
 
 The worktree line is under the milestone's, and only in a repository with more than one working
 copy: the main one and each that `git worktree add` made. It is a picker too, showing the
@@ -177,7 +195,7 @@ and as the pointer or the focus reaches the picker or its list opens, never on t
 
 ### Pickers
 
-The switcher in the pane's header and the milestone line are the same control: a button that shows
+The switcher in the pane's header, the milestone viewer's picker, the worktree line and the milestone chip on each row of the queue's PRs tab are the same control: a button that shows
 the current value and opens a list under it, with a search field over the rows and the caret in
 it. A click on the button opens the list, and so do ↓ and ↑ with the focus on it; no other key
 does anything to the closed button, and the wheel over it does nothing. In the open list ↑ and ↓
@@ -189,11 +207,15 @@ it the same way. After a pick or Escape the focus goes back to where it was when
 
 They were native selects, which act on `change`, and a closed select changes on a bare arrow on
 Linux and Windows and on a letter everywhere. For the switcher that was a checkout of another pull
-request under the coding agent from a key on its way to the terminal; for the milestone line it
-was a write to GitHub, held off by putting back any change that came within 300ms of a key (#188).
+request under the coding agent from a key on its way to the terminal; for the milestone line, as
+it then was, it was a write to GitHub, held off by putting back any change that came within 300ms
+of a key (#188). The milestone picker writes nothing now -- it chooses the milestone the viewer
+shows -- and is still this control for its search and its due dates.
 
 The button is its value as text, and can lead with one drawn thing about that value, as the
-switcher leads with its stack mark; what the drawing says is in the button's name in words.
+switcher leads with its stack mark; what the drawing says is in the button's name in words. It can
+end with a detail too, as a row of the list does: a PRs row's chip says when its milestone is due
+after the title.
 
 The list opens on the row the value is on, which is in bold. It is not part of the pane that
 draws its button, so a poll redraws the pane without shutting it, and a list that lands while it
@@ -262,7 +284,17 @@ the same row: the issues, pulls and milestones, and the repository at the end of
 does not scroll, so those are on screen however long the list below it runs. Where the pull
 request's button would be, **Create PR** opens GitHub's compare page, pushing the branch first if
 GitHub has not seen it; on the default branch or a detached HEAD there is nothing to create, and
-the button is left out. The editing controls are disabled.
+the button is left out. The page compares against the branch this one is built on, as the Stack
+tab finds it, so a branch stacked on another (`--worktree <b> --base <ref>`) does not open a pull
+request carrying the commits below it; the toast says so when that is not the default branch.
+Since that decides where a real pull request merges, the branch below has to pass more than the
+Stack tab's guess: it is the head of an open pull request, or this branch's reflog says it was made
+from it (as `--worktree --base` and `checkout -b <b> <base>` record); it has no merged pull request;
+and origin still has it, asked afresh rather than read from a fetch that may not have pruned it.
+One that fails is passed over for the branch under it, so a pushed backup of this branch does not
+become its base. Cut from the default branch, when nothing below passes, or in a clone of a fork
+(whose branches the base repository's compare page cannot name), it is the default branch; `-v`
+says why a branch was passed over. The editing controls are disabled.
 
 It also lists the open pull requests that merge *into* the branch you are on, which on `main` is
 the question that branch is interesting for, with each one's stack nested under it. A row's `#N`
@@ -323,9 +355,10 @@ three the biggest is a pie still mostly empty. Hover the tab for both figures. B
 the whole pull request, so where GitHub lists fewer files than it changes, the ones left out are
 unviewed and the tab is never done; a group's and a folder's count their own listed files. The Checks tab's pie
 has a yellow ring while something is still running, and turns into a red circle with a ✕ as soon as
-anything fails, which is the part a fraction alone can't tell you. Each is a shape as well as a
-colour so that it survives colour blindness, and the tab's name, read by a screen reader and shown
-on hover, says the same in words: `Checks (1/3): 1 failed, 1 pending`.
+anything fails or the branch conflicts with its base, which is the part a fraction alone can't tell
+you. Each is a shape as well as a colour so that it survives colour blindness, and the tab's name,
+read by a screen reader and shown on hover, says the same in words: `Checks (1/3): 1 failed, 1
+pending`, or `Checks (1/2): Mergeable conflicts` where it is the branch and not a run.
 
 The list of open pull requests is fetched when the page loads, when the pointer or the keyboard
 reaches the switcher or its list opens, after a checkout, and when a poll finds the pull request on screen merged,
@@ -369,11 +402,98 @@ groups how many it listed and links to the rest on github.com.
 
 *Checks* is CI, one row per check, led by the same mark and ending in `pending` or `failed` for a
 check that has not passed. Each links to its run -- or is plain text, when GitHub gave no
-link or one that is not `http(s)` ([Security.md](Security.md#the-pull-request-description)). The
-tab is there only when the pull request has any, and a poll that empties the list moves you back
-to *Detail* rather than leaving you on a tab that is no longer drawn. The checks are read on every
-poll and every ⟳, so a check that finishes shows within a minute even though nothing else on the
-pull request changed.
+link or one that is not `http(s)` ([Security.md](Security.md#the-pull-request-description)).
+
+Above them, on an open pull request, is one row that is prcoder's own: *Mergeable*, which is
+whether GitHub can merge the branch into its base. It ends in `conflicts` when it cannot, and in
+`checking` while GitHub has not worked it out, which it does when asked after a push to either
+branch, so the next poll usually has the answer. It counts with the rest, so a conflict turns the
+tab's mark into the red ✕, but the tab's name says it as the row does, `Mergeable conflicts`, and
+not as `1 failed`, which would send you looking for a run that failed. It is a check and not a
+badge beside the state in the head because conflicts are usually a coding agent's quick fix: one
+more thing between this pull request and done, and not the loudest thing about it. It has no link,
+since there is no run to read. A merged or closed pull request has no such row, as GitHub no longer
+says.
+
+So every open pull request has the tab; one that is merged or closed has it only when it has
+checks, and a poll that empties the list moves you back to *Detail* rather than leaving you on a
+tab that is no longer drawn. The checks, and whether the branch merges, are read on every poll and
+every ⟳, so a check that finishes or a base that moves shows within a minute even though nothing
+else on the pull request changed.
+
+### The milestone viewer
+
+The head's milestone line opens it where the tabs' content is: one milestone's open work, in the
+order to do it in, for choosing what to work on next. It is a viewer of any milestone, not only the
+pull request's own, and says how the pull request on screen stands to the one it is showing.
+
+At its top is a picker ([Pickers](#pickers)) of the milestone to look at: *No milestone*, for what
+is open on none, then the repository's open milestones in the order the queue's Issues tab groups
+them, each dated one with when it is due after it, at the row's end, in the colour of how near that
+is -- red once past, orange within a week, yellow within two, green further off -- and the pull
+request's own even when that one is closed. Choosing one moves nothing. The viewer opens on the pull request's own milestone; on a pull
+request with none it opens on the open milestone last looked at in this page, or on *No milestone* --
+most pull requests in some repositories never get a milestone, and they are still somewhere to look
+for the next thing from. What was picked is kept while that pull request is on screen, and a
+pull request left and come back to opens on its own milestone again. The word
+*milestone* in front links to the milestone on GitHub.
+
+Under it, a dot and a line say where the pull request is: green, *#198 is on this milestone*; red,
+*#198 is on v1.2, due in 3 days*, with **Move it here**; yellow, *#198 is on no milestone*, with
+**Add it here**; and, looking at *No milestone* from a pull request that is on one, **Take it off
+v1.2**. That button is the one thing in the viewer that writes: it puts the pull request on the
+milestone being looked at, on GitHub, there and then, and says *Moving…*, disabled, through any
+redraw until GitHub answers; a refusal is a toast and the pull request stays where it was. The
+milestone has to be one the picker listed, as the queue's moves are held to their listings.
+
+Then what the milestone holds, as the queue's milestone lines have it: the pie, which opens the
+same breakdown, *5 of 15 done*, how many pull requests have merged into it, when it is due, and
+its description, clipped to two lines with the whole of it on hover.
+
+**PRs** and **Issues** are two buttons, each pressed or not, with how many of each the milestone
+has open: pull requests alone to begin with, since a pull request is work already under way and
+the thing to switch to. Pressing the last one off presses the other on. Which are pressed is
+remembered the way the pane sizes are, so a repository where the issues are what gets worked
+through can leave them on. Beside them is when the list was read, and ⟳ reads it again: it is read
+from GitHub as the viewer opens, from the server's last read of that milestone, while that is a
+few minutes old, as the picker changes, and again after a move, from its button or the queue's
+Issues or PRs tab.
+
+The rows are in groups, headed by priority and then effort -- *High · M* -- as the `Priority:` and
+`Effort:` labels on each issue and pull request say
+([LABELS.md](https://github.com/gaurav/milestones/blob/main/LABELS.md)): by priority from Urgent
+to Low, then by effort from XL to XS, with what nobody has judged after what somebody has, and the
+most recently updated first within a group. Each part of a heading is in the colour of its place
+in its scale -- red, orange, amber, green, and teal for the fifth, which only effort has, each
+LABELS.md's colour lightened for a dark ground -- and a part nobody has set is blue. The older ways
+of writing them are read too: `Priority: Critical` is Urgent, `Size: M` is M. A milestone where
+nothing is labelled is one list with no heading.
+
+A row is a card of two lines. A pull request's is `PR #N` in the tinted chip, the one link to it
+on GitHub, its title, and **Switch**, the checkout the Stack tab's rows have, disabled by
+uncommitted work for the same reason; the pull request on screen is marked *here* instead. Under
+that: whether it can merge in a word, as the PRs tab says it -- `stacked (N)` for GitHub's `ready`
+on one built on N others, from the list the Stack tab reads and what git has already said about
+any bare branch under it -- the review decision when there is
+one, `~M` for an effort guessed from its size when none is recorded -- shown, never used to order
+the rows -- and its other labels. An issue's is `#N`, its title, and ▶, which
+types the issue with its link into the coding agent, not sent, as the Issues tab's ▶ does; under
+it its other labels and the open pull requests that close it as chips. When a row last moved is
+under its button, beside the title, so an issue with nothing else to say is two lines and not
+three. A
+priority or an effort read from an older label is on the row in italics, since the heading has the
+value and not where it came from. The priority and effort labels themselves are left off a row:
+its heading says them.
+
+A milestone with more open than the five pages of a hundred of each kind that are read says how
+many came. A read that fails says so where the list would be, keeps any list already shown, and ⟳
+tries again. A move to another pull request closes the viewer onto that pull request's *Detail*:
+that is where a **Switch** from it lands.
+
+It is in the pull request pane, where a table of the repository's pull requests was once too
+narrow to scan ([Design.md](Design.md#one-milestone-in-the-order-to-work-it) has why this is
+different), and the queue's **PRs** and **Issues** tabs are still the place for the whole
+repository, searched and sorted.
 
 ## Diff
 
@@ -434,7 +554,13 @@ showing what you were looking at after the next push.
 
 The real `claude` binary in a PTY, so Escape still interrupts, slash commands still work,
 permission prompts still appear, and typing while Claude is mid-turn queues the message the way it
-always has. Links Claude prints are clickable. The tab's favicon is a red octagon while Claude is
+always has. Links Claude prints are clickable. A bare URL opens on a click, and so does a link
+drawn as other text (an OSC 8 hyperlink, which is how Claude Code prints a pull request's `#N`)
+when it goes to a pull request, issue or commit on github.com; any other such link asks first,
+naming where it goes and what the terminal shows it as. A link that wraps onto a second line can
+ask even when its text is its own URL, since each line of it is checked on its own; why the rest
+of github.com asks is in [Security.md](Security.md#links-in-the-coding-agents-pane).
+The tab's favicon is a red octagon while Claude is
 working and a green square when it is idle, read from the timing of the PTY's output (Design.md says why only the
 timing). A tab the browser unloaded comes back with a new session, since the old one died with the
 socket; the tab says so in a notice that links to Ports.md, where keeping tab unloaders off prcoder
@@ -445,9 +571,11 @@ deliberate reload gets a shorter toast without the link.
 A toast and a notice are two things. A toast reports something that has happened: it sits over the
 foot of the window and goes after four seconds, eight for an error, or on a click. A notice is
 something that stays true until you have dealt with it -- the session is new, the branch was
-switched under the agent, a popup was blocked -- and it is a line in a list across the top of the
-right-hand panes, which is not there while it is empty. Each line has a box on its left and a ✕ on
-its right, and either takes it away; from the keyboard, the focus moves to the same control on the
+switched under the agent, a popup was blocked, the clipboard refused a copy -- and it is a line in
+a list across the top of the right-hand panes, which is not there while it is empty. Each line has
+a box on its left and a ✕ on its right, and either takes it away; one that waits on something you
+can do from there has a button for it before the ✕, which does it and takes the line away too.
+From the keyboard, the focus moves to the same control on the
 next line (the line before, for the last), and to the terminal once the list is empty (to its ▼,
 while it is folded). Any number can be up at once, and a second notice about the same thing replaces
 the first, taking over its focus if it had it. The list pushes the panes down rather than covering
@@ -460,7 +588,7 @@ ago (Today 21:14): …`, the first 140 characters of it, for the session that di
 skips `/exit`, `/quit`, `/clear` and `/resume`, which end or leave a session rather than say what it
 was doing, and a prompt sent in a worktree under `data/`, which was another pull request's. The
 next Enter in the terminal takes it down, since by then it has been read. It is drawn from the
-same record as the queue's History tab, which has the rest and, on each row, the ▶ that types a
+same record as the queue's History column, which has the rest and, on each row, the ▶ that types a
 prompt back in; the notice itself has no button, since the text it shows is cut. It is up
 together with whatever the reconnect said: a deliberate reload's toast, or the notice that a
 restored, revisited or duplicated tab gets.
@@ -510,9 +638,8 @@ the issue is where it lives from then on.
 The tabs sit in a strip of their own above the list, which scrolls under it, so a tab is always a
 click away however long the listing below it runs; a strip that does not fit the pane's width wraps
 whole tabs onto a second row rather than running off the edge. From the left: Local, then the
-tabs that read from elsewhere -- PRs, Issues, PR #N while a pull request is on screen, and History
-while there is one to read -- then Completed and Deleted (`sourcesFor` and `stripFor` in
-`public/queue.js`). Each tab keeps its own scroll
+tabs that read from elsewhere -- PRs, Issues, and PR #N while a pull request is on screen -- then Completed and Deleted (`sourcesFor` and `stripFor` in
+`public/queue.js`). History is not a tab: it is the column to their right, below. Each tab keeps its own scroll
 offset while the page is open: back from Issues, Local is where you left it, as the pull request
 pane's tabs are. A tab's own row of controls -- the search box, and the selects and ⟳ where it has
 them -- stays in sight at the top of the list as the groups scroll under it.
@@ -532,19 +659,24 @@ whose keys are the ones that work everywhere but there. They always go on Local,
 is showing -- the input's placeholder says so -- and adding one from another tab leaves you there
 and flashes the Local tab instead.
 
-The ⤓ after the arrow adds whatever is selected in the coding agent pane, and Alt+Q presses it;
-it stays dimmed until something there is selected. This is how a half-written prompt is parked
-when something else has to happen first -- another prompt, a `/model` -- since Claude Code writes
-its history only when a prompt is sent, and an unsent one is nowhere else prcoder can read. The
-item goes where the arrow says, is tagged like a typed one, and keeps the selection's lines; the
-prompt's own marker (`❯ `, or `> ` in older versions of Claude Code) is dropped from the first,
-and the two-column indent Claude Code puts a wrapped line in is dropped from the rest. Nothing is
-sent to the agent, so the prompt is still in its box afterwards: clear it there yourself. The
-selection is cleared instead, to say it was taken, and the focus goes back to the terminal.
-
-Claude Code's fullscreen view takes the mouse for itself, so a plain drag in the pane goes to it
-and selects nothing ⤓ can take. Drag with Option held on a Mac, or Shift elsewhere; a triple-click
-on the prompt's row needs the same key.
+A half-written prompt that has to wait while something else happens first -- another prompt, a
+`/model` -- is parked by dragging over it in the coding agent pane and pasting it into the input,
+since whatever is dragged over there ends up on the clipboard. In Claude Code's fullscreen view the
+agent takes the mouse and copies the drag itself; the page passes that copy on to the browser's
+clipboard too (OSC 52), so it arrives even where the agent's machine has no clipboard tool. The
+page takes that copy only just after a drag, or a double- or triple-click, which select a word and
+a line there (Security.md says why), so a copy the agent makes otherwise, such as `/copy`, reaches
+only the clipboard of the agent's machine. A copy that comes more than two seconds after the drag,
+from an agent that is busy or far away, is not taken but offered, in a notice with its first words
+and a Copy button.
+Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is a selection of
+the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
+matters off a Mac, where Ctrl+C goes to the agent.
+Either way, a copy the browser refuses is a notice that waits, since a paste would then park
+whatever was copied before; its Copy button puts the text there from a click of its own. Firefox
+and Chromium refuse any copy after a drag that took more than five seconds, since they let a page
+write the clipboard only that long after the press, and the click is what gives them a new press.
+A copy that goes takes the notice down.
 
 An item can be about an issue or a pull request, in this repo or any other `gh` can read. Type
 `#91`, `prcoder#91`, `owner/repo#91` or a github.com link on its own and the item is added under
@@ -556,6 +688,10 @@ does not know is refused with GitHub's reason and left in the input to fix, and 
 Local is not added twice. When GitHub cannot be asked at all -- offline, `gh` logged out -- the text
 is added as it is, untagged, and a toast says why. ◎ always files in this repo, so an item about one of this repo's issues
 has none, and one about another repo's files a new issue here with the link to it as the body.
+An item on Local about one of this repo's pull requests has the PRs tab's **Switch** at the end
+of its line, in sight rather than on hover: the same checkout, disabled by uncommitted work for
+the same reason, and `here` in its place when it is the pull request on screen. One about another
+repo's pull request has none, since no checkout here reaches it, and nor does a Completed item.
 
 **Local** is the working list, and it drains as you move and finish things, so a session you
 finished tidily ends with it empty. Only Local is yours to reorder. **Completed** is what you ticked
@@ -588,8 +724,8 @@ visit, and again on every visit, in groups you fold -- the
 repository's issues alone, since what the pull request on screen mentions is the PR #N tab's.
 First the issues on no milestone, ahead of every milestone: they are the untriaged, and one could belong at
 any level, `Critical` included, so they are the ones to sort first. While it holds any, its
-line is in the text's own colour rather than the dim of a milestone's, with a yellow *to triage*
-badge. Then one group per open milestone, in the order the owner's
+line has a yellow *to triage* badge. Each group's name is bold and a size up from the rest of its
+line, which is small and dim, so the groups stand out among the rows. Then one group per open milestone, in the order the owner's
 milestones are read ([MILESTONES.md](https://github.com/gaurav/milestones/blob/main/MILESTONES.md)):
 `Critical`, then releases and deadlines soonest first and the undated after them, then `Needed
 soon`, `Needed later`, `Not urgent` and `Upstream`, matched by name whatever their case. A closed milestone that an open issue is still on gets a group too,
@@ -612,7 +748,8 @@ whether a release is ready, and a pie mostly of issues would hide it (it and the
 count are left out at 0);
 and when it is due, in calendar days, as `due 5 days ago`, `due yesterday`, `due today`, `due tomorrow` or `due in 2
 months` (months from 30 days), with the date in full on hover, `Tuesday, October 27, 2026` -- a round red badge once
-the day is past, yellow within a week, so a milestone to reschedule stands out; an empty one is
+the day is past, orange within a week, yellow within two and green further off, so a milestone to
+reschedule stands out and the list reads by colour from the nearest; an empty one is
 still drawn, folded. Only the first
 group with an issue starts open, which is the one to focus on -- **No milestone** whenever it has any -- and a milestone that appears
 later, made on GitHub since, starts folded; a group you open or close stays so until the page is
@@ -623,8 +760,8 @@ group with a match opens and one without is left out, and the tab's count become
 Cleared, the groups go back to how you left them. The count is otherwise the repository's open
 issues, and `…` until the first listing lands; if that one cannot be read, the count is `?` and
 the tab says why, with a way to try again. ⟳ beside the search reads the listing again, and the
-line under the groups says when it was read and `updating…` while a read is out, as the PRs and
-History tabs say it. The listing stops at 500, the most recently
+line under the groups says when it was read and `updating…` while a read is out, as the PRs tab
+and the History column say it. The listing stops at 500, the most recently
 updated, and says so on the same line when a repository has more.
 
 Each row is the issue's number, as a link, its title, and its labels as plain chips -- names only,
@@ -663,7 +800,7 @@ least recently updated, and both selects are remembered the way the pane sizes a
 box covers the number, title, author, head and base branches, labels, body, the issues it
 closes, by number and title, and the word it shows for its state -- so a branch finds the stack on
 it, an issue the pull requests for it, and `stacked` or `conflicts` those -- and narrows the rows and the count as the issue search does. Each row is `PR #N` in a tinted chip, the one link to the pull request on GitHub, the title,
-what it is built on, then `here` or **Switch**. What it is built on is `on main`, or the pull
+what it is built on, `here` or **Switch**, then its milestone as a chip. What it is built on is `on main`, or the pull
 requests under it nearest first and then the branch the bottom one merges into, `on #13 › #12 ›
 main`: the first word says whether it can merge straight away or only after a stack, and each
 `#N` links to that pull request on GitHub, its title on hover. `on main` is dim; a stacked line is
@@ -694,9 +831,9 @@ when it is not the pull request's own, since a pull request usually belongs wher
 The pull request on screen is marked *here* after its title and
 offered no Switch; every other row's **Switch** sits there instead, in sight rather than on
 hover, since switching is what the tab is for. It checks the pull request out, as the PR pane's
-does, and is disabled by uncommitted work for the same reason. ▸ opens the milestone select, Switch
-and **Open on GitHub** under the row, but not the description: nobody reads one here, and the
-lead is enough to pick by, so the rest is read on GitHub. Rows sit further apart than an issue's,
+does, and is disabled by uncommitted work for the same reason. A row does not open: nobody reads
+a description here, the lead is enough to pick by, and the rest is read on GitHub through the
+`PR #N` chip. Rows sit further apart than an issue's,
 since each is three lines or four; ▶ and ↓, on hover at the row's end as on every row, do what they do on an issue's row,
 and the copied item is tagged `PR #N`.
 
@@ -712,17 +849,35 @@ whatever the age. A read that fails leaves the list as it was and says so in a t
 listing at all, the count is `?` and the tab says why, with a way to try again, as the Issues
 tab does; the read as the page opens is behind another tab, so its failure is that `?` alone,
 and the toast waits for a visit's own read.
-A row dragged by its grip (⠿) onto a milestone's line, or the pick in its opened row, sets the pull request's
-milestone on GitHub through the same call as an issue's, with the same hold: the number and the
-title both come from the listing the tab was shown. The opened row's select waits for **Move**, focus
-follows the row, a refusal reads the listing again, and a listing landing mid-gesture waits, all as on the Issues tab. Only by milestone is there a grip,
-since one list and by stack have no line to drop a row on.
+The chip after Switch is the row's milestone and the way to change it. Grouped by milestone, where
+the group's line has already named it, the chip of a dated milestone says only when it is due,
+`due in 3 days`, in the colour the line's date has and with the title and the date on hover; an
+undated one's chip is its title, and a row on none says `No milestone`. In one list and by stack,
+where nothing else on the row says it, the chip is the title and then the date, and `No milestone`
+is yellow. The chip opens a [picker](#pickers) of none and every open milestone in the groups'
+order, each with when it is due and the row's own marked; a closed milestone is listed only on a
+row that is on it, and cannot be picked. When the pull request closes an issue that is on another
+milestone, that milestone is the first row, under `where #5 is`, since a pull request usually
+belongs where its issue is. A pick sets the milestone on GitHub at once, with no second step: the
+closed chip only opens, and arrows and letters only move through the open list, so nothing is
+picked but by Enter or a click on a row. Until the listing read after the write has it, the chip
+says `moving to v1.2…`; then the row is in its new group, which is opened if it was folded, and
+the focus is on its chip. A refusal is a toast, puts the chip back and reads the listing again.
+The list is one picker for every row, on whichever row's chip was pressed last, and a listing
+landing while it is open is drawn under it without shutting it. A chip with the focus keeps it
+when the tab is drawn again, so ↓ still opens it after a listing lands.
+
+A row dragged by its grip (⠿) onto a milestone's line does the same, through the same call as an
+issue's and with the same hold: the number and the title both come from the listing the tab was
+shown. A listing landing during a drag waits for its end, as on the Issues tab. Only by milestone
+is there a grip, since one list and by stack have no line to drop a row on; the chip is the way
+that works in all three, and the practical one where a drag would cross many groups.
 
 **History** is what you have sent the coding agent from this working copy, with when, for coming
 back after a break: what was I doing, are the tests written, did I run `/code-review` yet. It is
 read from Claude Code's own record of typed prompts (`~/.claude/history.jsonl`, the file its
 up-arrow and Ctrl+R read; [Security.md](Security.md#what-prcoder-reads-outside-the-repository) says
-what is and is not read), never written, and the tab is there only while there is one to read:
+what is and is not read), never written, and the column and its ↺ are there only while there is one to read:
 `--no-history` or `PRCODER_NO_HISTORY` hides it, and so does `CLAUDE_CODE_SKIP_PROMPT_HISTORY`,
 Claude Code's own switch, under which the file would stop at the day it was set. One fold per day
 -- *Today*, *Yesterday*, the weekday within the week, then the date -- newest first, with the day's
@@ -740,9 +895,29 @@ the prompt into the coding agent again, unsent, to edit and send -- the way back
 session died on -- ↓ copies it into Local, untagged, and ⧉ copies it to the clipboard, turning to
 ✓ for a moment. ▶ or ↓ on a prompt that held a paste then says, in a notice, that only the
 placeholder came with it and the text has to be pasted again before sending. The box above searches the
-prompts' text, leaving out a day without a match, and the tab's count is the prompts sent today,
-or the matches while searching. The file is read when the page opens, so the count is on the tab
-before a visit, and again a second after a prompt is sent from this page, whichever tab is
-showing, so the count and the list keep up with the terminal beside them; ⟳ reads it again by
-hand, and the line under the days says when it was last read, as the PRs tab's does. A read that
+prompts' text, leaving out a day without a match, and each day's badge then counts its matches.
+
+It is a column and not a tab because it is read beside Local: what was sent next to what is
+queued, with neither a click away from the other. The ↺ at the end of the queue's header opens it
+and minimises it (Alt+H presses it), lit while it is open; the choice is remembered as the pane
+sizes are, and it starts open. Either way the button says the last stage of the work: the newest
+slash command sent from the working copy itself, how long ago, and how many prompts have followed
+it -- `↺ /code-review 2h +3` is a review run two hours ago and three prompts of fixing since. A
+command that only changes or shows the session (`/model`, `/fast`, `/exit` and the like; `SETTINGS`
+in `public/items.js`) is neither a stage nor counted, `/clear` is a stage, and a worktree's prompts
+under `data/` are left out as they are from the last-prompt notice. With no command sent it is
+only how long ago the last prompt was, `↺ 12m`. Hovering gives the command as typed, its time, and
+the last prompt's time and first words; the age is redrawn every half minute from what is already
+held, with nothing read. The column's
+left edge is a splitter like the diff outline's, and it scrolls on its own.
+
+Open is also how the page knows the history is wanted. The file is read when the page opens, so
+the stage is on the ↺ at once, and a second after a prompt is sent from this page. While the
+column is open and the page is in view it is read again every five seconds, so a prompt typed
+anywhere -- another terminal, a worktree's session -- shows without a click, and opening the
+column or coming back to the page reads at once. Minimised, nothing asks on a timer. A read that
+finds nothing new changes only the line under the days, which says when the file was last read as
+the PRs tab's does; one that brings a prompt draws its row tinted for a few seconds, and with the
+column minimised flashes the ↺ instead, as the Local tab flashes -- for a prompt from the working
+copy itself only, since a worktree's would leave the label just as it was. ⟳ reads it again by hand. A read that
 fails says so, with a way to try again, and leaves the list as it was.

@@ -298,13 +298,15 @@ export const compareUrl = (nameWithOwner, base, branch, owner) =>
  * nothing to compare, so the repo itself. An unpushed branch is refused rather
  * than pushed -- Create pushes, this only looks -- because its compare page
  * says only "nothing to compare". `pushed` is trackingHead's answer, so a push
- * from another machine needs a fetch before it counts.
+ * from another machine needs a fetch before it counts. `base` is what the
+ * compare page compares against -- the branch this one is built on, as Create
+ * finds it (compareBase in server.js) -- and the default branch unless given.
  */
-export function githubUrl({ prUrl, nameWithOwner, defaultBranch, branch, pushed, owner }) {
+export function githubUrl({ prUrl, nameWithOwner, defaultBranch, branch, pushed, owner, base = defaultBranch }) {
   if (prUrl) return prUrl;
   if (!branch || branch === defaultBranch) return `https://github.com/${nameWithOwner}`;
   if (!pushed) throw new Error(`no pull request, and ${branch} is not on GitHub yet: push it, or use Create in the pane`);
-  return compareUrl(nameWithOwner, defaultBranch, branch, owner);
+  return compareUrl(nameWithOwner, base, branch, owner);
 }
 
 /**
@@ -583,9 +585,10 @@ function stackedOn(prs, branches) {
  * commits, and the history is the same shape as if `ref` had been cut from it,
  * so git alone can take the child for the parent. A child with a pull request
  * is never taken -- branchesBelow skips what is stacked on the walk, and the
- * tie above drops one stacked on a rival -- so this is only a bare child. Local
- * reflogs ("Created from") would say, where they exist; test/git.test.js pins
- * it.
+ * tie above drops one stacked on a rival -- so this is only a bare child.
+ * test/git.test.js pins it. The Stack tab shows the guess as it is; where it
+ * would decide a real pull request's base, whyNotBase holds it to the reflog
+ * or to an open pull request first.
  */
 async function parentBranch(cwd, ref, defaultBranch, skip, prs = []) {
   const tip = await text(['rev-parse', '--verify', `${ref}^{commit}`], cwd);
@@ -611,6 +614,56 @@ async function parentBranch(cwd, ref, defaultBranch, skip, prs = []) {
     if (!under.some((b) => holders.has(b))) return hit;
     refs.push(`refs/remotes/origin/${hit}`);
   }
+}
+
+/**
+ * The branch `branch` was made from, by the oldest entry of its reflog --
+ * `branch: Created from <what was typed>`, which a rename keeps -- or null
+ * when git cannot say: no reflog (it expires, and a clone has none for what
+ * it did not make) or no such branch. One made from a commit, or by
+ * `checkout -b` with no start point, says `HEAD` or the commit, which names
+ * no branch; `git branch` with none names the branch it was on. The name is read back as a branch of origin's, as prcoder's own `--worktree
+ * --base` writes it (`refs/remotes/origin/idea`) and `checkout -b impl
+ * origin/idea` does (`origin/idea`), or a local branch (`refs/heads/idea`,
+ * `idea`).
+ */
+export async function createdFrom(cwd, branch) {
+  // 128 is a branch git does not have; one with no reflog is an empty 0.
+  const log = await answer(['log', '-g', '--format=%gs', `refs/heads/${branch}`, '--'], cwd, 128);
+  const from = log?.split('\n').at(-1).match(/^branch: Created from (.+)$/)?.[1];
+  return from?.replace(/^(?:refs\/)?(?:heads\/|(?:remotes\/)?origin\/)/, '') ?? null;
+}
+
+/**
+ * Why `base`, which branchesBelow walked to from `branch`, is not to be the
+ * base of a new pull request from it -- or null when it may be. The walk is a
+ * guess from origin's branches as this clone last fetched them, which is
+ * enough for the Stack tab to show; a compare page that opens a real pull
+ * request into it needs more:
+ *
+ * - That `branch` is built on it by more than git's guess: `base` is the head
+ *   of an open pull request, or `branch`'s reflog says it was made from
+ *   `base`. Without this, a bare child -- a pushed backup of `branch` from
+ *   before a rebase, a colleague's branch that merged an older push of it --
+ *   is taken for the parent (the ponytail on parentBranch).
+ * - That it has not merged. A squash-merged parent's commits are not in the
+ *   default branch, so the walk still names it; its pull request says.
+ * - That origin still has it: a plain `git fetch` does not prune, so a
+ *   deleted branch lives on in `refs/remotes/origin`.
+ *
+ * `states` is what GitHub says of the pull requests whose head is `base`
+ * (headStates in github.js), asked afresh by the caller: an open one wins
+ * over an older merged one, for a branch name used again. Origin is asked
+ * over the network too, and a failure of either is thrown, not taken for an
+ * answer.
+ */
+export async function whyNotBase(cwd, branch, base, states) {
+  if (!states.includes('OPEN')) {
+    if (states.includes('MERGED')) return `the pull request from ${base} has merged`;
+    if (await createdFrom(cwd, branch) !== base) return `${base} has no open pull request, and ${branch} was not made from it`;
+  }
+  if (!await remoteBranchHead(cwd, base)) return `origin no longer has ${base}`;
+  return null;
 }
 
 /** The bases under `head` by its pull request, its base's, and so on, short of the default branch. */
@@ -760,6 +813,35 @@ function listedAs(p) {
 const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for ${what}: remove it, or move it aside`);
 
 /**
+ * What `--base <ref>` names, as `{ rev, from }`: the commit to make a new
+ * branch from, and how the line prcoder prints says it. A branch this clone
+ * has, first -- what a stack sits on is usually your own work, perhaps not
+ * pushed -- then a branch one of `remotes` has, fetched first, or as last
+ * fetched when the remote cannot be asked; then anything git takes for a
+ * commit (a tag, an oid, `origin/topic`). Nothing of that is refused, not
+ * guessed at.
+ *
+ * Only a name `check-ref-format --branch` takes as written is looked for as
+ * a branch. ls-remote's argument and a fetch refspec are both patterns, so
+ * `feat*` would match every feat-* branch origin has and fetch the lot into
+ * tracking refs before the worktree add failed on the `*`; and `@{-1}` comes
+ * back as the branch it stands for, which is git's to resolve as a commit.
+ */
+async function baseCommit(cwd, ref, remotes) {
+  const branch = await text(['check-ref-format', '--branch', ref], cwd).catch(() => null) === ref;
+  if (branch && await hasCommit(`refs/heads/${ref}`, cwd)) return { rev: `refs/heads/${ref}`, from: ref };
+  for (const remote of branch ? remotes : []) {
+    const there = await remoteBranchHead(cwd, ref, remote).catch(() => undefined);
+    if (there) await git(['fetch', '-q', remote, `+refs/heads/${ref}:refs/remotes/${remote}/${ref}`], cwd);
+    if (there || (there === undefined && await trackingHead(cwd, ref, remote).catch(() => null))) {
+      return { rev: `refs/remotes/${remote}/${ref}`, from: `${remote}'s ${ref}${there ? '' : ' as last fetched'}` };
+    }
+  }
+  if (await hasCommit(ref, cwd)) return { rev: ref, from: ref };
+  throw new Error(`${ref} is not a branch, tag or commit here or on ${[...remotes].join(' or ')}`);
+}
+
+/**
  * The working copy for `prcoder --worktree <branch>`: the one `branch` is
  * already checked out in, the main one included, or a new worktree on it at
  * `dirFor(main, branch)` (worktreeDir in cli.js). Resolves `{ path, made,
@@ -772,8 +854,12 @@ const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for $
  * nothing -- or from what this clone last saw of it when it cannot be
  * reached, which the line says. Not from HEAD: a second session is usually for other work,
  * and a branch quietly built on whatever this working copy happened to be on
- * is found out at the pull request. A stacked branch is made by hand first
- * (`git branch child parent`), and then is one this clone has.
+ * is found out at the pull request. A stacked branch names what it is
+ * stacked on as `base` (`--base`), resolved by baseCommit and made from it
+ * instead, tracking nothing. A branch that is there already is used only if
+ * `base` is in its history, so the same command run twice starts in the
+ * same worktree; one built on something else is refused, since --base would
+ * otherwise be taken and ignored.
  *
  * The name is held to git's own rule, and to being a plain name: `@{-1}`
  * passes `check-ref-format --branch` by turning into the branch it stands
@@ -787,19 +873,28 @@ const taken = (dir, what) => new Error(`${dir} is in the way of a worktree for $
  * asked; then it is git's memory of the remote's HEAD, and with none of that
  * the commit this working copy is on, as for a remote with no such branch.
  */
-export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemote = 'origin' }) {
+export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemote = 'origin', base }) {
   if (await text(['check-ref-format', '--branch', branch], cwd).catch(() => null) !== branch) {
     throw new Error(`${branch} is not a name a branch can have`);
   }
+  const stacked = base === undefined ? null : await baseCommit(cwd, base, new Set(['origin', baseRemote]));
+  // 1 is "no"; both commits are known here, so 128 would be a real failure.
+  const builtOn = async (rev) => {
+    if (stacked && !await asks(['merge-base', '--is-ancestor', stacked.rev, rev], cwd)) {
+      throw new Error(`${branch} already exists, and is not built on ${base}; --base is for a new branch`);
+    }
+  };
   const list = await worktrees(cwd);
   const on = list.find((w) => w.branch === branch);
   if (on?.prunable) throw gone(on, branch);
+  if (on) await builtOn(`refs/heads/${branch}`);
   if (on) return { path: on.path, made: false, said: `${branch} is already checked out in ${on.path}, so starting there` };
   const dir = dirFor(list[0].path, branch);
   if (list.some((w) => w.prunable && (w.path === dir || w.path === listedAs(dir)))) throw lost(dir);
   if (existsSync(dir)) throw taken(dir, branch);
   const add = (args) => run('git', ['worktree', 'add', '-q', ...args], { cwd, timeout: 120_000 });
   if (await hasCommit(`refs/heads/${branch}`, cwd)) {
+    await builtOn(`refs/heads/${branch}`);
     await add([dir, branch]);
     return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}` };
   }
@@ -815,18 +910,23 @@ export async function worktreeFor(cwd, branch, { dirFor, defaultBranch, baseRemo
     const there = await remoteBranchHead(cwd, branch, remote).catch(() => undefined);
     if (there) await git(['fetch', '-q', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`], cwd);
     if (there || (there === undefined && await trackingHead(cwd, branch, remote).catch(() => null))) {
+      await builtOn(`refs/remotes/${remote}/${branch}`);
       await add(['--track', '-b', branch, dir, `refs/remotes/${remote}/${branch}`]);
       return { path: dir, made: true, said: `made a worktree for ${branch} in ${dir}, from ${remote}'s ${branch}${there ? '' : ' as last fetched'}` };
     }
+  }
+  if (stacked) {
+    await add(['--no-track', '-b', branch, dir, stacked.rev]);
+    return { path: dir, made: true, said: `made a worktree in ${dir} on ${branch}, a new branch from ${stacked.from}` };
   }
   const def = defaultBranch ?? (await text(['symbolic-ref', '--quiet', '--short', `refs/remotes/${baseRemote}/HEAD`], cwd)
     .catch(() => '')).slice(baseRemote.length + 1);
   const theirs = `refs/remotes/${baseRemote}/${def}`;
   const fresh = Boolean(def) && await git(['fetch', '-q', baseRemote, `+refs/heads/${def}:${theirs}`], cwd).then(() => true, () => false);
-  const base = !def ? 'HEAD' : await hasCommit(theirs, cwd) ? theirs : await hasCommit(`refs/heads/${def}`, cwd) ? `refs/heads/${def}` : 'HEAD';
-  const from = base === 'HEAD' ? 'the commit this working copy is on'
-    : `${base === theirs ? `${baseRemote}'s ` : ''}${def}${fresh || base !== theirs ? '' : ' as last fetched'}`;
-  await add(['--no-track', '-b', branch, dir, base]);
+  const start = !def ? 'HEAD' : await hasCommit(theirs, cwd) ? theirs : await hasCommit(`refs/heads/${def}`, cwd) ? `refs/heads/${def}` : 'HEAD';
+  const from = start === 'HEAD' ? 'the commit this working copy is on'
+    : `${start === theirs ? `${baseRemote}'s ` : ''}${def}${fresh || start !== theirs ? '' : ' as last fetched'}`;
+  await add(['--no-track', '-b', branch, dir, start]);
   return { path: dir, made: true, said: `made a worktree in ${dir} on ${branch}, a new branch from ${from}` };
 }
 
@@ -933,9 +1033,11 @@ const refusal = (message) => Object.assign(new Error(message), { refused: true }
  * repeating these checks, so it cannot ask again over one and end the run
  * over the other. `inUse` is asked only
  * when there is a checkout to make, and answers with why this working copy is
- * not free to move, or nothing: server.js asks whether another prcoder is
- * running in it, whose agent and sync light a checkout here would move under
- * it.
+ * not free to move and what to do about it, as one clause with no full stop,
+ * or nothing: server.js asks whether another prcoder is running in it, whose
+ * agent and sync light a checkout here would move under it. The advice is the
+ * answer's own because it depends on what was found: one that is running has
+ * a URL to go to, and one still starting has none yet.
  */
 export async function startOnPr(cwd, p, { inUse = async () => null } = {}) {
   const branch = await currentBranch(cwd);
@@ -952,10 +1054,15 @@ export async function startOnPr(cwd, p, { inUse = async () => null } = {}) {
       (held.prunable ? ', whose directory is gone: `git worktree prune` forgets it, and then it can be checked out here'
         : `; git checks a branch out in one place at a time. To work on it there: prcoder --worktree ${p.number}`));
   }
+  // Refused because a checkout would move the working copy under that one's
+  // agent and sync light. Kept short, with what to do in the order you would
+  // do it: `busy`'s own advice (use that one, or quit it), or start this one
+  // beside it. It used to open with `#N is on <head>` and the reason, and the
+  // URL was lost in the middle.
   const busy = await inUse();
   if (busy) {
-    throw refusal(`#${p.number} is on ${p.headRefName}, and ${busy}; a checkout would move the working copy` +
-      ` under its agent. Quit that one first, or start in a worktree of its own: prcoder --worktree ${p.number}`);
+    throw refusal(`${busy}.\n` +
+      `To start #${p.number} in a worktree instead, run: prcoder --worktree ${p.number}`);
   }
   const dirty = await dirtyFiles(cwd);
   if (dirty.length) throw refusal(inTheWay(p, dirty, branch));

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { notAWorkTree, parseWorktrees, worktrees, linkedWorktree, worktreeLoss, removeWorktree, worktreeFor, worktreeForPr, commitsOnlyHere, syncState, compareUrl, githubUrl, originOwner, remoteRepo, remoteRepos, repoInfo, pushRepo, commitsKnown, commitMemo, wholePrRepo, checkoutPr, startOnPr, isHere, trackedPr, userDirt, remoteBranchHead, trackingHead, snapshot, localPatch, branchesBelow } from '../git.js';
+import { notAWorkTree, parseWorktrees, worktrees, linkedWorktree, worktreeLoss, removeWorktree, worktreeFor, worktreeForPr, commitsOnlyHere, syncState, compareUrl, githubUrl, originOwner, remoteRepo, remoteRepos, repoInfo, pushRepo, commitsKnown, commitMemo, wholePrRepo, checkoutPr, startOnPr, isHere, trackedPr, userDirt, remoteBranchHead, trackingHead, snapshot, localPatch, branchesBelow, createdFrom, whyNotBase } from '../git.js';
 
 // git finds the repository through GIT_DIR and GIT_WORK_TREE before it looks
 // at cwd, and a git hook exports them. Under a hook, `npm test` ran every
@@ -22,7 +22,7 @@ process.env.LC_ALL = 'C';
 
 const git = promisify(execFile);
 import { withGh, unix } from './stub-gh.js';
-import { runCount } from '../github.js';
+import { runCount, headStates } from '../github.js';
 // For the throwaway repos below. The identity goes on the command, not into a
 // config: a CI runner has none set, and `git commit` there is a hard failure
 // rather than a warning. Signing is turned off the same way: a machine that
@@ -103,6 +103,10 @@ test('the g key opens the PR, the compare page, or the repo', () => {
   assert.equal(githubUrl({ ...at, branch: 'main' }), 'https://github.com/o/r');
   assert.equal(githubUrl({ ...at, branch: null }), 'https://github.com/o/r');
   assert.throws(() => githubUrl({ ...at, pushed: false }), /feat is not on GitHub yet/);
+  // A branch stacked on another compares against it; the default branch still
+  // decides that there is nothing to compare.
+  assert.equal(githubUrl({ ...at, base: 'idea' }), 'https://github.com/o/r/compare/idea...me:feat?expand=1');
+  assert.equal(githubUrl({ ...at, branch: 'main', base: 'idea' }), 'https://github.com/o/r');
 });
 
 // What server.js refuses to start in. The tmpdir is outside any repo; a
@@ -392,6 +396,75 @@ test('a worktree for a branch is the one it is checked out in, or a new one on i
       assert.deepEqual(await worktreeFor(work, 'teammate', { ...opts, baseRemote: 'upstream' }), { path: at('teammate'), made: true,
         said: `made a worktree for teammate in ${at('teammate')}, from upstream's teammate` });
       assert.equal(await out(at('teammate'), 'rev-parse', '--abbrev-ref', '@{upstream}'), 'upstream/teammate');
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// `prcoder --worktree <branch> --base <ref>`: a new branch made from the
+// base -- a local branch first, then one origin has, then any commit -- and
+// an existing branch used only when the base is already in its history.
+test('a worktree for a new branch with a base is made from that base', { skip: unix }, async () => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-wtbase-')));
+  const work = path.join(dir, 'work');
+  const hub = path.join(dir, 'hub.git');
+  const run = (...args) => testGit(work, ...args);
+  const out = async (cwd, ...args) => (await testGit(cwd, ...args)).stdout.trim();
+  const dirFor = (main, name) => path.join(dir, 'made', name.replace(/\W+/g, '-'));
+  const opts = (base) => ({ dirFor, defaultBranch: 'main', base });
+  const at = (name) => dirFor(work, name);
+  const noUpstream = (cwd) => assert.rejects(testGit(cwd, 'rev-parse', '--abbrev-ref', '@{upstream}'), /no upstream/);
+  try {
+    await git('git', ['init', '-q', '--bare', '-b', 'main', hub]);
+    await git('git', ['init', '-q', '-b', 'main', work]);
+    await run('commit', '-q', '--allow-empty', '-m', 'one');
+    await run('remote', 'add', 'origin', hub);
+    await run('push', '-q', 'origin', 'main');
+    // A parent with a commit no remote has, and one only origin has.
+    await run('checkout', '-q', '-b', 'parent');
+    await run('commit', '-q', '--allow-empty', '-m', 'parent, unpushed');
+    const parent = await out(work, 'rev-parse', 'HEAD');
+    await run('push', '-q', 'origin', 'HEAD:theirs');
+    await run('commit', '-q', '--allow-empty', '-m', 'on theirs only');
+    await run('push', '-q', 'origin', 'HEAD:theirs');
+    const theirs = await out(work, 'rev-parse', 'HEAD');
+    await run('reset', '-q', '--hard', parent);
+    await run('update-ref', '-d', 'refs/remotes/origin/theirs');
+    await run('tag', 'v1', 'main');
+    await run('checkout', '-q', 'main');
+    await withGh(() => 'exit 9', async () => {
+      // A local branch, unpushed commit and all, tracking nothing.
+      assert.deepEqual(await worktreeFor(work, 'child', opts('parent')),
+        { path: at('child'), made: true, said: `made a worktree in ${at('child')} on child, a new branch from parent` });
+      assert.equal(await out(at('child'), 'rev-parse', 'HEAD'), parent);
+      await noUpstream(at('child'));
+      // The same command again: the base is in its history, so it starts there.
+      assert.equal((await worktreeFor(work, 'child', opts('parent'))).made, false);
+      // Not a branch's name, so no remote is asked: ls-remote and a fetch
+      // refspec read `*` as a pattern, which would match theirs and fetch it.
+      await assert.rejects(worktreeFor(work, 'starred', opts('the*')), { message: 'the* is not a branch, tag or commit here or on origin' });
+      await assert.rejects(testGit(work, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/theirs'));
+      // A branch only origin has: fetched, and made from as origin has it.
+      assert.equal((await worktreeFor(work, 'on-theirs', opts('theirs'))).said,
+        `made a worktree in ${at('on-theirs')} on on-theirs, a new branch from origin's theirs`);
+      assert.equal(await out(at('on-theirs'), 'rev-parse', 'HEAD'), theirs);
+      await noUpstream(at('on-theirs'));
+      // A tag, and a commit by its oid.
+      assert.match((await worktreeFor(work, 'from-tag', opts('v1'))).said, /a new branch from v1$/);
+      assert.equal(await out(at('from-tag'), 'rev-parse', 'HEAD'), await out(work, 'rev-parse', 'main'));
+      await worktreeFor(work, 'from-oid', opts(theirs));
+      assert.equal(await out(at('from-oid'), 'rev-parse', 'HEAD'), theirs);
+      // Nothing of that name: refused, and nothing made.
+      await assert.rejects(worktreeFor(work, 'nowhere', opts('no-such')), { message: 'no-such is not a branch, tag or commit here or on origin' });
+      await assert.rejects(fs.access(at('nowhere')), { code: 'ENOENT' });
+      // A branch that is there already and not built on the base, local or checked out.
+      await run('branch', 'old', 'main');
+      for (const name of ['old', 'main']) {
+        await assert.rejects(worktreeFor(work, name, opts('parent')), { message: `${name} already exists, and is not built on parent; --base is for a new branch` });
+      }
+      // One built on it is fine.
+      assert.equal((await worktreeFor(work, 'old', opts('v1'))).made, true);
     });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
@@ -698,6 +771,75 @@ test('the branches under a branch are found even after the one below took more c
   }
 });
 
+// What compareBase holds the walk's answer to before a compare page opens a
+// pull request into it: the reflog or an open pull request for the guess, a
+// merged pull request against it, and origin's own answer over a stale
+// tracking ref. Against a real repo, for git's own reflog words.
+test('a walked base is used only when built on by more than a guess, open, and still on origin', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-base-'));
+  const bare = path.join(dir, 'origin.git');
+  const work = path.join(dir, 'work');
+  const run = (...args) => testGit(work, ...args);
+  try {
+    await git('git', ['init', '-q', '--bare', '-b', 'main', bare]);
+    await git('git', ['init', '-q', '-b', 'main', work]);
+    await run('remote', 'add', 'origin', bare);
+    await run('commit', '-q', '--allow-empty', '-m', 'root');
+    await run('checkout', '-q', '-b', 'idea');
+    await run('commit', '-q', '--allow-empty', '-m', 'idea1');
+    await run('push', '-q', 'origin', 'main', 'idea');
+
+    // As each way of making a branch writes it, read back as origin's branch.
+    await run('checkout', '-q', '-b', 'impl', 'origin/idea');
+    await run('branch', 'stacked', 'refs/remotes/origin/idea'); // `--worktree --base`
+    await run('branch', 'local', 'idea');
+    await run('branch', '-m', 'local', 'renamed');
+    // With no start point, `git branch` names the branch it was on, and
+    // `checkout -b` names only HEAD, which no branch of origin's is.
+    await run('branch', 'below-impl');
+    await run('checkout', '-q', '-b', 'here');
+    await run('checkout', '-q', 'impl');
+    assert.equal(await createdFrom(work, 'impl'), 'idea');
+    assert.equal(await createdFrom(work, 'stacked'), 'idea');
+    assert.equal(await createdFrom(work, 'renamed'), 'idea');
+    assert.equal(await createdFrom(work, 'below-impl'), 'impl');
+    assert.equal(await createdFrom(work, 'here'), 'HEAD');
+    assert.equal(await createdFrom(work, 'nothing'), null);
+
+    // A backup of impl, pushed: git's walk can take it for impl's parent.
+    await run('commit', '-q', '--allow-empty', '-m', 'impl1');
+    await run('push', '-q', 'origin', 'impl:impl-backup');
+    assert.equal(await whyNotBase(work, 'impl', 'idea', []), null);
+    assert.match(await whyNotBase(work, 'impl', 'impl-backup', []), /impl-backup has no open pull request, and impl was not made from it/);
+    assert.match(await whyNotBase(work, 'impl', 'impl-backup', ['CLOSED']), /no open pull request/);
+    assert.equal(await whyNotBase(work, 'impl', 'impl-backup', ['OPEN']), null);
+
+    // Merged, whatever the reflog says -- unless the name has an open one again.
+    assert.match(await whyNotBase(work, 'impl', 'idea', ['MERGED']), /the pull request from idea has merged/);
+    assert.equal(await whyNotBase(work, 'impl', 'idea', ['MERGED', 'OPEN']), null);
+
+    // Deleted on GitHub, not pruned here: the tracking ref is no answer.
+    await git('git', ['branch', '-D', 'idea'], { cwd: bare });
+    assert.ok(await trackingHead(work, 'idea'));
+    assert.match(await whyNotBase(work, 'impl', 'idea', ['OPEN']), /origin no longer has idea/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// Only the repository's own branch of that name: a fork's pull request from a
+// `main` or an `idea` of its own says nothing about this one's.
+test('the states of a branch\'s pull requests leave out a fork\'s of the same name', { skip: unix }, async () => {
+  const states = await withGh((dir) => `printf '%s\\n' "$@" > "${dir}/args"
+echo '[{"state":"MERGED","isCrossRepository":true},{"state":"OPEN","isCrossRepository":false}]'`, async (dir) => ({
+    got: await headStates(dir, 'o/r', 'idea'),
+    asked: (await fs.readFile(path.join(dir, 'args'), 'utf8')).trimEnd().split('\n'),
+  }));
+  assert.deepEqual(states.got, ['OPEN']);
+  assert.ok(states.asked.includes('--head=idea'), states.asked.join(' '));
+  assert.deepEqual(states.asked.slice(states.asked.indexOf('--repo'), states.asked.indexOf('--repo') + 2), ['--repo', 'o/r']);
+});
+
 // The stand-in for a patch GitHub stopped sending, against a real repo because
 // the claims are about git's output: that it comes out in GitHub's shape, from
 // the merge base rather than the base's tip, and not at all for a binary file,
@@ -979,12 +1121,12 @@ test('a start is on the pull request\'s branch, or refused over uncommitted work
     // Another prcoder running here refuses the checkout, which would move its
     // agent's working copy, and is asked only when there is one to make.
     let asked = 0;
-    const inUse = async () => (asked++, 'another prcoder is running in this directory');
+    const inUse = async () => (asked++, 'another prcoder is already running in this directory, at http://localhost:1 on main (#3); use that one, or quit it first');
     await withGh(() => 'exit 9', async () => {
       assert.deepEqual(await startOnPr(dir, { ...p, headRefName: 'main' }, { inUse }), { branch: 'main', said: null });
       assert.equal(asked, 0);
-      await assert.rejects(startOnPr(dir, p, { inUse }), { message: '#76 is on topic, and another prcoder is running in' +
-        ' this directory; a checkout would move the working copy under its agent. Quit that one first, or start in a worktree of its own: prcoder --worktree 76' });
+      await assert.rejects(startOnPr(dir, p, { inUse }), { message: 'another prcoder is already running in this directory,' +
+        ' at http://localhost:1 on main (#3); use that one, or quit it first.\nTo start #76 in a worktree instead, run: prcoder --worktree 76' });
       assert.equal(asked, 1);
     });
     assert.equal(await branch(), 'main');

@@ -67,9 +67,14 @@ export function run(bin, args, { input, env, ...opts } = {}) {
 
 const gh = (args, opts) => run('gh', args, opts);
 
+// What the Checks tab is built from, asked for together wherever the checks
+// are read: CI's checks, and whether the branch merges, which is a row of that
+// tab (rollup). withChecks is what reads them back off the answer.
+const CHECK_FIELDS = ['statusCheckRollup', 'mergeable'];
+
 const PR_FIELDS = [
   'number', 'title', 'body', 'url', 'state', 'isDraft', 'headRefName', 'baseRefName',
-  'statusCheckRollup', 'closingIssuesReferences', 'reviewDecision', 'comments', 'reviews',
+  ...CHECK_FIELDS, 'closingIssuesReferences', 'reviewDecision', 'comments', 'reviews',
   // updatedAt gates the expensive full reload -- all but the checks, which
   // prHeads reads on every poll.
   'updatedAt', 'isCrossRepository',
@@ -171,9 +176,13 @@ export async function pullRequestFor(cwd, target, repos) {
  * Checks tab said pending until something else touched the PR. Same call, so
  * the poll's count is unchanged, but the call is heavier: gh fetches every
  * check on the head commit, on every poll. docs/Verifying.md has the figure.
+ *
+ * Whether it merges moves without the PR too -- a push to the base is what
+ * makes a conflict -- so it is read here with them, and `state` with it, since
+ * only an open pull request has an answer (rollup).
  */
 export async function prHeads(cwd, target) {
-  const heads = await viewPr(cwd, target, 'number,url,headRefOid,updatedAt,statusCheckRollup');
+  const heads = await viewPr(cwd, target, ['number', 'url', 'state', 'headRefOid', 'updatedAt', ...CHECK_FIELDS].join(','));
   return heads && withChecks(heads);
 }
 
@@ -275,8 +284,22 @@ export async function branchPrs(cwd, repos, branch, { has = async () => new Set(
       return [];
     }
   }))).flat();
-  const open = await list('open', checks ? [...BRANCH_FIELDS, 'statusCheckRollup'] : BRANCH_FIELDS);
+  const open = await list('open', checks ? [...BRANCH_FIELDS, ...CHECK_FIELDS] : BRANCH_FIELDS);
   return open.length ? open : list('all', BRANCH_FIELDS);
+}
+
+/**
+ * The states (OPEN, MERGED, CLOSED) of every pull request in `repo` whose head
+ * is its own `branch`, for whyNotBase in git.js: whether a branch a new pull
+ * request would be stacked on is still open. Asked afresh, because the
+ * listing compareBase walks with can be `.prcoder/pulls.json` of any age. A
+ * fork's branch of the same name is not `repo`'s, so isCrossRepository
+ * drops it. `--head=` keeps a name from being read as a flag.
+ */
+export async function headStates(cwd, repo, branch) {
+  const rows = JSON.parse(await gh(['pr', 'list', '--repo', repo, `--head=${branch}`, '--state', 'all',
+    '--limit', '100', '--json', 'state,isCrossRepository'], { cwd }));
+  return rows.filter((p) => !p.isCrossRepository).map((p) => p.state);
 }
 
 /** `name` (`owner/repo`) as `repos` spells it, matched case-blind, or undefined. */
@@ -323,7 +346,7 @@ export const UNREAD_FOR = 60 * 60_000;
  * when that search does not find it.
  */
 async function viewKnown(cwd, { url, repo, state }, checks) {
-  const fields = checks && state === 'OPEN' ? [...BRANCH_FIELDS, 'statusCheckRollup'] : BRANCH_FIELDS;
+  const fields = checks && state === 'OPEN' ? [...BRANCH_FIELDS, ...CHECK_FIELDS] : BRANCH_FIELDS;
   const p = headSide({ ...JSON.parse(await gh(['pr', 'view', url, '--json', fields.join(',')], { cwd })), repo });
   return 'statusCheckRollup' in p ? withChecks(p) : p;
 }
@@ -503,8 +526,13 @@ export function pickPr(list, { head, chosen, shown, repos = [] } = {}) {
  * A `gh pr view` answer with its checks summarised. prHeads and loadPr both go
  * through this, so the Checks tab gets one shape whichever of them the poll
  * read the checks from.
+ *
+ * `mergeable` goes in only for an open pull request: a merged or closed one
+ * answers UNKNOWN for good (#226, merged, 2026-12-04), which would be a row
+ * that says `checking` and never stops.
  */
-const withChecks = ({ statusCheckRollup, ...rest }) => ({ ...rest, checks: rollup(statusCheckRollup) });
+const withChecks = ({ statusCheckRollup, mergeable, ...rest }) =>
+  ({ ...rest, checks: rollup(statusCheckRollup, rest.state === 'OPEN' ? mergeable : undefined) });
 
 /**
  * A description with LF line endings. One saved from github.com's editor comes
@@ -796,6 +824,29 @@ const state = (c) => {
 };
 
 /**
+ * The one row of the Checks tab that is not CI: whether the branch merges into
+ * its base, from GitHub's `mergeable`. It is a check and not a badge in the
+ * pane's head because a conflict is a coding agent's quick fix: worth a red
+ * mark on a tab, as one more thing between this pull request and done, and no
+ * more. It goes first, being about the pull request and not a run, and has no
+ * link, since there is no run to read.
+ *
+ * `word` is what the row says in place of `failed` or `pending`, which would
+ * read as a check that ran. UNKNOWN is GitHub not having worked it out yet --
+ * it does so when asked, after a push to either branch -- so the next poll
+ * usually has the answer; a value not listed here is shown the same way.
+ *
+ * `mergeable` and not `mergeStateStatus`, which the PRs tab reads (MERGE_WORD):
+ * that one also says draft, blocked and checks not passing, and here only
+ * conflicts are the question. A draft still answers (#211, 2026-12-04).
+ */
+const MERGES = {
+  MERGEABLE: { state: 'pass' },
+  CONFLICTING: { state: 'fail', word: 'conflicts' },
+  UNKNOWN: { state: 'pend', word: 'checking' },
+};
+
+/**
  * The checks, as counts for the tab label plus one row each for the tab body.
  *
  * A CheckRun and a StatusContext are different shapes for the same thing -- a
@@ -807,21 +858,28 @@ const state = (c) => {
  * said, on any repo opened with `prcoder <pr-url>`, so it is held to the rule
  * target() in public/pr.js holds description links to: http(s) or nothing. A
  * `javascript:` URL would otherwise be a live href in the page holding /pty.
+ *
+ * Given GitHub's `mergeable`, which withChecks passes on only for an open pull
+ * request, the Mergeable row (MERGES) leads the list and is counted with the
+ * rest.
  */
 const web = (url) => (/^https?:\/\//.test(url ?? '') ? url : null);
 
-export function rollup(checks) {
+export function rollup(checks, mergeable) {
   const counts = { passed: 0, failed: 0, pending: 0 };
+  const count = (s) => { counts[{ pass: 'passed', fail: 'failed', pend: 'pending' }[s]]++; };
   const list = (checks ?? []).map((c) => {
     const s = state(c);
-    counts[{ pass: 'passed', fail: 'failed', pend: 'pending' }[s]]++;
+    count(s);
     return {
       name: [c.workflowName, c.name ?? c.context].filter(Boolean).join(' / '),
       state: s,
       url: web(c.detailsUrl ?? c.targetUrl),
     };
   });
-  return { ...counts, list };
+  const merges = mergeable ? MERGES[mergeable] ?? MERGES.UNKNOWN : null;
+  if (merges) count(merges.state);
+  return { ...counts, list: merges ? [{ name: 'Mergeable', url: null, ...merges }, ...list] : list };
 }
 
 /**
@@ -1191,18 +1249,20 @@ export async function repoPulls(cwd, owner, repo) {
   return { milestones: await strayCounts(cwd, owner, repo, milestones), pulls, total, listed: pulls.length };
 }
 
-// Not MILESTONES_QUERY, which asks for each milestone's counts: the picker
-// shows none. By due date, so that past the last page what is missing is the
-// milestones due furthest off. GitHub puts the undated ones first on this order
-// (gaurav/prcoder's own, 2026-11-10), so a bucket like Critical is never cut.
+// Not MILESTONES_QUERY, which has no order. By due date, so that past the last
+// page what is missing is the milestones due furthest off. GitHub puts the
+// undated ones first on this order (gaurav/prcoder's own, 2026-11-10), so a
+// bucket like Critical is never cut. The counts are for the pie on the PR
+// pane's milestone line, which is drawn before the viewer has read anything.
 const PICKER_MILESTONES_QUERY = `query($owner:String!,$repo:String!,$after:String){
   repository(owner:$owner,name:$repo){
     milestones(first:100,after:$after,states:OPEN,orderBy:{field:DUE_DATE,direction:ASC}){
-      pageInfo{ hasNextPage endCursor } nodes{ number title dueOn } } } }`;
+      pageInfo{ hasNextPage endCursor } nodes{ number title dueOn ${MILESTONE_COUNTS} } } } }`;
 
 /**
  * The repository's open milestones, for the PR pane's milestone picker:
- * `[{ number, title, dueOn }]` (milestoneOf), undated then soonest due -- the
+ * `[{ number, title, dueOn, counts }]` (milestoneOf, and countsOf's
+ * MILESTONE_COUNTS or null), undated then soonest due -- the
  * page ranks them again. Every one, to openMilestones' five pages of a hundred, as
  * the queue's listings do: it took the first fifty in GitHub's own order at
  * first, which could leave out the one due soonest on a repository with more,
@@ -1220,7 +1280,113 @@ export async function repoMilestones(cwd, owner, repo) {
     if (!pageInfo?.hasNextPage || !pageInfo.endCursor) break;
     after = pageInfo.endCursor;
   }
-  return nodes.map(milestoneOf);
+  return nodes.map((m) => ({ ...milestoneOf(m), counts: countsOf(m) }));
+}
+
+// What the milestone viewer reads of a pull request and of an issue: enough
+// to order them and to choose one by, and no bodies. The pull request's fields
+// are a subset of PULLS_QUERY's under the same names, so pullRow maps both.
+const VIEW_PULL = 'number title url isDraft isCrossRepository headRefName baseRefName createdAt updatedAt author{ login } '
+  + 'additions deletions changedFiles mergeStateStatus reviewDecision labels(first:20){ nodes{ name } }';
+const VIEW_ISSUE = 'number title url createdAt updatedAt labels(first:20){ nodes{ name } } '
+  + 'closedByPullRequestsReferences(first:5){ nodes{ number url isDraft state } }';
+
+/**
+ * One milestone's open issues, its open pull requests, or both -- whichever
+ * still has a page to read, each by its own cursor. The pull requests take no
+ * `orderBy`: Milestone.pullRequests answered "Something went wrong while
+ * executing your query" to `orderBy:{field:UPDATED_AT,direction:DESC}` on
+ * gaurav/prcoder on 2026-11-15, where Milestone.issues took the same argument
+ * and the same connection without it answered. The page orders the rows
+ * itself, so the order only decides which are left out past the last page.
+ */
+const milestoneQuery = (issues, pulls) => `query($owner:String!,$repo:String!,$n:Int!${issues ? ',$ia:String' : ''}${pulls ? ',$pa:String' : ''}){
+  repository(owner:$owner,name:$repo){ milestone(number:$n){ number title dueOn description state ${MILESTONE_COUNTS}${
+  issues ? `
+    issues(first:100,after:$ia,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){ totalCount pageInfo{ hasNextPage endCursor } nodes{ ${VIEW_ISSUE} } }` : ''}${
+  pulls ? `
+    pullRequests(first:100,after:$pa,states:OPEN){ totalCount pageInfo{ hasNextPage endCursor } nodes{ ${VIEW_PULL} } }` : ''} } } }`;
+
+// What is open on no milestone, issues and pull requests in one list, which
+// only the search has: Repository.pullRequests cannot be asked for the ones
+// without a milestone. Read against gaurav/prcoder on 2026-11-15.
+const UNMILESTONED_QUERY = `query($q:String!,$after:String){
+  search(query:$q,type:ISSUE,first:100,after:$after){ issueCount pageInfo{ hasNextPage endCursor }
+    nodes{ __typename ... on Issue{ ${VIEW_ISSUE} } ... on PullRequest{ ${VIEW_PULL} } } } }`;
+
+/** An issue as the milestone viewer draws one; `pulls` is the open pull requests that close it. */
+const viewIssue = (i) => ({
+  number: i.number, title: printable(i.title ?? '').trim() || `#${i.number}`, url: i.url,
+  createdAt: i.createdAt ?? null, updatedAt: i.updatedAt ?? null,
+  labels: (i.labels?.nodes ?? []).map((l) => printable(l.name ?? '').trim()).filter(Boolean),
+  pulls: (i.closedByPullRequestsReferences?.nodes ?? []).filter((p) => p?.state === 'OPEN')
+    .map((p) => ({ number: p.number, url: p.url ?? null, isDraft: !!p.isDraft })),
+});
+
+// ponytail: five pages of a hundred of each kind; `listed` under `total` says so.
+const VIEW_PAGES = 5;
+
+/**
+ * What is open on one milestone, for the PR pane's milestone viewer:
+ * `{ milestone, pulls, issues, total, listed }`. `milestone` is as the
+ * listings have one (milestoneRow, with its counts), or null for `number`
+ * null, which reads what is open on no milestone instead. `pulls` are pullRow's
+ * rows without the fields that take a body or the files -- `lead` and `body`
+ * empty, `closes` empty, `viewed` of nothing -- and `issues` are viewIssue's.
+ * `total` is how many are open there and `listed` how many came, issues and
+ * pull requests together.
+ *
+ * A milestone is one call, or one per further page of whichever kind has more
+ * than a hundred; no milestone is the search, a hundred to a page of both
+ * kinds mixed. Owner and repo go as variables on a milestone (-f, the prFiles
+ * note) and the number as an Int (-F). The search has no variables for them --
+ * they are words in its query, itself a variable -- so a name that could not
+ * be a GitHub owner or repository is refused before it gets there. Throws when
+ * gh does, and for a milestone GitHub does not have.
+ */
+export async function milestoneItems(cwd, owner, repo, number) {
+  const pulls = [];
+  const issues = [];
+  if (number == null) {
+    if (!/^[\w.-]+$/.test(owner) || !/^[\w.-]+$/.test(repo)) throw new Error(`${owner}/${repo} is not a repository's name`);
+    let total = 0;
+    let after = null;
+    for (let page = 0; page < VIEW_PAGES; page++) {
+      const args = ['api', 'graphql', '-f', `query=${UNMILESTONED_QUERY}`, '-f', `q=repo:${owner}/${repo} is:open no:milestone sort:updated-desc`];
+      if (after) args.push('-f', `after=${after}`);
+      const { search } = JSON.parse(await gh(args, { cwd })).data;
+      total = search.issueCount;
+      for (const { __typename: kind, ...node } of search.nodes.filter(Boolean)) {
+        if (kind === 'PullRequest') pulls.push(pullRow(node));
+        else if (kind === 'Issue') issues.push(viewIssue(node));
+      }
+      after = search.pageInfo?.hasNextPage ? search.pageInfo.endCursor : null;
+      if (!after) break;
+    }
+    return { milestone: null, pulls, issues, total, listed: pulls.length + issues.length };
+  }
+  let milestone = null;
+  let total = 0;
+  // Each kind's cursor: undefined until its first page, null once it has no more.
+  const at = { issues: undefined, pulls: undefined };
+  for (let page = 0; page < VIEW_PAGES && (at.issues !== null || at.pulls !== null); page++) {
+    const args = ['api', 'graphql', '-f', `query=${milestoneQuery(at.issues !== null, at.pulls !== null)}`,
+      '-f', `owner=${owner}`, '-f', `repo=${repo}`, '-F', `n=${Number(number)}`];
+    if (at.issues) args.push('-f', `ia=${at.issues}`);
+    if (at.pulls) args.push('-f', `pa=${at.pulls}`);
+    const m = JSON.parse(await gh(args, { cwd })).data?.repository?.milestone;
+    if (!m) throw new Error(`${owner}/${repo} has no milestone #${number}`);
+    if (!milestone) {
+      milestone = milestoneRow(m, printable(m.description ?? '').trim());
+      total = (m.issues?.totalCount ?? 0) + (m.pullRequests?.totalCount ?? 0);
+    }
+    issues.push(...(m.issues?.nodes ?? []).map(viewIssue));
+    pulls.push(...(m.pullRequests?.nodes ?? []).map(pullRow));
+    const next = (c) => (c?.pageInfo?.hasNextPage && c.pageInfo.endCursor ? c.pageInfo.endCursor : null);
+    at.issues = next(m.issues);
+    at.pulls = next(m.pullRequests);
+  }
+  return { milestone, pulls, issues, total, listed: pulls.length + issues.length };
 }
 
 /**

@@ -15,7 +15,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { WebSocket } from 'ws';
-import { server, sessionArgs, startedWith, missingVendor, keepPr, issueMove, pullMove, pickerMove, switchTarget, queuedRun } from '../server.js';
+import { server, sessionArgs, startedWith, missingVendor, keepPr, issueMove, pullMove, pickerMove, switchTarget, queuedRun, milestoneView, forgetMilestoneViews } from '../server.js';
+import { ghCalls, unix } from './stub-gh.js';
 import { grammars } from '../public/diff.js';
 import { VERSION } from '../cli.js';
 
@@ -30,7 +31,7 @@ after(() => new Promise((res) => server.close(res)));
 // What a second prcoder asks the holder of its port. Answering from cache is
 // the contract: a probe that waited on gh would time out and the busy-port note
 // would name the wrong thing.
-// The History tab's two switches are cleared first: either one exported in
+// History's two switches are cleared first: either one exported in
 // the shell that runs the suite (CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
 // Code's documented privacy switch) would answer `history: false`.
 test('/api/whoami answers from cache, before any poll has run', async () => {
@@ -42,7 +43,7 @@ test('/api/whoami answers from cache, before any poll has run', async () => {
     assert.equal(res.status, 200);
     assert.equal(res.headers.get('content-type'), 'application/json');
     assert.deepEqual(await res.json(), {
-      prcoder: true, version: VERSION, repo: process.cwd(), top: process.cwd(), branch: null, nameWithOwner: null,
+      prcoder: true, version: VERSION, repo: process.cwd(), top: process.cwd(), branch: null, pr: null, nameWithOwner: null,
       started: { model: '', effort: '' }, history: true, tabs: 0,
     });
     process.env.PRCODER_NO_HISTORY = '1';
@@ -79,6 +80,12 @@ test('/api/history reads Claude Code\'s file for this working copy, and says whe
     // A limit that is not a count is the default, not an error.
     assert.equal((await post({ limit: 'all' })).prompts.length, 2);
     assert.equal((await post({ limit: -4 })).prompts.length, 2);
+    // The version held is still the one: no prompts come back. One that is
+    // not, or not a string, gets the whole listing.
+    assert.deepEqual(Object.keys(await post({ have: h.version })).sort(), ['enabled', 'read', 'unchanged', 'version']);
+    assert.equal((await post({ have: h.version })).unchanged, true);
+    assert.equal((await post({ have: 'stale' })).prompts.length, 2);
+    assert.equal((await post({ have: 7 })).prompts.length, 2);
     // Claude Code's own switch off: the child writes nothing, so the tab is hidden.
     process.env.CLAUDE_CODE_SKIP_PROMPT_HISTORY = '1';
     assert.deepEqual(await post({}), { enabled: false });
@@ -369,12 +376,15 @@ test('a switch by number is refused before gh unless it is a positive integer', 
 // JSON rather than text, so anything but a positive integer or null is
 // refused before the pull request is looked at.
 test('a milestone is refused before gh unless it is a number or none', async () => {
-  for (const number of ['4', 0, -1, 1.5, 'null', true, undefined]) {
-    const res = await fetch(`${base}/api/pr/milestone`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'x', number }),
-    });
-    assert.equal(res.status, 500);
-    assert.deepEqual(await res.json(), { error: `not a milestone number: ${JSON.stringify(number)}` });
+  // The move, and the viewer's read of one, which reaches -F the same way.
+  for (const route of ['/api/pr/milestone', '/api/milestone']) {
+    for (const number of ['4', 0, -1, 1.5, 'null', true, undefined]) {
+      const res = await fetch(`${base}${route}`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: 'x', number }),
+      });
+      assert.equal(res.status, 500, route);
+      assert.deepEqual(await res.json(), { error: `not a milestone number: ${JSON.stringify(number)}` });
+    }
   }
 });
 
@@ -391,6 +401,57 @@ test('a picker pick is refused unless it is none, the pull request\'s own, or on
   assert.throws(() => pickerMove(listed, pr, 7), { message: '#7 is not an open milestone the picker listed' });
   assert.throws(() => pickerMove(listed, { milestone: null }, 9), { message: '#9 is not an open milestone the picker listed' });
   assert.throws(() => pickerMove(null, { milestone: null }, 4), { message: '#4 is not an open milestone the picker listed' });
+});
+
+// The viewer's read of a milestone is kept, so looking from one to the next
+// and back is not a call to GitHub each time; a fresh read is one, and a move
+// forgets what was read of that repository's milestones, and of no other's.
+// The route itself needs a pull request behind a stub gh, which is #54.
+test('a milestone read for the viewer is kept until a fresh one is asked for or a move forgets it', { skip: unix }, async () => {
+  const n = (totalCount) => ({ totalCount });
+  const answer = { data: { repository: { milestone: { number: 4, title: 'Needed soon', dueOn: null, description: '', state: 'OPEN',
+    openPulls: n(0), mergedPulls: n(1), closedPulls: n(0), openIssues: n(0), closedIssues: n(0),
+    issues: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+    pullRequests: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } } };
+  const { out, calls } = await ghCalls(`cat <<'JSON'\n${JSON.stringify(answer)}\nJSON`, async () => {
+    const first = await milestoneView('o', 'kept', 4, false);
+    const again = await milestoneView('o', 'kept', 4, false);
+    const other = await milestoneView('o', 'elsewhere', 4, false);
+    const fresh = await milestoneView('o', 'kept', 4, true);
+    forgetMilestoneViews('o', 'kept');
+    const after = await milestoneView('o', 'kept', 4, false);
+    const stays = await milestoneView('o', 'elsewhere', 4, false);
+    return { first, again, other, fresh, after, stays };
+  });
+  assert.equal(out.again, out.first, 'the second look is the first read');
+  assert.notEqual(out.fresh, out.first, 'a fresh one is another');
+  assert.notEqual(out.after, out.fresh, 'and so is the read after a move');
+  assert.equal(out.stays, out.other, 'another repository\'s is not forgotten');
+  assert.equal(calls.length, 4, 'four reads: one per repository, the fresh one, and the one after the move');
+  assert.deepEqual([out.first.repo, out.first.number, out.first.milestone.title, typeof out.first.read], ['o/kept', 4, 'Needed soon', 'number']);
+});
+
+// A read under way when a move forgets the repository's milestones may have
+// been read before the move: it answers the ask it was for, but is not kept,
+// or every look for the next few minutes would be from before the move.
+test('a milestone read that a move overtakes is answered but not kept', { skip: unix }, async () => {
+  const n = (totalCount) => ({ totalCount });
+  const answer = { data: { repository: { milestone: { number: 4, title: 'Needed soon', dueOn: null, description: '', state: 'OPEN',
+    openPulls: n(0), mergedPulls: n(0), closedPulls: n(0), openIssues: n(0), closedIssues: n(0),
+    issues: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+    pullRequests: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } } } };
+  const { out, calls } = await ghCalls(`cat <<'JSON'\n${JSON.stringify(answer)}\nJSON`, async () => {
+    const reading = milestoneView('o', 'overtaken', 4, true);
+    forgetMilestoneViews('o', 'overtaken');
+    const before = await reading;
+    const after = await milestoneView('o', 'overtaken', 4, false);
+    const kept = await milestoneView('o', 'overtaken', 4, false);
+    return { before, after, kept };
+  });
+  assert.equal(out.before.milestone.title, 'Needed soon', 'the read still answers');
+  assert.notEqual(out.after, out.before, 'the look after the move is a read of its own');
+  assert.equal(out.kept, out.after, 'which is kept, as it began after the move');
+  assert.equal(calls.length, 2);
 });
 
 test('a choice is refused unless the last poll listed it for the branch', async () => {

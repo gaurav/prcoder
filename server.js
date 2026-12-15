@@ -11,13 +11,13 @@ import { fileURLToPath } from 'node:url';
 import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
-import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone } from './github.js';
-import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
+import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
+import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
 import { readHistory } from './history.js';
-import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree } from './cli.js';
+import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
 import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
@@ -76,14 +76,14 @@ const repoFacts = async () => (info ??= await repoInfo(repo));
 // opened a browser or fell off a --port pin it was never given.
 let pinnedPort = Number(process.env.PRCODER_PORT) || 0;
 let noOpen = !!process.env.PRCODER_NO_OPEN;
-// --no-history, or PRCODER_NO_HISTORY: the History tab off. The agent's name
+// --no-history, or PRCODER_NO_HISTORY: History off. The agent's name
 // is held with it, from --agent in main (cli.js, AGENTS): the history prcoder
 // reads is Claude Code's own file (history.js), so another agent has none to
 // show. PRCODER_AGENT_BIN does not change it: that names the named agent's
 // executable -- a wrapper, or the drivers' stub -- not another agent.
 let noHistory = false;
 let agent = 'claude';
-// Whether the History tab is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
+// Whether History is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
 // Code's own switch: set in the environment the `claude` child inherits, it
 // writes no history, so the tab would show the prompts from before it was set
 // and nothing after -- better hidden than half there. Both variables are read
@@ -348,17 +348,18 @@ const repaint = () => term.status(last
  * the lock -- so it does not hold up the poll, saves and ticks behind it. The
  * Issues tab's listing is the same and much longer: up to five pages of a
  * hundred issues with their bodies, on every visit to the tab. The PR pane's
- * list of milestones to pick from is the same and short. The PRs
+ * list of milestones to pick from is the same and short, and so is the
+ * milestone viewer's read of one milestone. The PRs
  * tab's listing is seconds long on a repository with many open;
  * what it writes, `.prcoder/pulls.json`, is its own file, replaced whole by
  * a rename (writePulls), and its fresh reads queue among themselves
- * (freshPulls) rather than behind everything else. The History tab's read
+ * (freshPulls) rather than behind everything else. The History column's read
  * touches neither git nor `.prcoder/`: Claude Code's own files, read only.
  * The worktree line's list is one local git call that writes nothing, and a
  * probe of each other working copy's prcoder, which can take its two seconds
  * over a port that never answers -- two seconds the poll should not wait out.
  */
-const UNLOCKED = new Set(['GET /api/whoami', 'GET /api/status', 'POST /api/queue/ref', 'GET /api/issues', 'POST /api/milestones', 'POST /api/pulls', 'POST /api/history', 'GET /api/worktrees']);
+const UNLOCKED = new Set(['GET /api/whoami', 'GET /api/status', 'POST /api/queue/ref', 'GET /api/issues', 'POST /api/milestones', 'POST /api/milestone', 'POST /api/pulls', 'POST /api/history', 'GET /api/worktrees']);
 
 /**
  * Status polls that arrive while one is still waiting for the lock share it:
@@ -385,12 +386,13 @@ let listing = null;
 let pulls = null;
 let pullsFromGitHub = null;
 
-// What the PR pane's milestone picker was last offered, by repository
+// What the milestone viewer's picker was last offered, by repository
 // (`owner/name`): `{ at, list }`, with `at` when it was read from GitHub. A
 // page load or a move to another repository is answered from here while it is
 // younger than PICKER_LIST_FOR, so each one is not a gh call of its own; the
-// picker asks for a fresh read as the pointer or the focus reaches it. And a
-// pick is held to it (pickerMove), as the tabs' moves are to their listings.
+// page asks for a fresh read as the pointer or the focus reaches the milestone
+// line, or the picker opens. And a move is held to it (pickerMove), as the
+// tabs' moves are to their listings.
 const pickerLists = new Map();
 const PICKER_LIST_FOR = 5 * 60_000;
 
@@ -402,8 +404,44 @@ async function pickerList(owner, name, fresh) {
   return list;
 }
 
+// What the milestone viewer was last shown of one milestone, by repository
+// and number (`owner/name#4`, `owner/name#none` for what is on no milestone):
+// `{ at, view }`. Kept as long as the picker's list is, so that looking from
+// one milestone to the next and back is not a GitHub call each time; the
+// viewer asks for a fresh one when it opens, and a move drops the repository's
+// (forgetMilestoneViews). Both are exported for test/api.test.js.
+//
+// `milestoneForgets` counts each repository's forgets, so that a read under
+// way across a move is answered but not kept: it may have been read before the
+// move, and kept it would be every non-fresh answer for the next few minutes.
+const milestoneViews = new Map();
+const milestoneForgets = new Map();
+
+export async function milestoneView(owner, name, number, fresh) {
+  const key = `${owner}/${name}#${number ?? 'none'}`;
+  const held = milestoneViews.get(key);
+  if (!fresh && held && Date.now() - held.at < PICKER_LIST_FOR) return held.view;
+  const forgets = milestoneForgets.get(`${owner}/${name}`) ?? 0;
+  const view = { repo: `${owner}/${name}`, number, read: Date.now(), ...await milestoneItems(repo, owner, name, number) };
+  if ((milestoneForgets.get(`${owner}/${name}`) ?? 0) === forgets) milestoneViews.set(key, { at: view.read, view });
+  return view;
+}
+
+/** A move changes two of a repository's milestones by one each, so what was read of any of them goes. */
+export function forgetMilestoneViews(owner, name) {
+  milestoneForgets.set(`${owner}/${name}`, (milestoneForgets.get(`${owner}/${name}`) ?? 0) + 1);
+  for (const key of milestoneViews.keys()) if (key.startsWith(`${owner}/${name}#`)) milestoneViews.delete(key);
+}
+
+/** A milestone from the page, for gh's -F, which converts by shape: a positive integer or null, and nothing else. */
+const milestoneNumber = (number) => {
+  if (number !== null && !(Number.isInteger(number) && number > 0)) throw new Error(`not a milestone number: ${JSON.stringify(number)}`);
+  return number;
+};
+
 /**
- * What /api/pr/milestone may put the pull request `pr` on: `number` if it is
+ * What /api/pr/milestone may put the pull request `pr` on, and what
+ * /api/milestone may show beside it: `number` if it is
  * null, the milestone the pull request is already on, or one of `listed`, the
  * open milestones the picker was offered for its repository. Anything else --
  * a closed milestone, one the picker never showed, a number from a stale tab
@@ -500,27 +538,35 @@ const routes = {
   // `started` is what the exit bar fills its fields with: the model and effort
   // given after -- on prcoder's command line, so starting the agent again offers
   // what it was started with rather than a blank nobody remembers the meaning of.
-  // `history` is whether the History tab is there to draw (historyOn).
+  // `history` is whether the History column is there to draw (historyOn).
   // `tabs` is how many tabs are connected, each one a coding agent session:
   // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
   // with none open is likely forgotten (worktrees.js).
-  'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null,
+  // `pr` is the number of the pull request on screen, so a start refused for
+  // this one (runningHere, in another prcoder) can say which it is.
+  'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null, pr: last?.pr?.number ?? null,
     nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
 
   /**
-   * The History tab: what was sent to the coding agent from this working copy,
-   * read from Claude Code's own history file (readHistory) -- never written,
-   * and nothing of the pastes. `limit` is how many of the newest, for a
-   * caller that wants only those; the page reads the whole listing once, on
-   * opening, and draws both the tab and the Claude pane's last-prompt notice
-   * from it.
-   * `{ enabled: false }` with the tab off, so the page can tell "nothing yet"
+   * The History column: what was sent to the coding agent from this working
+   * copy, read from Claude Code's own history file (readHistory) -- never
+   * written, and nothing of the pastes. `limit` is how many of the newest,
+   * for a caller that wants only those; the page reads the whole listing on
+   * opening, and draws both the column and the Claude pane's last-prompt
+   * notice from it.
+   * `have` is the `version` of the listing the caller already holds: when it
+   * is still the one, the answer is `unchanged` and carries no prompts, which
+   * is what lets the page ask every few seconds while the column is open.
+   * The file is looked at either way; only the answer is shorter.
+   * `{ enabled: false }` with History off, so the page can tell "nothing yet"
    * from "not read".
    */
-  'POST /api/history': async ({ limit } = {}) => {
+  'POST /api/history': async ({ limit, have } = {}) => {
     if (!historyOn()) return { enabled: false };
     const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 1000) : 1000;
-    return { enabled: true, ...await readHistory(repo, { limit: n }) };
+    const h = await readHistory(repo, { limit: n });
+    if (typeof have === 'string' && have === h.version) return { enabled: true, unchanged: true, version: h.version, read: h.read };
+    return { enabled: true, ...h };
   },
 
   'GET /api/prs': () => listPrs(repo),
@@ -608,6 +654,8 @@ const routes = {
     const { number, milestone, title } = issueMove(listing, body);
     const [owner, name] = (await repoFacts()).nameWithOwner.split('/');
     await setIssueMilestone(repo, { owner, repo: name, number }, milestone);
+    // As the viewer's own move does: what it read of the two milestones is out of date.
+    forgetMilestoneViews(owner, name);
     term.verbose(`put #${number} on ${title ? `milestone ${quote(title)}` : 'no milestone'}`);
     return { ok: true };
   },
@@ -649,6 +697,7 @@ const routes = {
     const { number, milestone, title } = pullMove(shown, body);
     const [owner, name] = (await repoFacts()).nameWithOwner.split('/');
     await setIssueMilestone(repo, { owner, repo: name, number }, milestone);
+    forgetMilestoneViews(owner, name);
     term.verbose(`put pull request #${number} on ${title ? `milestone ${quote(title)}` : 'no milestone'}`);
     return { ok: true };
   },
@@ -712,7 +761,10 @@ const routes = {
     // rather than trusting a sync verdict computed without a remote head.
     const pushed = !(await remoteBranchHead(repo, branch));
     if (pushed) await pushBranch(repo);
-    return { url: compareUrl(facts.nameWithOwner, facts.defaultBranch, branch, await originOwner(repo)), pushed };
+    // After the push, so a branch pushed just now is on origin for the walk.
+    const owner = await originOwner(repo);
+    const base = await compareBase(branch, facts, owner);
+    return { url: compareUrl(facts.nameWithOwner, base, branch, owner), pushed, base };
   },
 
   /**
@@ -764,10 +816,10 @@ const routes = {
 
   /**
    * The open milestones of the repository the pull request on screen is in,
-   * for the PR pane's milestone picker, with that repository as `repo` so the
-   * page can tell an answer about a pull request it has since left. The pull
-   * request's repository, not the clone's: a fork's pull request into its
-   * parent is on the parent's milestones. The list this process last read for
+   * for the milestone viewer's picker and the milestone line's pie, with that
+   * repository as `repo` so the page can tell an answer about a pull request
+   * it has since left. The pull request's repository, not the clone's: a
+   * fork's pull request into its parent is on the parent's milestones. The list this process last read for
    * that repository while it is fresh enough (pickerList), and GitHub's now
    * with `fresh`. Unlocked (UNLOCKED), as the Issues tab's listing is.
    */
@@ -777,10 +829,28 @@ const routes = {
   },
 
   /**
+   * What is open on milestone `number` in the repository of the pull request
+   * on screen, or on no milestone for null, for the PR pane's milestone
+   * viewer: milestoneItems' answer with `repo`, `number` and `read`, when it
+   * was read in ms, so the page can tell an answer about a milestone or a
+   * repository it has since left. `number` is held as a move is (pickerMove):
+   * none, the pull request's own, or one the picker was offered -- the viewer
+   * looks only where the picker points. The last read while it is fresh enough
+   * (milestoneView), and GitHub's now with `fresh`. Unlocked (UNLOCKED).
+   */
+  'POST /api/milestone': async ({ number, fresh = false } = {}) => {
+    milestoneNumber(number);
+    const cur = requirePr();
+    const { owner, repo: name } = parsePrUrl(cur.url);
+    const listed = pickerLists.get(`${owner}/${name}`)?.list ?? await pickerList(owner, name, true);
+    return milestoneView(owner, name, pickerMove(listed, cur, number), fresh === true);
+  },
+
+  /**
    * The pull request on screen put on milestone `number`, or taken off one for
-   * null, from the PR pane's picker. `url` is the pull request the page drew
-   * the picker for: a poll can have moved the pane to another since, and the
-   * pick was not about that one. `number` is held to the list the picker was
+   * null, from the milestone viewer's button. `url` is the pull request the page drew
+   * the button for: a poll can have moved the pane to another since, and the
+   * press was not about that one. `number` is held to the list the picker was
    * offered (pickerMove), read now if this process has none for the
    * repository -- a page left open across a restart. The answer is the
    * milestone GitHub now has, which the cached pull request takes too: the page
@@ -788,15 +858,15 @@ const routes = {
    * request again.
    */
   'POST /api/pr/milestone': async ({ url, number } = {}) => {
-    // Reaches gh's -F, which converts by shape (setIssueMilestone): a positive
-    // integer or null, and nothing else.
-    if (number !== null && !(Number.isInteger(number) && number > 0)) throw new Error(`not a milestone number: ${JSON.stringify(number)}`);
+    milestoneNumber(number);
     const cur = requirePr();
     if (url !== cur.url) throw new Error(`${url ?? '(nothing)'} is no longer the pull request on screen`);
     const where = parsePrUrl(cur.url);
     const listed = pickerLists.get(`${where.owner}/${where.repo}`)?.list ?? await pickerList(where.owner, where.repo, true);
     const milestone = await setIssueMilestone(repo, where, pickerMove(listed, cur, number));
     cur.milestone = milestone;
+    // The viewer's lists of where it was and where it is are both out of date.
+    forgetMilestoneViews(where.owner, where.repo);
     term.verbose(milestone ? `put PR #${cur.number} on ${quote(milestone.title)}` : `took PR #${cur.number} off its milestone`);
     return { milestone };
   },
@@ -1083,7 +1153,7 @@ const wss = new WebSocketServer({ server, path: '/pty' }).on('error', () => {}).
     cols: 80,
     rows: 24,
     cwd: repo,
-    env: { ...process.env, TERM: 'xterm-256color' },
+    env: agentEnv(process.env),
   });
 
   ptys.add(pty);
@@ -1193,7 +1263,7 @@ async function runningHere() {
   for (const { pid } of records.filter(({ pid }) => !alive(pid))) dropRunning(top, pid);
   const live = records.filter(({ pid }) => alive(pid));
   const starting = live.find(({ port }) => !port);
-  if (starting) return `another prcoder is starting in this working copy (pid ${starting.pid})`;
+  if (starting) return startingHere(starting.pid);
   // Not this one's own port, once it listens: the Switch asks too, and
   // would find itself.
   const own = server.listening ? server.address().port : null;
@@ -1204,7 +1274,22 @@ async function runningHere() {
   if (!found) return null;
   const { port, other } = found;
   const where = other.repo === repo ? 'this directory' : `this working copy (in ${other.repo})`;
-  return `another prcoder is running in ${where} (http://localhost:${port}${other.branch ? `, on ${other.branch}` : ''})`;
+  // The URL first, since it is what to do next: open that one. Its branch and
+  // pull request say which window it is; one from before whoami said `pr`
+  // has only the branch. `pr` only as a number: it is whatever answered on
+  // that port, and it goes to the terminal, where a string could carry
+  // escape sequences.
+  return `another prcoder is already running in ${where}, at http://localhost:${port}` +
+    `${other.branch ? ` on ${other.branch}` : ''}${Number.isInteger(other.pr) ? ` (#${other.pr})` : ''}; use that one, or quit it first`;
+}
+
+/**
+ * runningHere's and claim's answer for a prcoder in this working copy that
+ * has no port yet. It has no URL, so it is not "use that one" as a running
+ * one's answer is: that pointed at nothing.
+ */
+function startingHere(pid) {
+  return `another prcoder is starting in this working copy (pid ${pid}); wait for it and use that one, or quit it first`;
 }
 
 /**
@@ -1218,7 +1303,7 @@ async function runningHere() {
  */
 async function claim() {
   const holder = await claimStart(top).catch((e) => (term.debug(`start lock not taken: ${e.message}`), null));
-  if (holder) return `another prcoder is starting in this working copy (pid ${holder})`;
+  if (holder) return startingHere(holder);
   const busy = await runningHere();
   if (busy) {
     releaseStart(top);
@@ -1327,10 +1412,55 @@ async function openGithub() {
   const choice = await choiceFor(branch, repos);
   const found = await serial(() => findPrs(branch, facts, { has: (oids) => commitsKnown(oids, repo), checks: false, chosen: choice, fresh: true }));
   const url = pickPr(found, { head, chosen: choice, shown: pr?.url, repos })?.url;
+  const owner = await originOwner(repo);
   openBrowser(githubUrl({
     prUrl: url, nameWithOwner, defaultBranch, branch,
-    pushed: Boolean(await trackingHead(repo, branch)), owner: await originOwner(repo),
+    pushed: Boolean(await trackingHead(repo, branch)), owner,
+    base: url || !branch || branch === defaultBranch ? defaultBranch : await compareBase(branch, facts, owner),
   }));
+}
+
+/**
+ * What a new pull request from `branch` is compared against: the branch it is
+ * built on, as the Stack tab and the branch-only pane find it (branchesBelow,
+ * walking from HEAD), and the default branch when it was cut from that or git
+ * cannot say. Without it, a branch stacked on another (`--worktree <b> --base
+ * <ref>`) opened a pull request against the default branch, carrying every
+ * commit of the branch below.
+ *
+ * The open pull requests break the walk's ties, as they do for /api/below:
+ * the PRs tab's listing, or `.prcoder/pulls.json` of any age, since a head
+ * and base change rarely; none is git alone.
+ *
+ * The walk is a guess the Stack tab can afford and a pull request's base
+ * cannot, so each branch it found, nearest first, is held to whyNotBase in
+ * git.js -- built on by more than git's guess, not merged, still on origin --
+ * and the first that passes is the base. Going on past one that fails is what
+ * gets past a backup of this branch to the branch below both. None passing,
+ * or a walk or a check that fails, is the default branch, which is what a
+ * compare page was before.
+ *
+ * ponytail: origin only. The walk reads `refs/remotes/origin`, and the compare
+ * page is the base repository's, so in a clone of a fork (`owner` not the base
+ * repository's) a branch of the fork's would be a base GitHub cannot find:
+ * the default branch there, until #143.
+ */
+async function compareBase(branch, { nameWithOwner, defaultBranch }, owner) {
+  if (owner?.toLowerCase() !== nameWithOwner.split('/')[0].toLowerCase()) return defaultBranch;
+  try {
+    const listed = pulls ?? await readPulls(repo, nameWithOwner).catch(() => null);
+    const prs = (listed?.pulls ?? []).filter((p) => !p.isCrossRepository)
+      .map(({ headRefName, baseRefName }) => ({ headRefName, baseRefName }));
+    for (const name of (await branchesBelow(repo, branch, defaultBranch, { current: true, prs })).names) {
+      const why = await whyNotBase(repo, branch, name, await headStates(repo, nameWithOwner, name));
+      if (!why) return name;
+      term.verbose(`not comparing ${branch} against ${name}: ${why}`);
+    }
+    return defaultBranch;
+  } catch (e) {
+    term.debug(`compared against ${defaultBranch}, not the branch below ${branch}: ${e.message}`);
+    return defaultBranch;
+  }
 }
 
 // `t` and `f`: a terminal, or the file manager, on the repo. Detached like the
@@ -1644,7 +1774,8 @@ async function askToQuit(shown = null) {
  * failing) it is started all the same, from what git remembers, as a plain
  * `prcoder` would be, and the facts are left for repoFacts to read later.
  * Before, any gh failure ended the run, and worktreeFor's "as last fetched"
- * could not be reached. A new branch comes from the default branch of the
+ * could not be reached. A new branch comes from `--base` when it is given
+ * (`target.base`), and otherwise from the default branch of the
  * repository gh names, through the remote that names it (worktreeFor).
  */
 async function startInWorktree(target) {
@@ -1660,7 +1791,7 @@ async function startInWorktree(target) {
     // Case-blind, as the repositories are everywhere else: gh's spelling and a remote URL's can differ.
     const baseRemote = facts && Object.entries(facts.remotes).find(([r]) => r.toLowerCase() === facts.nameWithOwner.toLowerCase())?.[1];
     const found = p ? await worktreeForPr(repo, p, { dirFor, repos: facts.repos })
-      : await worktreeFor(repo, target.branch, { dirFor, defaultBranch: facts?.defaultBranch, baseRemote: baseRemote ?? 'origin' });
+      : await worktreeFor(repo, target.branch, { dirFor, defaultBranch: facts?.defaultBranch, baseRemote: baseRemote ?? 'origin', base: target.base });
     console.log(found.said);
     process.chdir(found.path);
     repo = process.cwd();

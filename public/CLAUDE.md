@@ -1,6 +1,6 @@
 # public/ -- the page
 
-## Eight files here are the server's as well
+## Nine files here are the server's as well
 
 The server imports six files from here, and with them everything they import.
 `cli.js` imports `pr.js` for the status block (`syncPhrase` and the PR's
@@ -19,17 +19,17 @@ cannot drift apart. `server.js` imports `QUIT_CODE` from `ui.js`, the close
 code that tells every tab prcoder is quitting. `github.js` imports
 `filesProgress` from `filelist.js`, so a row on the PRs tab counts
 viewed files by the same rule as the Files tab. Through those six come
-`folds.js` and `picker.js`, which `pr.js` builds its switcher and milestone
-line with.
+`folds.js`, `picker.js` and `milestone.js`, which `pr.js` builds its switcher,
+its worktree line and its milestone viewer with.
 
-So all eight have to load in Node, and none of them may touch the DOM at
+So all nine have to load in Node, and none of them may touch the DOM at
 module scope. A `document.querySelector` beside the imports is ordinary in a
 browser file, but here it stops the *server* from starting, with a stack
 trace naming a file under `public/` and nothing about why the server was
 reading it. Put DOM work inside a function, the way `el()` in `diff.js` does.
 A syntax error in any of them breaks the server the same way; `node --check
 public/*.js` catches it, and `test/api.test.js` loads every one of them by
-importing the server. A new import in any of the eight adds to the list.
+importing the server. A new import in any of the nine adds to the list.
 
 ## The building blocks are in `ui.js`
 
@@ -40,16 +40,19 @@ pane to get a button.
 
 ## A choice that acts at once is a `picker`, not a `<select>`
 
-`picker()` in `picker.js` is the PR pane's switcher, its milestone line and
-its worktree line: a
+`picker()` in `picker.js` is the PR pane's switcher, its worktree line, the
+milestone viewer's choice of milestone and the PRs tab's milestone chips: a
 button that opens a searchable list, where only Enter or a click in the open
 list picks. A native `<select>` acts on `change`, and a closed one changes on
 a bare arrow (Linux and Windows) or a letter (everywhere), so one whose change
 is a checkout or a write to GitHub does that for a key on its way to the
 terminal (#188). A `<select>` is still right where a change only redraws (the
 PRs tab's sort and grouping) or where a button beside it does the writing
-(the queue rows' milestone and **Move**). Call `picker()` on every redraw: it
-keeps its list by id, on `<body>`, so the redraw does not shut it.
+(an opened issue row's milestone and **Move**). Call `picker()` on every redraw: it
+keeps its list by id, on `<body>`, so the redraw does not shut it. That list
+is never removed, so rows that each need one share a picker: the row pressed
+last calls `picker()`, and the others draw `pickerFace()`, the same button
+with nothing behind it (`pullMilestone` in `queue.js`).
 
 ## Keyboard shortcuts go through `keys.js`
 
@@ -61,15 +64,22 @@ nothing fires behind a modal dialog such as the shortcut sheet. The
 terminal is typing too, except that a binding's `terminal()` says when the
 key would do something there -- a file open, files to step through -- and
 then it fires from the terminal and the agent does not get the key; when it
-says no, the agent does. Every binding in the table has one, and a new one
+says no, the agent does. On a Mac the agent also gets a key that types an
+ASCII symbol with Option on the reader's layout (an Italian Mac's [), whatever
+`terminal()` says; a Latin letter is still the shortcut's, and so, in Chromium,
+is a symbol the key types without Option too (a Greek Mac's /). Every binding in the table has one, and a new one
 should: the loop the keys serve ends in the terminal. A keydown listener
 beside the thing it drives would have to repeat all of this. Each binding
-carries a `label`, which is its row on the shortcut sheet (Alt+/): the sheet
+carries a `label`, which is its row on the shortcut sheet (Alt+/), and, where it
+presses a control on screen, `at`, that control's selector, which shows the key
+on it while Alt is held. The sheet
 is built from the table, so a key is never listed that the page lacks, and
 the browser suite reads the table in `docs/Panes.md` and fails unless the
 sheet lists the same keys in the same order. Add a row there with the
 binding, and argue the letter in the comment above the table (what each one steers round: browser tab switching, Firefox's menu
-letters, a Mac's dead keys, Claude Code's own Alt bindings).
+letters, a Mac's dead keys, Claude Code's own Alt bindings). `docs/Keys.md` is the map of
+every Alt key and what holds it: read it before choosing a key, and fill in the
+key's row, which `test/keys.test.js` checks against the table.
 
 The one exception is a key that only means something while typing, which
 `bindKeys` would never fire: Alt+Shift+↑ / ↓ in the queue's input, which

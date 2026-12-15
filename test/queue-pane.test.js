@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stackOrder } from '../public/pr.js';
-import { TABS, counts, forClaude, refLabel, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS, fromTerminal } from '../public/items.js';
+import { TABS, counts, forClaude, refLabel, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS } from '../public/items.js';
 import { stripFor, sourcesFor } from '../public/queue.js';
 
 const item = (over = {}) => ({ text: 't', done: false, issue: null, deleted: false, ...over });
@@ -78,12 +78,13 @@ test('source tabs sit after Local, and only the available ones are drawn', () =>
 });
 
 // PRs first, since picking the next pull request is what the queue is most
-// often opened for; PR #N only with one on screen; History only with a file.
-test('the source tabs come as PRs, Issues, PR #N, History, each when it exists', () => {
-  assert.deepEqual(sourcesFor({ number: 12 }, true), ['pulls', 'issues', 'pr', 'history']);
-  assert.deepEqual(sourcesFor(null, true), ['pulls', 'issues', 'history']);
-  assert.deepEqual(sourcesFor({ number: 12 }, false), ['pulls', 'issues', 'pr']);
-  assert.deepEqual(stripFor([], 'local', sourcesFor(null, false)).strip, ['local', 'pulls', 'issues', 'done']);
+// often opened for; PR #N only with one on screen. History is never one of
+// them: it is the column beside the strip.
+test('the source tabs come as PRs, Issues, PR #N, each when it exists', () => {
+  assert.deepEqual(sourcesFor({ number: 12 }), ['pulls', 'issues', 'pr']);
+  assert.deepEqual(sourcesFor(null), ['pulls', 'issues']);
+  assert.equal(stripFor([], 'history', sourcesFor(null)).tab, 'local', 'a tab that no longer exists is Local');
+  assert.deepEqual(stripFor([], 'local', sourcesFor(null)).strip, ['local', 'pulls', 'issues', 'done']);
 });
 
 // Restoring the last tombstone empties Deleted while you are standing on it.
@@ -231,12 +232,16 @@ test('a milestone is due some time ago or in some time, with its date in full on
   // already the 20th in Auckland.
   const now = new Date(2026, 9, 19, 12).getTime();
   assert.deepEqual(dueLabel('2026-10-14T00:00:00Z', now), { className: 'due overdue', textContent: 'due 5 days ago', title: 'Wednesday, October 14, 2026' });
-  assert.deepEqual(dueLabel('2026-11-03T00:00:00Z', now), { className: 'due', textContent: 'due in 15 days', title: 'Tuesday, November 3, 2026' });
+  assert.deepEqual(dueLabel('2026-11-03T00:00:00Z', now), { className: 'due far', textContent: 'due in 15 days', title: 'Tuesday, November 3, 2026' });
   assert.equal(dueLabel('2026-10-22T00:00:00Z', now).className, 'due soon');
   // Soon is by the day, like the rest: six days off is, seven is not, and a
   // day is soon or not whatever hour of it the zone it was set in sends.
   for (const due of ['2026-10-25T00:00:00Z', '2026-10-25T07:00:00Z', '2026-10-24T22:00:00Z']) assert.equal(dueLabel(due, now).className, 'due soon', due);
-  for (const due of ['2026-10-26T00:00:00Z', '2026-10-26T07:00:00Z', '2026-10-25T22:00:00Z']) assert.equal(dueLabel(due, now).className, 'due', due);
+  for (const due of ['2026-10-26T00:00:00Z', '2026-10-26T07:00:00Z', '2026-10-25T22:00:00Z']) assert.equal(dueLabel(due, now).className, 'due coming', due);
+  // The owner's scale: orange within a week, yellow within two, green past that,
+  // and red once the day is over -- two days off, nine, fifteen, and three ago.
+  assert.deepEqual(['2026-10-21', '2026-10-28', '2026-11-01', '2026-11-02', '2026-11-03', '2026-10-16'].map((d) => dueLabel(`${d}T00:00:00Z`, now).className),
+    ['due soon', 'due coming', 'due coming', 'due far', 'due far', 'due overdue']);
   assert.equal(dueLabel('2026-11-17T00:00:00Z', now).textContent, 'due in 29 days');
   assert.equal(dueLabel('2026-11-18T00:00:00Z', now).textContent, 'due in 1 month', 'months from 30 days, and never `next month`');
   assert.equal(dueLabel('2027-01-01T00:00:00Z', now).textContent, 'due in 2 months');
@@ -256,35 +261,6 @@ test('a milestone is due some time ago or in some time, with its date in full on
   assert.equal(dueLabel('2026-10-20T07:00:00Z', new Date(2026, 9, 19, 23).getTime()).textContent, 'due tomorrow');
   assert.equal(dueLabel('2026-10-18T07:00:00Z', new Date(2026, 9, 19, 1).getTime()).textContent, 'due yesterday');
   assert.equal(dueLabel('2026-10-21T07:00:00Z', noon).textContent, 'due in 2 days');
-});
-
-// What a selection in the coding agent's pane becomes as an item: xterm's
-// rows kept as lines, the prompt marker (`❯ `, or `> ` before) dropped from the first one only,
-// and the TUI's two-column gutter from the rest.
-test('a terminal selection keeps its lines and loses the prompt marker and the gutter', () => {
-  assert.equal(fromTerminal('> fix the clamp'), 'fix the clamp');
-  assert.equal(fromTerminal('fix the clamp'), 'fix the clamp');
-  // Claude Code 2.1.330's marker, as xterm hands it over and as it is drawn.
-  assert.equal(fromTerminal('❯ fix the clamp'), 'fix the clamp');
-  assert.equal(fromTerminal('❯\u00a0fix the clamp'), 'fix the clamp');
-  // A drag begun a cell early, or a whole row with blanks before the marker.
-  assert.equal(fromTerminal(' ❯ fix the clamp'), 'fix the clamp');
-  assert.equal(fromTerminal('  > fix the clamp'), 'fix the clamp');
-  // A wrapped prompt: the later row's two-column gutter comes off, as it is
-  // drawn (`  the edge`) and on Windows, where xterm joins rows with \r\n.
-  assert.equal(fromTerminal('❯ fix the clamp:\n  a click that selected text toggled the row'),
-    'fix the clamp:\na click that selected text toggled the row');
-  assert.equal(fromTerminal('fix the\r\n  clamp'), 'fix the\nclamp');
-  // Only the gutter: indentation past it is the text's.
-  assert.equal(fromTerminal('steps:\n    - one\n    - two'), 'steps:\n  - one\n  - two');
-  // A `> ` on a later line is the text's: a quoted line, not the prompt.
-  assert.equal(fromTerminal('see\n> this quote'), 'see\n> this quote');
-  // `>` without the space is text too -- `>= 3` -- as is one mid-line.
-  assert.equal(fromTerminal('>= 3 files'), '>= 3 files');
-  assert.equal(fromTerminal('  padded  \n'), 'padded');
-  assert.equal(fromTerminal('> '), '');
-  assert.equal(fromTerminal('   '), '');
-  assert.equal(fromTerminal(null), '');
 });
 
 // The review's case: A (10 lines) and C (30) on main, B (20) on a bare branch,

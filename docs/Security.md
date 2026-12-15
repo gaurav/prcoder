@@ -84,7 +84,7 @@ item's ▶ sends its text verbatim, and an item can arrive by ↓ from the PR #N
 checklist line of the description, or from the Issues tab, which copies an issue's title (`pull` in
 [`public/queue.js`](../public/queue.js)); the Issues tab's own ▶ types an issue's title and link
 straight in, unsent, and the PR #N tab's ▶ a checklist line — so whoever can edit that
-description or that issue can write the words. The History tab's ▶ types a prompt back in, unsent, and its ↓ copies one into
+description or that issue can write the words. The History column's ▶ types a prompt back in, unsent, and its ↓ copies one into
 Local: text the user already sent once, read from Claude Code's own record (below). Commit sends a
 message built from the names of the working tree's uncommitted files.
 
@@ -112,6 +112,50 @@ status row and the quit question keep neither, so a new caller that needs one ro
 `log()`. The two sequences prcoder does write on purpose -- a style on a segment of a status
 row, and the window's title -- are applied after the text has been pictured, so neither can be
 made from text. `test/term.test.js` pins it.
+
+## Links in the coding agent's pane
+
+The agent prints links two ways. A bare URL is its own text, and `WebLinksAddon` opens it on a
+click. An OSC 8 hyperlink — how Claude Code prints a PR link — draws one text and goes to another
+URL, and the text can be anything the agent echoed, a PR body included: `#1161` could go anywhere.
+xterm drops a target that is not http(s) and, left alone, asks before opening any of them. The
+`linkHandler` in [`public/app.js`](../public/app.js) asks only when `opensUnasked` in
+[`public/tasks.js`](../public/tasks.js) says no: a link whose text is its target, or a pull
+request, issue or commit page on github.com with no query string, opens straight away. A GET on
+GitHub changes nothing except OAuth's `authorize`, which needs a query, so the worst such a link
+does is open the wrong page. The rest of github.com is not all pages -- a release asset, a
+repository archive or a raw file downloads on a click -- which is why it asks for anything else
+there; the comment on `opensUnasked` has the rest, and `test/tasks.test.js` pins it.
+
+## The clipboard, from the coding agent's pane
+
+OSC 52 lets whatever writes to the terminal ask for text to be put on the clipboard, and the page
+takes it (`registerOscHandler(52, …)` in [`public/app.js`](../public/app.js)), because that is
+one of the two ways Claude Code copies what is dragged over in its pane. That is a reach the agent
+did not have before: it can already run `pbcopy` on its own machine, but the browser can be on
+another one, and anything that reaches the PTY's output -- a file from an untrusted pull request
+the agent prints, a tool's output -- could otherwise put a command on that machine's clipboard for
+the user's next paste into their own shell. So an OSC 52 is taken only in the two seconds after the
+mouse button comes up on a drag the agent got, or on the second or third click of a double- or
+triple-click, which is when Claude Code sends its copy of what that selected; at any other time it
+is dropped. A plain click selects nothing there and sends no OSC 52, so it opens no window: a
+click to focus the pane, while the agent streams a tool's output, would otherwise be enough. And
+each such release lets one OSC 52 through, the number Claude Code sends for it, so output that
+follows the agent's copy cannot replace what was dragged. One still owed that comes later, up to ten
+seconds after the release, is not taken but offered: a notice shows its first words with a Copy
+button, so it reaches the clipboard only by the user's click on text they can read, since a slow
+agent's copy and other output look the same by then. That narrows the reach to output that happens to arrive just
+after a drag, and costs a copy the agent makes without one (its `/copy`), which then reaches only
+its own machine's clipboard. Only writes are taken. A `?` asks for the clipboard back, and the
+answer would be typed into the session, putting whatever the user last copied, a password
+included, in front of the agent. So it is never answered. `test/browser/suite.js` pins all of it:
+no write without a drag or after a plain click, one write after a drag or a double-click and two
+after a triple-click, a late one offered and not written, and no answer to a read.
+
+The page also writes a selection the user drags in the pane to the clipboard, which takes only what
+the user chose to select, and only for a press on the terminal's cells: a press beside them, on
+the pane's padding, selects nothing, and copying on its release would put an older selection back
+over whatever was copied since.
 
 ## Static files
 
@@ -151,13 +195,13 @@ transcript under `projects/`. That is every repository's prompts, so the reader 
 ones whose project is this working copy, or a worktree under its `data/`, and drops the rest before
 anything leaves the server (`whereIn` in [`history.js`](../history.js), `test/history.test.js`).
 A prompt's pasted text is in the same file, under `pastedContents`; it is never read, since a paste
-is where a secret lands, and the `[Pasted text #1 +N lines]` placeholder in the prompt is all the tab
+is where a secret lands, and the `[Pasted text #1 +N lines]` placeholder in the prompt is all the column
 shows. The session id names the transcript to open, so only a UUID is taken as one. Both files are
-read and never written -- when the page opens, after each prompt sent from it, and on the tab's
-⟳ -- and nothing read from them goes anywhere but this page, over the same origin as everything
+read and never written -- when the page opens, after each prompt sent from it, on the column's
+⟳, and every five seconds while the History column is open in a page that is in view -- and nothing read from them goes anywhere but this page, over the same origin as everything
 else: the route is `POST /api/history`, under `handleApi` like the rest.
 The prompts are drawn with `h()` and text nodes, and the one thing that acts on one -- the History
-tab's ▶ on a row -- goes through `sendToClaude`, typed and not submitted. The file's
+column's ▶ on a row -- goes through `sendToClaude`, typed and not submitted. The file's
 format is Claude Code's and undocumented, so each line is held to the shape observed before it
 counts, and a line that does not fit is skipped. `--no-history` or `PRCODER_NO_HISTORY` turns the
 read off, and `CLAUDE_CODE_SKIP_PROMPT_HISTORY`, which stops Claude Code writing the file, turns it
@@ -181,6 +225,10 @@ off with it.
   picker was offered -- the server keeps the last list it read for each repository (`pickerMove`) --
   or the milestone the pull request is already on, as the Issues and PRs tabs' moves are
   held to their listings, so a closed milestone or one a stale tab sends never reaches GitHub.
+  The milestone viewer's read, `/api/milestone`, takes its number under both rules, since it
+  reaches `-F` too. What is on no milestone it reads by GitHub's search, where the repository is
+  words in the query and not a variable, so `milestoneItems` in `github.js` refuses an owner or a
+  repository that is more than a name before it asks.
   The switcher's `/api/pr/switch` hands a URL to `gh pr view` and then a checkout, so `wholePrRepo`
   in `git.js` takes only the whole of a `https://github.com/owner/repo/pull/N` -- anchored, so a
   flag in front of one or another host with that path behind it is refused -- and the route takes
@@ -219,9 +267,7 @@ off with it.
   `app.js` turns control characters into spaces (`printable` in `tasks.js`) whatever the text's
   source, and the link ▶ adds is built from the repo name and number the row's tag shows. New text
   from GitHub or a file goes to the agent through `sendToClaude`, not straight to `typeIntoAgent`.
-  `linksFrom` in `github.js` cleans titles too, so they are stored and shown without them. The
-  other direction, the queue's ⤓ taking text *out* of the terminal, is a click or key too, on a
-  selection the user drew, and it sends the agent nothing.
+  `linksFrom` in `github.js` cleans titles too, so they are stored and shown without them.
 - **A route that reads outside the repository** reads only, keeps only what is this working copy's
   before answering, holds what it reads to a shape, and has a switch that turns it off; and the
   drivers point it at a fixture (`claudeConfig` in `tools/driver.mjs`), so no screenshot carries
