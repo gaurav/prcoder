@@ -1251,7 +1251,9 @@ test('cleanup runs from anywhere, and a start counts its repository\'s idle work
 // open: it offers to quit that prcoder, through its own POST /api/quit, so
 // its own question about its worktree is the one answered. Clean, that
 // prcoder removes it unasked as it goes; with a file git lacks, the question
-// comes back here, and k keeps it.
+// comes back here, and k keeps it. A tab opened while that question waits
+// stops the quit: that prcoder refuses it, since the answer sent says none is
+// open, and cleanup's own look came before the question went up.
 test('cleanup quits a prcoder with no tab open, and its own quit decides the worktree', { skip: process.platform === 'win32' && 'sh' }, async () => {
   const fs = await import('node:fs/promises');
   const os = await import('node:os');
@@ -1274,9 +1276,12 @@ test('cleanup quits a prcoder with no tab open, and its own quit decides the wor
     const input = new PassThrough();
     const t = { input, text: '' };
     t.output = new Writable({ write(chunk, _, done) { t.text += chunk; done(); } });
-    t.when = async (phrase, line) => {
+    t.until = async (phrase) => {
       for (let i = 0; i < 200 && !t.text.includes(phrase); i++) await new Promise((r) => setTimeout(r, 50));
       assert.ok(t.text.includes(phrase), `never said ${phrase}:\n${t.text}`);
+    };
+    t.when = async (phrase, line) => {
+      await t.until(phrase);
       input.write(`${line}\n`);
     };
     return t;
@@ -1286,24 +1291,40 @@ test('cleanup quits a prcoder with no tab open, and its own quit decides the wor
     git('init -q -b main');
     git('commit -q --allow-empty -m x');
     await withGh(gh, async () => {
-      for (const branch of ['tidy', 'holding']) {
+      for (const branch of ['tidy', 'holding', 'opened']) {
         const wt = worktreeDir(base, main, branch);
         const s = await serve(main, { agent: '/usr/bin/false', args: ['--worktree', branch], env: { PRCODER_WORKTREES: base } });
+        let tab;
         try {
-          if (branch === 'holding') await fs.writeFile(path.join(wt, 'notes.txt'), 'x');
+          if (branch !== 'tidy') await fs.writeFile(path.join(wt, 'notes.txt'), 'x');
           const t = talk();
           const done = cleanup({ root: base, input: t.input, output: t.output });
           await t.when(`quit the prcoder at http://${s.base}, in ${wt}? It has no tab open. [y/N] `, 'y');
-          if (branch === 'holding') await t.when(`quit it, and [r]emove ${wt} or [k]eep it? [N]  removing it deletes 1 untracked file `, 'k');
+          const question = `quit it, and [r]emove ${wt} or [k]eep it? [N]  removing it deletes 1 untracked file `;
+          if (branch === 'opened') {
+            // The page's own socket, with no agent behind it: a tab at the exit bar.
+            await t.until(question);
+            tab = new WebSocket(`ws://${s.base}/page`);
+            await new Promise((res, rej) => { tab.onopen = res; tab.onerror = rej; });
+            t.input.write('k\n');
+          } else if (branch === 'holding') await t.when(question, 'k');
           await done;
           assert.match(t.text, new RegExp(`in use +${wt} \\(${branch}\\): prcoder at http://${s.base}, no tab open, so left alone`));
-          assert.equal((await s.exited)[0], 0, 'that prcoder quit');
+          if (branch === 'opened') {
+            assert.match(t.text, /not quit: 1 tab is open on this prcoder now/);
+            assert.equal((await (await fetch(`http://${s.base}/api/whoami`)).json()).tabs, 1, 'that prcoder is still up');
+          } else {
+            assert.equal((await s.exited)[0], 0, 'that prcoder quit');
+          }
           if (branch === 'tidy') assert.match(t.text, new RegExp(`quit the prcoder at http://${s.base}, which removes ${wt} as it goes`));
-          else assert.match(t.text, new RegExp(`quit the prcoder at http://${s.base}$`, 'm'));
+          if (branch === 'holding') assert.match(t.text, new RegExp(`quit the prcoder at http://${s.base}$`, 'm'));
         } finally {
+          tab?.close();
           s.server.kill();
         }
-        assert.equal(await exists(wt), branch === 'holding', `${branch}: removed only when clean`);
+        assert.equal(await exists(wt), branch !== 'tidy', `${branch}: removed only when clean`);
+        // So the next case's cleanup is not first asked about this one.
+        if (branch !== 'tidy') git(`worktree remove --force ${wt}`);
       }
     });
   } finally {

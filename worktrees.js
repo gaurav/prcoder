@@ -106,15 +106,19 @@ const quitAt = (url, body) => fetch(`${url}/api/quit`, {
  * tidy goes on the first request, worktree and all, as a quit at its own
  * terminal would.
  *
- * Checked first that it still has no tab open: one opened since is a coding
- * agent session somebody is using, and quitting it would end that.
+ * Every request says `tabs: 0`, so that prcoder refuses the quit if a tab
+ * has been opened on it since: one is a page somebody is using, a coding
+ * agent session or the exit bar's way back to one. That prcoder checks it
+ * itself, as it quits, because the question here can wait any length of time
+ * between a look at its whoami and the forced request. The look first is only
+ * so a tab opened since the listing is said before anything is asked.
  */
 async function quitThere(w, { answer, say }) {
   const now = await prcoderIn(w.path);
   if (!now || now.url !== w.busy.url) return say(`the prcoder at ${w.busy.url} has gone already`);
   if (now.tabs !== 0) return say(`not quit: a tab has been opened on ${now.url} since`);
   try {
-    let r = await quitAt(now.url, {});
+    let r = await quitAt(now.url, { tabs: 0 });
     while (!r.quit && !r.error) {
       const clauses = [...(r.risk ?? []), ...(r.worktree ? removalClauses(r.worktree) : [])].join('; ');
       const choice = r.worktree
@@ -122,7 +126,7 @@ async function quitThere(w, { answer, say }) {
         : await answer(`quit it? [y/N]  ${clauses} `);
       const worktree = r.worktree && { r: 'remove', k: 'keep' }[choice];
       if (r.worktree ? !worktree : !/^y(es)?$/.test(choice)) return say(`not quit: ${now.url}`);
-      r = await quitAt(now.url, { force: true, ...(worktree && { worktree, lose: r.worktree.lose }) });
+      r = await quitAt(now.url, { force: true, tabs: 0, ...(worktree && { worktree, lose: r.worktree.lose }) });
     }
     if (r.error) return say(`not quit: ${r.error}`);
     say(`quit the prcoder at ${now.url}${r.removed ? `, which removes ${r.removed} as it goes` : ''}`);

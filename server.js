@@ -590,11 +590,19 @@ const routes = {
   // if removing would still delete just that (sameLoss): the agent goes on
   // writing while the question is up. Otherwise the answer is the question
   // again, with the list as it is now.
-  'POST /api/quit': async ({ force, worktree, lose } = {}) => {
+  //
+  // `tabs`, a number, refuses the quit while more pages than that are open:
+  // `prcoder cleanup` sends 0, having offered the quit as one with no tab open,
+  // and a page opened while its question waited is someone's coding agent
+  // session. Checked here, after the last await, rather than by cleanup asking
+  // whoami again first: between that answer and this request a tab could still
+  // open, and here nothing runs between the check and the quit.
+  'POST /api/quit': async ({ force, worktree, lose, tabs } = {}) => {
     if (worktree !== undefined && worktree !== 'remove' && worktree !== 'keep') throw new Error('worktree: remove or keep');
     if (worktree === 'remove' && !(Array.isArray(lose) && lose.every((l) => typeof l === 'string'))) {
       throw new Error('lose: what the question said removing the worktree deletes');
     }
+    if (tabs !== undefined && !(Number.isSafeInteger(tabs) && tabs >= 0)) throw new Error('tabs: how many may be open');
     // Into the terminal's scrollback, as q does: first, and whether or not the
     // question that follows is answered yes. listQueue() prints nothing new on
     // the forced request that follows a yes, and lists anything added since.
@@ -603,6 +611,9 @@ const routes = {
     const wt = await leaving();
     const unasked = tidy(risk, wt);
     const changed = worktree === 'remove' && wt && !sameLoss(lose, wt);
+    if (tabs !== undefined && pages.size > tabs) {
+      throw new Error(`${pages.size} tab${pages.size > 1 ? 's are' : ' is'} open on this prcoder now`);
+    }
     if ((!force && !unasked && (risk.length || wt)) || changed) {
       return { risk, ...(wt && { worktree: { name: wt.name, path: wt.path, lose: wt.lose, unpushed: wt.unpushed } }) };
     }

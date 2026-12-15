@@ -176,7 +176,8 @@ in every repository:
   the rest. The quit is that prcoder's own (its `POST /api/quit`): it asks the question its own
   page would, about its own risks and worktree, here, and removes the worktree only as that
   question allows, or unasked when it is one its own quit would remove unasked. A tab opened on it
-  since it was listed, which is someone's coding agent session, stops the quit.
+  since it was listed stops the quit: cleanup's every request says no tab may be open, and that
+  prcoder checks as it quits, so one opened while the question waited counts too.
 - **clean**: nothing git lacks and no commit on this machine alone. Removed together on one `y`.
 - **holds**: something removing it would delete, or commits on no remote, named as the quit names
   them. Each is asked about on its own: `y`, or anything else for no.
