@@ -219,7 +219,9 @@ const posted = [];
 // unless a test is about it, since the real one would ask this clone's git.
 // `pty` is the mock socket's handler, for a test that needs the agent to do
 // something. A regex, not `**/pty`: a glob has to match the whole URL, so the
-// exit bar's `/pty?model=...` slipped past it to the real server. `whoami` is
+// exit bar's `/pty?model=...` slipped past it to the real server. `pageSocket`
+// is the handler for the page's own socket (`/page`), which carries nothing
+// but a quit's close: mocked and left open unless a test is about it. `whoami` is
 // the model and effort prcoder's command line started the agent with, which
 // the exit bar is filled with -- or a function given the route, for a test
 // that answers it late. `folds` serves index.html with that list in place of
@@ -240,7 +242,7 @@ const posted = [];
 // Playwright's Alt+key arrives as the key's own character, `m` or `]`, and
 // on a Mac `]` is Option typing an ASCII symbol, which bindKeys leaves to the
 // agent (pinPlatform in tools/driver.mjs).
-async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', below = null, pty = () => {},
+async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', below = null, pty = () => {}, pageSocket = () => {},
   whoami = { model: '', effort: '' }, folds = null, init = null, clock = false, history = null, worktrees = [], platform = 'Linux x86_64' } = {}) {
   const p = await browser.newPage();
   await p.addInitScript(pinPlatform, platform);
@@ -256,6 +258,7 @@ async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', be
     });
   }
   await p.routeWebSocket(/\/pty(\?|$)/, pty);
+  await p.routeWebSocket(/\/page$/, pageSocket);
   await p.route('**/api/whoami', (r) => (typeof whoami === 'function'
     ? whoami(r) : r.fulfill({ json: { started: whoami, version: '0.0.0-test', history: !!history } })));
   await p.route('**/api/history', (r) => (typeof history === 'function'
@@ -2498,11 +2501,12 @@ test('a socket closed with prcoder\'s quit code gets the modal, and any other cl
   await gone.close();
 });
 
-// QUIT_CODE goes down a socket, so a tab whose agent had already exited when
-// prcoder went -- exit bar up, socket closed -- was never told, and went on
+// A tab whose agent had already exited -- exit bar up, the agent's socket
+// closed -- is told of a quit down its own /page socket. Here prcoder sent no
+// code, as one that crashed or was killed does not, and the tab went on
 // offering a Start that reached nothing. Its poll finds out instead: a fetch
-// that gets no answer, with the socket closed, is prcoder gone. With the
-// socket open a failed poll is only that, since the socket would say.
+// that gets no answer, with the agent's socket closed, is prcoder gone. With
+// that socket open a failed poll is only that, since the socket would say.
 test('a tab whose agent had already exited finds prcoder gone from its next poll', { skip }, async () => {
   let sock;
   const p = await newPage({ clock: true, pty: (ws) => { sock = ws; } });
@@ -2518,6 +2522,23 @@ test('a tab whose agent had already exited finds prcoder gone from its next poll
   await sock.close();
   await p.locator('#term-exit').waitFor({ state: 'visible' });
   await poll();
+  await p.waitForSelector('#dead:modal');
+  assert.equal(await p.isHidden('#term-exit'), true, 'no Start for a prcoder that is not there');
+  await p.close();
+});
+
+// A quit while the exit bar is up: the agent's socket is long closed, so the
+// quit's QUIT_CODE comes down the page's own, and the page locks at once,
+// without waiting for a poll. The server counts that socket as the tab, so
+// `prcoder cleanup` does not call a page at the exit bar one nobody has open.
+test('a quit while the exit bar is up locks the page from its own socket', { skip }, async () => {
+  let sock;
+  let own;
+  const p = await newPage({ pty: (ws) => { sock = ws; }, pageSocket: (ws) => { own = ws; } });
+  await sock.close();
+  await p.locator('#term-exit').waitFor({ state: 'visible' });
+  assert.equal(await p.locator('#dead:modal').count(), 0, 'only the agent went');
+  await own.close({ code: QUIT_CODE, reason: 'prcoder quit' });
   await p.waitForSelector('#dead:modal');
   assert.equal(await p.isHidden('#term-exit'), true, 'no Start for a prcoder that is not there');
   await p.close();

@@ -387,10 +387,10 @@ function connect(query = '') {
     // Start, not the first button: Quit is first in the bar, and Enter after
     // an exit should start again rather than ask about quitting.
     document.getElementById('term-start').focus();
-    // Closed, this tab is out of reach of the next quit's QUIT_CODE, so it is
-    // the poll that finds prcoder gone (loadStatus). A Start that never
-    // connected asks at once: a prcoder that quit while the bar was up is the
-    // usual reason.
+    // A quit while the bar is up comes down the page's own socket (/page,
+    // below). One that sends no code, a crash or a kill, is the poll's to find
+    // (loadStatus). A Start that never connected asks at once: a prcoder that
+    // quit while the bar was up is the usual reason.
     if (!reached) loadStatus();
   };
 }
@@ -613,6 +613,15 @@ function toggleKeys() {
   else keysDialog.showModal();
 }
 connect();
+
+// The page's own socket, open for as long as the page is, which is how the
+// server counts tabs (`pages` in server.js): the agent's socket closes when
+// the agent exits, and a page at the exit bar is still someone's, with a
+// Start or Continue that `prcoder cleanup` must not quit out from under them.
+// It carries nothing but the quit's QUIT_CODE, which reaches a page at the
+// exit bar through it at once. Not reopened when it drops for any other
+// reason: prcoder is local, so that is prcoder gone, and the poll finds that.
+new WebSocket(`ws://${location.host}/page`).onclose = (e) => { if (e.code === QUIT_CODE) gone(); };
 
 term.onData((d) => send({ type: 'input', data: d }));
 new ResizeObserver(sync).observe(document.getElementById('term-host'));
@@ -1474,10 +1483,10 @@ async function loadStatus({ search = false } = {}) {
     paint(await api('/api/status', undefined, search ? 'POST' : 'GET'));
   } catch (e) {
     // No answer at all -- fetch's TypeError, not an error the server sent --
-    // with the agent's socket closed. QUIT_CODE goes down a socket, so a tab
-    // whose agent had already exited when prcoder went was never told; this is
-    // how it finds out. With the socket open, the socket says it, so a poll
-    // that fails then is left to read as one.
+    // with the agent's socket closed. A quit's QUIT_CODE reaches such a tab
+    // down its /page socket, but a prcoder that crashed or was killed sends
+    // none; this is how it finds out. With the agent's socket open, that
+    // socket says it, so a poll that fails then is left to read as one.
     if (e instanceof TypeError && ws.readyState === WebSocket.CLOSED) return gone();
     const failed = { error: e.message, dirtyFiles: [], pr: null };
     renderHeader(failed, prs, handlers);

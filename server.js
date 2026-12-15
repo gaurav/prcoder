@@ -334,7 +334,7 @@ async function status({ full = false, search = false } = {}) {
 
 /** The block, from whatever status() last worked out. Safe before the first poll. */
 const repaint = () => term.status(last
-  ? statusLines(last, { ...urls, tabs: wss.clients.size, age: Date.now() - checkedAt })
+  ? statusLines(last, { ...urls, tabs: pages.size, age: Date.now() - checkedAt })
   : []);
 
 /**
@@ -539,13 +539,14 @@ const routes = {
   // given after -- on prcoder's command line, so starting the agent again offers
   // what it was started with rather than a blank nobody remembers the meaning of.
   // `history` is whether the History column is there to draw (historyOn).
-  // `tabs` is how many tabs are connected, each one a coding agent session:
-  // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
-  // with none open is likely forgotten (worktrees.js).
+  // `tabs` is how many pages are open on this prcoder (pages), with a coding
+  // agent running or at the exit bar: `prcoder cleanup` lists it beside a
+  // worktree it leaves alone, and offers to quit one with none open, since
+  // that one is likely forgotten (worktrees.js).
   // `pr` is the number of the pull request on screen, so a start refused for
   // this one (runningHere, in another prcoder) can say which it is.
   'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null, pr: last?.pr?.number ?? null,
-    nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
+    nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: pages.size }),
 
   /**
    * The History column: what was sent to the coding agent from this working
@@ -1080,10 +1081,19 @@ export const server = http.createServer(async (req, res) => {
 // A WebSocketServer re-emits its http server's errors, and an unhandled one is
 // fatal -- the busy-port fallback below never gets its turn. The http server's
 // own handler reports it, so nothing to do here but not die.
-// Held rather than discarded: `wss.clients` is how the block and the quit
-// prompt know whether anyone is looking, and `ptys` is how a deliberate quit
-// takes the Claude sessions with it instead of orphaning them.
+// Held rather than discarded: `ptys` is how the quit prompt counts the
+// sessions a quit would end, and how a deliberate quit takes the Claude
+// sessions with it instead of orphaning them.
 const ptys = new Set();
+
+// Every open page's own socket (`/page`), held for as long as the page is open:
+// how the block, whoami and a quit from `prcoder cleanup` know whether anyone
+// is looking. Not the agents' sockets, because a page outlives its agent's: the
+// agent exiting closes its socket, and the page stays at the exit bar, with its
+// Start and Continue, counting as nobody. A quit closes these with QUIT_CODE
+// too (tellTabs), which is how a page at the exit bar learns at once that
+// prcoder has gone.
+const pages = new Set();
 
 /**
  * Pure: the model and effort an argv names, '' for one it doesn't. The last of
@@ -1140,10 +1150,29 @@ export function sessionArgs(params, base = []) {
   ];
 }
 
-const wss = new WebSocketServer({ server, path: '/pty' }).on('error', () => {}).on('connection', (ws, req) => {
+// One server for both paths: two on the same http server, each with a `path`,
+// would not do, since ws answers 400 to an upgrade for a path that is not its
+// own, and the first server's listener would refuse the second's sockets.
+// shouldHandle is the hook ws documents for this: anything else is refused
+// with a 400 before any handshake, as a path that is not `path` would be.
+const SOCKET_PATHS = new Set(['/pty', '/page']);
+const socketPath = (req) => new URL(req.url, 'http://localhost').pathname;
+const wss = Object.assign(new WebSocketServer({ server }), {
+  shouldHandle: (req) => SOCKET_PATHS.has(socketPath(req)),
+}).on('error', () => {}).on('connection', (ws, req) => {
   // Before the spawn, not after: the PTY is the thing being protected, and one
   // that has already started has already read the repo.
   if (!sameOrigin(req)) return ws.close(1008, 'cross-origin connection refused');
+
+  if (socketPath(req) === '/page') {
+    pages.add(ws);
+    repaint();
+    ws.on('close', () => {
+      pages.delete(ws);
+      repaint();
+    });
+    return;
+  }
 
   const args = sessionArgs(new URL(req.url, 'http://localhost').searchParams, agentArgs);
   if (!args) return ws.close(1008, 'bad session settings');
@@ -1557,7 +1586,7 @@ async function listenOnRepoPort() {
  * from once prcoder has gone.
  */
 function quitRisk() {
-  return quitRisks({ tabs: wss.clients.size, ahead: last?.ahead, dirty: last?.dirtyFiles?.length });
+  return quitRisks({ tabs: ptys.size, ahead: last?.ahead, dirty: last?.dirtyFiles?.length });
 }
 
 /**

@@ -1,8 +1,8 @@
 // The routes, over real HTTP. Everything that listens in server.js is behind
 // `import.meta.main`, so importing it starts nothing and this can listen on a
 // free port in-process -- no spawn, no port to pin, no server left running.
-// No `claude` either: a PTY is spawned only by a /pty websocket, and nothing
-// here opens one.
+// No `claude` either: a PTY is spawned only by a /pty websocket, and the
+// one opened here is refused before the spawn.
 //
 // Only the routes that need no `gh`. `ready()` never runs without the main
 // guard, so `pr` and `info` stay null and the handlers that shell out would be
@@ -300,6 +300,35 @@ test('a /pty socket with settings that are not allowed is closed unspawned', asy
   const ws = new WebSocket(`ws://127.0.0.1:${port}/pty?model=--help`);
   const [code] = await new Promise((res) => ws.on('close', (...a) => res(a)));
   assert.equal(code, 1008);
+});
+
+// A page's own socket is the tab whoami counts: a page at the exit bar has no
+// agent socket, and is still someone's. It spawns nothing -- this file has no
+// `claude` to spawn -- and is refused from another origin, as /pty is.
+test('a /page socket counts as a tab while it is open, and spawns nothing', async () => {
+  const { port } = server.address();
+  const tabs = async () => (await (await fetch(`${base}/api/whoami`)).json()).tabs;
+  assert.equal(await tabs(), 0);
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/page`);
+  await new Promise((res, rej) => ws.on('open', res).on('error', rej));
+  assert.equal(await tabs(), 1);
+  ws.close();
+  await new Promise((res) => ws.on('close', res));
+  for (let i = 0; i < 50 && await tabs(); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(await tabs(), 0, 'gone once the page is');
+
+  const foreign = new WebSocket(`ws://127.0.0.1:${port}/page`, { origin: 'https://evil.test' });
+  const [code] = await new Promise((res) => foreign.on('close', (...a) => res(a)));
+  assert.equal(code, 1008);
+});
+
+// One server answers both paths, so it is told which: anything else is
+// refused before the handshake, as a path that was not `path` was.
+test('a socket on any other path is refused', async () => {
+  const { port } = server.address();
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/elsewhere`);
+  const res = await new Promise((r) => ws.on('unexpected-response', (_, response) => r(response)).on('error', () => {}));
+  assert.equal(res.statusCode, 400);
 });
 
 // What startup warns about. Empty here, because this checkout has been

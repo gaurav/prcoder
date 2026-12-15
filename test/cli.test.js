@@ -889,7 +889,13 @@ test('a quit removes its worktree only once the agent has exited', { skip: proce
           ws.onmessage = (e) => String(e.data).includes('ready') && resolve();
           ws.onerror = reject;
         });
-        // And whoami counts it, which is what `prcoder cleanup` lists.
+        // And the page's own socket, as the page opens beside the agent's:
+        // whoami counts that, which is what `prcoder cleanup` lists.
+        await new Promise((resolve, reject) => {
+          const page = new WebSocket(`ws://${s.base}/page`);
+          page.onopen = resolve;
+          page.onerror = reject;
+        });
         assert.equal((await fetch(`http://${s.base}/api/whoami`).then((r) => r.json())).tabs, 1);
         // Asked, since the tab is a risk; the answer is remove, and the
         // removal is the unforced one, as the worktree was clean when asked.

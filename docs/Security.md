@@ -16,7 +16,8 @@ a box in the PR description, filing an issue — and WebSockets are not subject 
 all, so that page could open `/pty`, get a `claude` PTY in this repo, read what it printed and type
 at it.
 
-Every route and the socket refuse an `Origin` that is not the server's own. A request that states
+Every route and both sockets (`/pty`, and `/page`, which a page holds only to be counted and told
+of a quit) refuse an `Origin` that is not the server's own. A request that states
 none is allowed through: a browser always states one on an upgrade or a `fetch`, so nothing with an
 origin to give is being waved past, while `curl`, the drivers and prcoder's own busy-port probe keep
 working. That comparison is only worth anything if `Host` is really this machine: DNS rebinding
@@ -212,7 +213,8 @@ off with it.
 - **A new route** goes under `/api/` and through `handleApi`, which is where `sameOrigin` runs. A
   handler registered anywhere else gets no origin check.
 - **A new WebSocket path** calls `sameOrigin` before it does anything, the way `/pty` refuses before
-  the spawn rather than after.
+  the spawn rather than after. It goes in `SOCKET_PATHS` in `server.js` and is told apart in the one
+  `connection` handler, below the check, as `/page` is: one server answers every path.
 - **Anything the page sends that reaches a spawn's argv** is allowlisted, not passed through.
   The Claude pane's "Start coding agent" puts a model, an effort and `--continue` on the
   `/pty` query, and `sessionArgs` in `server.js` refuses the socket before the spawn for any other
