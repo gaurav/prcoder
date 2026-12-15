@@ -105,11 +105,15 @@ export function diffRows(patch, from) {
  * source file this is a table of contents with no parsing at all (#63). A hunk
  * with no context is named by its new-side start line instead. Fewer than two
  * hunks is no outline: one entry names the only place there is to be.
+ *
+ * Only a `hunk` row is read as a header. A whole file's rows have lost their
+ * `+` or `-` (diffRows), so a `.patch` file the PR adds has `@@` lines of its
+ * own at column 0, and those are its text, not places in this diff.
  */
 export function outline(rows) {
   const hunks = [];
   rows.forEach(({ cls, text }, at) => {
-    const m = text.match(/^@@ -\S+ \+(\d+)[^@]*@@ ?(.*)$/);
+    const m = cls === 'hunk' && text.match(/^@@ -\S+ \+(\d+)[^@]*@@ ?(.*)$/);
     if (m) hunks.push({ at, text: m[2] || `line ${m[1]}`, line: Number(m[1]), additions: 0, deletions: 0 });
     else if (hunks.length && cls === 'add') hunks.at(-1).additions++;
     else if (hunks.length && cls === 'del') hunks.at(-1).deletions++;
