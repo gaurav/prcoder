@@ -52,6 +52,15 @@ test('one hunk, or a whole file, has no outline', () => {
   assert.deepEqual(outline(diffRows('@@ -1 +1 @@\n-a\n+b', 'old.md')), []);
 });
 
+// A whole file's rows are its own text with the `+` or `-` taken off, so a
+// .patch file has `@@` lines of its own at column 0. They are not this diff's.
+test('a whole file that quotes a diff has no outline', () => {
+  const quoted = ['@@ -1 +1 @@ one', '-a', '+b', '@@ -9 +9 @@ two'];
+  for (const [head, sign] of [['@@ -0,0 +1,4 @@', '+'], ['@@ -1,4 +0,0 @@', '-']]) {
+    assert.deepEqual(outline(diffRows([head, ...quoted.map((l) => sign + l)].join('\n'))), []);
+  }
+});
+
 // GitHub says `previous_filename` for a rename; a pure rename has no patch at
 // all, which the pane must not read as binary.
 test('a renamed file leads with its old name, and a pure rename is only that', () => {

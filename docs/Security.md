@@ -16,7 +16,8 @@ a box in the PR description, filing an issue — and WebSockets are not subject 
 all, so that page could open `/pty`, get a `claude` PTY in this repo, read what it printed and type
 at it.
 
-Every route and the socket refuse an `Origin` that is not the server's own. A request that states
+Every route and both sockets (`/pty`, and `/page`, which a page holds only to be counted and told
+of a quit) refuse an `Origin` that is not the server's own. A request that states
 none is allowed through: a browser always states one on an upgrade or a `fetch`, so nothing with an
 origin to give is being waved past, while `curl`, the drivers and prcoder's own busy-port probe keep
 working. That comparison is only worth anything if `Host` is really this machine: DNS rebinding
@@ -84,7 +85,7 @@ item's ▶ sends its text verbatim, and an item can arrive by ↓ from the PR #N
 checklist line of the description, or from the Issues tab, which copies an issue's title (`pull` in
 [`public/queue.js`](../public/queue.js)); the Issues tab's own ▶ types an issue's title and link
 straight in, unsent, and the PR #N tab's ▶ a checklist line — so whoever can edit that
-description or that issue can write the words. The History tab's ▶ types a prompt back in, unsent, and its ↓ copies one into
+description or that issue can write the words. The History column's ▶ types a prompt back in, unsent, and its ↓ copies one into
 Local: text the user already sent once, read from Claude Code's own record (below). Commit sends a
 message built from the names of the working tree's uncommitted files.
 
@@ -127,6 +128,36 @@ does is open the wrong page. The rest of github.com is not all pages -- a releas
 repository archive or a raw file downloads on a click -- which is why it asks for anything else
 there; the comment on `opensUnasked` has the rest, and `test/tasks.test.js` pins it.
 
+## The clipboard, from the coding agent's pane
+
+OSC 52 lets whatever writes to the terminal ask for text to be put on the clipboard, and the page
+takes it (`registerOscHandler(52, …)` in [`public/app.js`](../public/app.js)), because that is
+one of the two ways Claude Code copies what is dragged over in its pane. That is a reach the agent
+did not have before: it can already run `pbcopy` on its own machine, but the browser can be on
+another one, and anything that reaches the PTY's output -- a file from an untrusted pull request
+the agent prints, a tool's output -- could otherwise put a command on that machine's clipboard for
+the user's next paste into their own shell. So an OSC 52 is taken only in the two seconds after the
+mouse button comes up on a drag the agent got, or on the second or third click of a double- or
+triple-click, which is when Claude Code sends its copy of what that selected; at any other time it
+is dropped. A plain click selects nothing there and sends no OSC 52, so it opens no window: a
+click to focus the pane, while the agent streams a tool's output, would otherwise be enough. And
+each such release lets one OSC 52 through, the number Claude Code sends for it, so output that
+follows the agent's copy cannot replace what was dragged. One still owed that comes later, up to ten
+seconds after the release, is not taken but offered: a notice shows its first words with a Copy
+button, so it reaches the clipboard only by the user's click on text they can read, since a slow
+agent's copy and other output look the same by then. That narrows the reach to output that happens to arrive just
+after a drag, and costs a copy the agent makes without one (its `/copy`), which then reaches only
+its own machine's clipboard. Only writes are taken. A `?` asks for the clipboard back, and the
+answer would be typed into the session, putting whatever the user last copied, a password
+included, in front of the agent. So it is never answered. `test/browser/suite.js` pins all of it:
+no write without a drag or after a plain click, one write after a drag or a double-click and two
+after a triple-click, a late one offered and not written, and no answer to a read.
+
+The page also writes a selection the user drags in the pane to the clipboard, which takes only what
+the user chose to select, and only for a press on the terminal's cells: a press beside them, on
+the pane's padding, selects nothing, and copying on its release would put an older selection back
+over whatever was copied since.
+
 ## Static files
 
 Everything outside `/api/` and the `vendor` paths — xterm's four files, Prism's core and one file
@@ -165,13 +196,13 @@ transcript under `projects/`. That is every repository's prompts, so the reader 
 ones whose project is this working copy, or a worktree under its `data/`, and drops the rest before
 anything leaves the server (`whereIn` in [`history.js`](../history.js), `test/history.test.js`).
 A prompt's pasted text is in the same file, under `pastedContents`; it is never read, since a paste
-is where a secret lands, and the `[Pasted text #1 +N lines]` placeholder in the prompt is all the tab
+is where a secret lands, and the `[Pasted text #1 +N lines]` placeholder in the prompt is all the column
 shows. The session id names the transcript to open, so only a UUID is taken as one. Both files are
-read and never written -- when the page opens, after each prompt sent from it, and on the tab's
-⟳ -- and nothing read from them goes anywhere but this page, over the same origin as everything
+read and never written -- when the page opens, after each prompt sent from it, on the column's
+⟳, and every five seconds while the History column is open in a page that is in view -- and nothing read from them goes anywhere but this page, over the same origin as everything
 else: the route is `POST /api/history`, under `handleApi` like the rest.
 The prompts are drawn with `h()` and text nodes, and the one thing that acts on one -- the History
-tab's ▶ on a row -- goes through `sendToClaude`, typed and not submitted. The file's
+column's ▶ on a row -- goes through `sendToClaude`, typed and not submitted. The file's
 format is Claude Code's and undocumented, so each line is held to the shape observed before it
 counts, and a line that does not fit is skipped. `--no-history` or `PRCODER_NO_HISTORY` turns the
 read off, and `CLAUDE_CODE_SKIP_PROMPT_HISTORY`, which stops Claude Code writing the file, turns it
@@ -182,7 +213,8 @@ off with it.
 - **A new route** goes under `/api/` and through `handleApi`, which is where `sameOrigin` runs. A
   handler registered anywhere else gets no origin check.
 - **A new WebSocket path** calls `sameOrigin` before it does anything, the way `/pty` refuses before
-  the spawn rather than after.
+  the spawn rather than after. It goes in `SOCKET_PATHS` in `server.js` and is told apart in the one
+  `connection` handler, below the check, as `/page` is: one server answers every path.
 - **Anything the page sends that reaches a spawn's argv** is allowlisted, not passed through.
   The Claude pane's "Start coding agent" puts a model, an effort and `--continue` on the
   `/pty` query, and `sessionArgs` in `server.js` refuses the socket before the spawn for any other
@@ -237,9 +269,7 @@ off with it.
   `app.js` turns control characters into spaces (`printable` in `tasks.js`) whatever the text's
   source, and the link ▶ adds is built from the repo name and number the row's tag shows. New text
   from GitHub or a file goes to the agent through `sendToClaude`, not straight to `typeIntoAgent`.
-  `linksFrom` in `github.js` cleans titles too, so they are stored and shown without them. The
-  other direction, the queue's ⤓ taking text *out* of the terminal, is a click or key too, on a
-  selection the user drew, and it sends the agent nothing.
+  `linksFrom` in `github.js` cleans titles too, so they are stored and shown without them.
 - **A route that reads outside the repository** reads only, keeps only what is this working copy's
   before answering, holds what it reads to a shape, and has a switch that turns it off; and the
   drivers point it at a fixture (`claudeConfig` in `tools/driver.mjs`), so no screenshot carries
@@ -263,7 +293,11 @@ off with it.
   directory, so the page can choose that this prcoder's worktree goes and nothing else about it.
   `remove` has to come with `lose`, the list the page was shown, and removes only while that is
   still all it would delete; the page sends back what the server told it, so a page cannot widen
-  a removal past what is in the directory, only be asked again.
+  a removal past what is in the directory, only be asked again. `prcoder cleanup` is a client of
+  this route too, quitting another prcoder that has no tab open: it sends no `Origin`, as `curl`
+  does, and gets nothing a page could not, since the decisions stay with the server it quits. It
+  sends `tabs: 0`, and the server refuses a quit while more tabs than `tabs` are open, so a tab
+  opened while cleanup's question waited is not closed under someone.
 - **A new kind of asset** — a font, an image, a worker, anything loaded rather than inlined — has to
   be allowed by the CSP beside `serveFile`, which is otherwise silent about what it blocks. The
   Prism grammars under `/vendor/prism/` are same-origin script, which `script-src 'self'` already

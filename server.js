@@ -11,13 +11,13 @@ import { fileURLToPath } from 'node:url';
 import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
-import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems } from './github.js';
-import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
+import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
+import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
 import { readHistory } from './history.js';
-import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree } from './cli.js';
+import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
 import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
@@ -76,14 +76,14 @@ const repoFacts = async () => (info ??= await repoInfo(repo));
 // opened a browser or fell off a --port pin it was never given.
 let pinnedPort = Number(process.env.PRCODER_PORT) || 0;
 let noOpen = !!process.env.PRCODER_NO_OPEN;
-// --no-history, or PRCODER_NO_HISTORY: the History tab off. The agent's name
+// --no-history, or PRCODER_NO_HISTORY: History off. The agent's name
 // is held with it, from --agent in main (cli.js, AGENTS): the history prcoder
 // reads is Claude Code's own file (history.js), so another agent has none to
 // show. PRCODER_AGENT_BIN does not change it: that names the named agent's
 // executable -- a wrapper, or the drivers' stub -- not another agent.
 let noHistory = false;
 let agent = 'claude';
-// Whether the History tab is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
+// Whether History is on. CLAUDE_CODE_SKIP_PROMPT_HISTORY is Claude
 // Code's own switch: set in the environment the `claude` child inherits, it
 // writes no history, so the tab would show the prompts from before it was set
 // and nothing after -- better hidden than half there. Both variables are read
@@ -334,7 +334,7 @@ async function status({ full = false, search = false } = {}) {
 
 /** The block, from whatever status() last worked out. Safe before the first poll. */
 const repaint = () => term.status(last
-  ? statusLines(last, { ...urls, tabs: wss.clients.size, age: Date.now() - checkedAt })
+  ? statusLines(last, { ...urls, tabs: pages.size, age: Date.now() - checkedAt })
   : []);
 
 /**
@@ -353,7 +353,7 @@ const repaint = () => term.status(last
  * tab's listing is seconds long on a repository with many open;
  * what it writes, `.prcoder/pulls.json`, is its own file, replaced whole by
  * a rename (writePulls), and its fresh reads queue among themselves
- * (freshPulls) rather than behind everything else. The History tab's read
+ * (freshPulls) rather than behind everything else. The History column's read
  * touches neither git nor `.prcoder/`: Claude Code's own files, read only.
  * The worktree line's list is one local git call that writes nothing, and a
  * probe of each other working copy's prcoder, which can take its two seconds
@@ -538,29 +538,36 @@ const routes = {
   // `started` is what the exit bar fills its fields with: the model and effort
   // given after -- on prcoder's command line, so starting the agent again offers
   // what it was started with rather than a blank nobody remembers the meaning of.
-  // `history` is whether the History tab is there to draw (historyOn).
-  // `tabs` is how many tabs are connected, each one a coding agent session:
-  // `prcoder cleanup` lists it beside a worktree it leaves alone, since one
-  // with none open is likely forgotten (worktrees.js).
+  // `history` is whether the History column is there to draw (historyOn).
+  // `tabs` is how many pages are open on this prcoder (pages), with a coding
+  // agent running or at the exit bar: `prcoder cleanup` lists it beside a
+  // worktree it leaves alone, and offers to quit one with none open, since
+  // that one is likely forgotten (worktrees.js).
   // `pr` is the number of the pull request on screen, so a start refused for
   // this one (runningHere, in another prcoder) can say which it is.
   'GET /api/whoami': () => ({ prcoder: true, version: VERSION, repo, top, branch: last?.branch ?? null, pr: last?.pr?.number ?? null,
-    nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: wss.clients.size }),
+    nameWithOwner: info?.nameWithOwner ?? null, started: startedWith(agentArgs), history: historyOn(), tabs: pages.size }),
 
   /**
-   * The History tab: what was sent to the coding agent from this working copy,
-   * read from Claude Code's own history file (readHistory) -- never written,
-   * and nothing of the pastes. `limit` is how many of the newest, for a
-   * caller that wants only those; the page reads the whole listing once, on
-   * opening, and draws both the tab and the Claude pane's last-prompt notice
-   * from it.
-   * `{ enabled: false }` with the tab off, so the page can tell "nothing yet"
+   * The History column: what was sent to the coding agent from this working
+   * copy, read from Claude Code's own history file (readHistory) -- never
+   * written, and nothing of the pastes. `limit` is how many of the newest,
+   * for a caller that wants only those; the page reads the whole listing on
+   * opening, and draws both the column and the Claude pane's last-prompt
+   * notice from it.
+   * `have` is the `version` of the listing the caller already holds: when it
+   * is still the one, the answer is `unchanged` and carries no prompts, which
+   * is what lets the page ask every few seconds while the column is open.
+   * The file is looked at either way; only the answer is shorter.
+   * `{ enabled: false }` with History off, so the page can tell "nothing yet"
    * from "not read".
    */
-  'POST /api/history': async ({ limit } = {}) => {
+  'POST /api/history': async ({ limit, have } = {}) => {
     if (!historyOn()) return { enabled: false };
     const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, 1000) : 1000;
-    return { enabled: true, ...await readHistory(repo, { limit: n }) };
+    const h = await readHistory(repo, { limit: n });
+    if (typeof have === 'string' && have === h.version) return { enabled: true, unchanged: true, version: h.version, read: h.read };
+    return { enabled: true, ...h };
   },
 
   'GET /api/prs': () => listPrs(repo),
@@ -583,11 +590,19 @@ const routes = {
   // if removing would still delete just that (sameLoss): the agent goes on
   // writing while the question is up. Otherwise the answer is the question
   // again, with the list as it is now.
-  'POST /api/quit': async ({ force, worktree, lose } = {}) => {
+  //
+  // `tabs`, a number, refuses the quit while more pages than that are open:
+  // `prcoder cleanup` sends 0, having offered the quit as one with no tab open,
+  // and a page opened while its question waited is someone's coding agent
+  // session. Checked here, after the last await, rather than by cleanup asking
+  // whoami again first: between that answer and this request a tab could still
+  // open, and here nothing runs between the check and the quit.
+  'POST /api/quit': async ({ force, worktree, lose, tabs } = {}) => {
     if (worktree !== undefined && worktree !== 'remove' && worktree !== 'keep') throw new Error('worktree: remove or keep');
     if (worktree === 'remove' && !(Array.isArray(lose) && lose.every((l) => typeof l === 'string'))) {
       throw new Error('lose: what the question said removing the worktree deletes');
     }
+    if (tabs !== undefined && !(Number.isSafeInteger(tabs) && tabs >= 0)) throw new Error('tabs: how many may be open');
     // Into the terminal's scrollback, as q does: first, and whether or not the
     // question that follows is answered yes. listQueue() prints nothing new on
     // the forced request that follows a yes, and lists anything added since.
@@ -596,6 +611,9 @@ const routes = {
     const wt = await leaving();
     const unasked = tidy(risk, wt);
     const changed = worktree === 'remove' && wt && !sameLoss(lose, wt);
+    if (tabs !== undefined && pages.size > tabs) {
+      throw new Error(`${pages.size} tab${pages.size > 1 ? 's are' : ' is'} open on this prcoder now`);
+    }
     if ((!force && !unasked && (risk.length || wt)) || changed) {
       return { risk, ...(wt && { worktree: { name: wt.name, path: wt.path, lose: wt.lose, unpushed: wt.unpushed } }) };
     }
@@ -755,7 +773,10 @@ const routes = {
     // rather than trusting a sync verdict computed without a remote head.
     const pushed = !(await remoteBranchHead(repo, branch));
     if (pushed) await pushBranch(repo);
-    return { url: compareUrl(facts.nameWithOwner, facts.defaultBranch, branch, await originOwner(repo)), pushed };
+    // After the push, so a branch pushed just now is on origin for the walk.
+    const owner = await originOwner(repo);
+    const base = await compareBase(branch, facts, owner);
+    return { url: compareUrl(facts.nameWithOwner, base, branch, owner), pushed, base };
   },
 
   /**
@@ -1071,10 +1092,19 @@ export const server = http.createServer(async (req, res) => {
 // A WebSocketServer re-emits its http server's errors, and an unhandled one is
 // fatal -- the busy-port fallback below never gets its turn. The http server's
 // own handler reports it, so nothing to do here but not die.
-// Held rather than discarded: `wss.clients` is how the block and the quit
-// prompt know whether anyone is looking, and `ptys` is how a deliberate quit
-// takes the Claude sessions with it instead of orphaning them.
+// Held rather than discarded: `ptys` is how the quit prompt counts the
+// sessions a quit would end, and how a deliberate quit takes the Claude
+// sessions with it instead of orphaning them.
 const ptys = new Set();
+
+// Every open page's own socket (`/page`), held for as long as the page is open:
+// how the block, whoami and a quit from `prcoder cleanup` know whether anyone
+// is looking. Not the agents' sockets, because a page outlives its agent's: the
+// agent exiting closes its socket, and the page stays at the exit bar, with its
+// Start and Continue, counting as nobody. A quit closes these with QUIT_CODE
+// too (tellTabs), which is how a page at the exit bar learns at once that
+// prcoder has gone.
+const pages = new Set();
 
 /**
  * Pure: the model and effort an argv names, '' for one it doesn't. The last of
@@ -1131,10 +1161,29 @@ export function sessionArgs(params, base = []) {
   ];
 }
 
-const wss = new WebSocketServer({ server, path: '/pty' }).on('error', () => {}).on('connection', (ws, req) => {
+// One server for both paths: two on the same http server, each with a `path`,
+// would not do, since ws answers 400 to an upgrade for a path that is not its
+// own, and the first server's listener would refuse the second's sockets.
+// shouldHandle is the hook ws documents for this: anything else is refused
+// with a 400 before any handshake, as a path that is not `path` would be.
+const SOCKET_PATHS = new Set(['/pty', '/page']);
+const socketPath = (req) => new URL(req.url, 'http://localhost').pathname;
+const wss = Object.assign(new WebSocketServer({ server }), {
+  shouldHandle: (req) => SOCKET_PATHS.has(socketPath(req)),
+}).on('error', () => {}).on('connection', (ws, req) => {
   // Before the spawn, not after: the PTY is the thing being protected, and one
   // that has already started has already read the repo.
   if (!sameOrigin(req)) return ws.close(1008, 'cross-origin connection refused');
+
+  if (socketPath(req) === '/page') {
+    pages.add(ws);
+    repaint();
+    ws.on('close', () => {
+      pages.delete(ws);
+      repaint();
+    });
+    return;
+  }
 
   const args = sessionArgs(new URL(req.url, 'http://localhost').searchParams, agentArgs);
   if (!args) return ws.close(1008, 'bad session settings');
@@ -1144,7 +1193,7 @@ const wss = new WebSocketServer({ server, path: '/pty' }).on('error', () => {}).
     cols: 80,
     rows: 24,
     cwd: repo,
-    env: { ...process.env, TERM: 'xterm-256color' },
+    env: agentEnv(process.env),
   });
 
   ptys.add(pty);
@@ -1207,7 +1256,8 @@ async function whoHasPort(wanted) {
  * The repository's working copies, for the pane's worktree line: the main one
  * and each `git worktree add` made, as git lists them, with the branch each is
  * on, which one this prcoder is in (`here`), and the URL of the prcoder
- * running in each of the others. A bare repository is not one, having no
+ * running in each of the others with how many tabs it has open (`tabs`,
+ * left out for one from before `whoami` said). A bare repository is not one, having no
  * files, and one whose directory is gone (`prunable`) is listed, since its
  * branch still cannot be checked out anywhere else until it is pruned.
  *
@@ -1218,9 +1268,10 @@ async function whoHasPort(wanted) {
 async function workingCopies() {
   const row = async (w, i) => {
     const here = w.path === top;
+    const other = here || w.prunable ? null : await prcoderIn(w.path);
     return {
       path: w.path, name: path.basename(w.path), branch: w.branch, main: i === 0, here, prunable: w.prunable,
-      url: here || w.prunable ? null : (await prcoderIn(w.path))?.url ?? null,
+      url: other?.url ?? null, tabs: other?.tabs,
     };
   };
   // Numbered before the bare one is left out: `main` is the first git lists.
@@ -1401,10 +1452,55 @@ async function openGithub() {
   const choice = await choiceFor(branch, repos);
   const found = await serial(() => findPrs(branch, facts, { has: (oids) => commitsKnown(oids, repo), checks: false, chosen: choice, fresh: true }));
   const url = pickPr(found, { head, chosen: choice, shown: pr?.url, repos })?.url;
+  const owner = await originOwner(repo);
   openBrowser(githubUrl({
     prUrl: url, nameWithOwner, defaultBranch, branch,
-    pushed: Boolean(await trackingHead(repo, branch)), owner: await originOwner(repo),
+    pushed: Boolean(await trackingHead(repo, branch)), owner,
+    base: url || !branch || branch === defaultBranch ? defaultBranch : await compareBase(branch, facts, owner),
   }));
+}
+
+/**
+ * What a new pull request from `branch` is compared against: the branch it is
+ * built on, as the Stack tab and the branch-only pane find it (branchesBelow,
+ * walking from HEAD), and the default branch when it was cut from that or git
+ * cannot say. Without it, a branch stacked on another (`--worktree <b> --base
+ * <ref>`) opened a pull request against the default branch, carrying every
+ * commit of the branch below.
+ *
+ * The open pull requests break the walk's ties, as they do for /api/below:
+ * the PRs tab's listing, or `.prcoder/pulls.json` of any age, since a head
+ * and base change rarely; none is git alone.
+ *
+ * The walk is a guess the Stack tab can afford and a pull request's base
+ * cannot, so each branch it found, nearest first, is held to whyNotBase in
+ * git.js -- built on by more than git's guess, not merged, still on origin --
+ * and the first that passes is the base. Going on past one that fails is what
+ * gets past a backup of this branch to the branch below both. None passing,
+ * or a walk or a check that fails, is the default branch, which is what a
+ * compare page was before.
+ *
+ * ponytail: origin only. The walk reads `refs/remotes/origin`, and the compare
+ * page is the base repository's, so in a clone of a fork (`owner` not the base
+ * repository's) a branch of the fork's would be a base GitHub cannot find:
+ * the default branch there, until #143.
+ */
+async function compareBase(branch, { nameWithOwner, defaultBranch }, owner) {
+  if (owner?.toLowerCase() !== nameWithOwner.split('/')[0].toLowerCase()) return defaultBranch;
+  try {
+    const listed = pulls ?? await readPulls(repo, nameWithOwner).catch(() => null);
+    const prs = (listed?.pulls ?? []).filter((p) => !p.isCrossRepository)
+      .map(({ headRefName, baseRefName }) => ({ headRefName, baseRefName }));
+    for (const name of (await branchesBelow(repo, branch, defaultBranch, { current: true, prs })).names) {
+      const why = await whyNotBase(repo, branch, name, await headStates(repo, nameWithOwner, name));
+      if (!why) return name;
+      term.verbose(`not comparing ${branch} against ${name}: ${why}`);
+    }
+    return defaultBranch;
+  } catch (e) {
+    term.debug(`compared against ${defaultBranch}, not the branch below ${branch}: ${e.message}`);
+    return defaultBranch;
+  }
 }
 
 // `t` and `f`: a terminal, or the file manager, on the repo. Detached like the
@@ -1501,7 +1597,7 @@ async function listenOnRepoPort() {
  * from once prcoder has gone.
  */
 function quitRisk() {
-  return quitRisks({ tabs: wss.clients.size, ahead: last?.ahead, dirty: last?.dirtyFiles?.length });
+  return quitRisks({ tabs: ptys.size, ahead: last?.ahead, dirty: last?.dirtyFiles?.length });
 }
 
 /**

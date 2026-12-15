@@ -2,8 +2,10 @@
 // style.css reads out of <main>, so the whole feature is: write a number, let
 // the grid do the layout.
 //
-// Every length is a distance from one edge of <main>, whichever edge the
-// gutter's `data-from` names.
+// Every length is a distance from one edge of <main>, including the History
+// column's, which is a flex item rather than a grid track: the property is set
+// on <main> and inherits down to it, so a gutter inside a pane needs nothing
+// here beyond its direction.
 
 import { pref, setPref } from './ui.js';
 

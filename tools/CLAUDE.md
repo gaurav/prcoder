@@ -8,9 +8,9 @@ prompt history, so no screenshot carries the owner's real prompts), kill-on-exit
 of them fixes a bug that cost a run. `docs/Verifying.md` covers what each driver reaches.
 
 `tui-probe.mjs` is the exception, and not a driver: it runs the real agent, logged
-in, because the real agent's screen is what it checks, so nothing from
-`driver.mjs`'s stubbed environment belongs in it. Its header says what it may
-and may not do with that session.
+in, because the real agent's mouse reporting and clipboard copy are what it
+checks, so nothing from `driver.mjs`'s stubbed environment belongs in it. Its
+header says what it may and may not do with that session.
 
 ## Launching browsers
 
@@ -105,6 +105,13 @@ timing has to be driven against that stub, not cat. cat is fine for
   the instrumentation had switched off the traffic causing it. Listen without
   wrapping, or, to keep the page from opening a PTY at all, use
   `page.routeWebSocket(/\/pty(\?|$)/, () => {})` as `test/browser/suite.js` does.
+- **Open a page with `openPage()`, or pin its platform with `pinPlatform`.**
+  On a Mac, a page that knows it is on one leaves an Alt shortcut on a
+  punctuation key pressed in the terminal to the agent, because Playwright's
+  Alt+key looks like Option typing an ASCII symbol (`pinPlatform` in
+  `driver.mjs` says why). Without the pin,
+  `browser.mjs`'s Alt+/ from the terminal waits for a sheet that never opens.
+  `newPage` in `test/browser/suite.js` pins every test page the same way.
 - **Match `/pty` with a regex, not `'**/pty'`.** A glob has to match the whole
   URL, so it misses the exit bar's `/pty?model=...`, which then reaches the
   in-process server and spawns a real `claude --continue` in this repo

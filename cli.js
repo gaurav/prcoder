@@ -156,6 +156,25 @@ export const worktreeTarget = (value) => (/^#\d+$/.test(value) ? { pr: value.sli
   : /^\d+$/.test(value) || /^https?:\/\//.test(value) ? { pr: value } : { branch: value });
 
 /**
+ * The environment the agent is started with: prcoder's own, with TERM set to
+ * what the page's xterm is, and without the variables that say "you are in
+ * tmux" or "in screen". prcoder may have been started inside one of those, but
+ * the agent draws to the browser's xterm, not to it, and those variables make
+ * it talk to a terminal that is not there. Claude Code, seeing $TMUX, copies a
+ * drag with `tmux load-buffer` and sends its OSC 52 wrapped in tmux's DCS
+ * passthrough, which xterm drops. 2.1.341 also sends a bare OSC 52 beside the
+ * wrapped one, which the page does take (read on 2026-12-10 from the agent's
+ * raw output during tools/tui-probe.mjs's drag, with `TMUX` left set), so the
+ * copy works either way today; this keeps it working if the bare one goes.
+ * The probe starts the agent with this too, so run inside tmux it still sees
+ * what the page will.
+ */
+export const agentEnv = (env) => {
+  const { TMUX, TMUX_PANE, STY, ...rest } = env;
+  return { ...rest, TERM: 'xterm-256color' };
+};
+
+/**
  * What to say at startup when `--worktree` (or `-w`) is among the agent's
  * arguments, or null. After `--` it is Claude Code's flag: the agent makes a
  * worktree of its own and moves into it once it has started, and prcoder,

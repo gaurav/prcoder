@@ -96,7 +96,7 @@ export function diffRows(patch, from) {
 
 /**
  * Pure: the rows -> [{at, text, line, additions, deletions}], one per hunk
- * header, for the outline beside the body. `at` is the row's index, which is
+ * header, for the list *Outline* opens. `at` is the row's index, which is
  * what the click scrolls to; `line` is where the hunk starts on the new side,
  * which tells two hunks in one function apart, and the counts are its own
  * added and removed lines, in the names nums() in filelist.js reads.
@@ -106,11 +106,15 @@ export function diffRows(patch, from) {
  * source file this is a table of contents with no parsing at all (#63). A hunk
  * with no context is named by its new-side start line instead. Fewer than two
  * hunks is no outline: one entry names the only place there is to be.
+ *
+ * Only a `hunk` row is read as a header. A whole file's rows have lost their
+ * `+` or `-` (diffRows), so a `.patch` file the PR adds has `@@` lines of its
+ * own at column 0, and those are its text, not places in this diff.
  */
 export function outline(rows) {
   const hunks = [];
   rows.forEach(({ cls, text }, at) => {
-    const m = text.match(/^@@ -\S+ \+(\d+)[^@]*@@ ?(.*)$/);
+    const m = cls === 'hunk' && text.match(/^@@ -\S+ \+(\d+)[^@]*@@ ?(.*)$/);
     if (m) hunks.push({ at, text: m[2] || `line ${m[1]}`, line: Number(m[1]), additions: 0, deletions: 0 });
     else if (hunks.length && cls === 'add') hunks.at(-1).additions++;
     else if (hunks.length && cls === 'del') hunks.at(-1).deletions++;
@@ -258,10 +262,10 @@ function jumpTo(head) {
 /** Alt+,: open *Outline*'s list with the caret in its search field, while the button is there to open. */
 export const canFindHunk = () => el('diff-outline-show').checkVisibility();
 export const findHunk = () => openPicker('outline');
-/** Whether Alt+] and Alt+[ have hunks to step through: a diff with an outline, not folded away. */
+/** Whether Alt+= and Alt+- have hunks to step through: a diff with an outline, not folded away. */
 export const canStepHunk = () => heads.length > 0 && el('diff-body').checkVisibility();
 /**
- * Alt+] and Alt+[: scroll to the next hunk, or back to the start of this one
+ * Alt+= and Alt+-: scroll to the next hunk, or back to the start of this one
  * and then the one before, stopping at the ends as Alt+J and Alt+K do.
  */
 export function stepHunk(step) {
@@ -270,7 +274,10 @@ export function stepHunk(step) {
   // The hunk the top of the body is in: the last that starts at or above it.
   const here = heads.findLastIndex((head) => hunkTop(head) <= top + 1);
   const inside = here >= 0 && hunkTop(heads[here]) < top - 1;
-  const to = heads[step > 0 ? here + 1 : inside ? here : here - 1];
+  // Above the first hunk is only the body's padding and a rename's old name, so
+  // a diff just opened is already showing that hunk and forward is the second:
+  // scrolling those few pixels to the first would look like a dead key.
+  const to = heads[step > 0 ? Math.max(here, 0) + 1 : inside ? here : here - 1];
   if (to) jumpTo(to);
 }
 
@@ -453,7 +460,8 @@ export async function openDiff(f, onViewed = setViewed) {
   // Only where there is an outline: one hunk's header says nothing the bar
   // does not, and a whole file has none.
   heads = hunks.map((k) => rows[k.at]);
-  heads.forEach((head) => head.classList.add('head'));
+  // style.css cuts a header at the pane's edge, so its title has the whole of it.
+  heads.forEach((head) => { head.classList.add('head'); head.title = head.textContent; });
   paintOutline(f.path, hunks, (at) => jumpTo(rows[at]));
 }
 
