@@ -117,10 +117,10 @@ term.open(document.getElementById('term-host'));
 // is further on. No pair of letters is left, and N and P, the usual pair, are
 // a dead key and Claude Code's model switch; the brackets, which point the
 // way, are the queue's tabs. Option+= and Option+- type ≠ and – on a US Mac,
-// which a prompt can spare, and a Czech or Slovak Mac has a dead key on each,
-// as more layouts have on the brackets. No browser takes Alt with either (zoom
-// is Ctrl), and Claude Code binds neither. docs/Keys.md has every Alt key and
-// what holds it.
+// which a prompt can spare, and each is a dead key on fewer layouts than
+// either bracket (Czech and Slovak on both, German and Italian on =). No
+// browser takes Alt with either (zoom is Ctrl), and Claude Code binds neither.
+// docs/Keys.md has every Alt key and what holds it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. `at` is the
