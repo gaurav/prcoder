@@ -39,7 +39,8 @@
 //   control's selector.
 //   A key that presses nothing on screen (J, K, X, R) has no `at`, and the
 //   shortcut sheet is where to find it. While they show, a control a render
-//   replaced gets its badge again (bindKeys says how).
+//   replaced gets its badge again, and letting go of Alt is kept from the
+//   browser's menu bar (bindKeys says why).
 // - Modifiers are spelled in a fixed order, Ctrl+Alt+Shift+Meta, so a binding
 //   is a plain string with one spelling.
 //
@@ -172,7 +173,17 @@ export function bindKeys(map, term) {
     } else if (!e.altKey) hide();
     else wait();
   }, true);
-  window.addEventListener('keyup', (e) => { if (e.key === 'Alt') hide(); }, true);
+  // A release of Alt alone hands Firefox on Windows and Linux its menu bar,
+  // and Chromium on Windows its menu button, and the focus goes with it, so
+  // the next letter typed opens a browser menu instead of reaching the agent.
+  // Holding Alt to read the badges ends in that release, so once they have
+  // shown, the release is taken. A quick tap, short of HINT_MS, is left to
+  // the browser, for a reader who reaches its menus that way.
+  window.addEventListener('keyup', (e) => {
+    if (e.key !== 'Alt') return;
+    if (document.documentElement.classList.contains('alt-held')) e.preventDefault();
+    hide();
+  }, true);
   window.addEventListener('blur', hide);
 
   // xterm reads a key before the page does, so a terminal binding is hooked

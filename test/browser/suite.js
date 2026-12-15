@@ -469,6 +469,10 @@ test('holding Alt shows each shortcut\'s key on the control it presses', { skip 
     return getComputedStyle(el, '::after').content === 'none' ? null : el.dataset.hint;
   }, sel);
   const past = () => fresh.waitForTimeout(HINT_MS + 200);
+  // Whether the last release of Alt was taken from the browser, which would
+  // otherwise give Firefox on Windows and Linux its menu bar, and the focus.
+  await fresh.evaluate(() => window.addEventListener('keyup', (e) => { if (e.key === 'Alt') window.altUpTaken = e.defaultPrevented; }));
+  const taken = () => fresh.evaluate(() => window.altUpTaken);
   await fresh.locator('#term-host').click();
   await fresh.keyboard.down('Alt');
   assert.equal(await held(), false, 'not at once');
@@ -489,7 +493,10 @@ test('holding Alt shows each shortcut\'s key on the control it presses', { skip 
   await fresh.waitForSelector('#queue-body .tab.on[data-tab="local"]');
   await fresh.keyboard.up('Alt');
   assert.equal(await held(), false);
+  assert.equal(await taken(), true, 'a release after the badges is not the menu bar\'s');
   assert.equal(await badge('#queue-body .tab[data-tab="local"]'), null);
+  await fresh.keyboard.press('Alt');
+  assert.equal(await taken(), false, 'a quick tap of Alt is left to the browser');
   await fresh.keyboard.down('Alt');
   await fresh.keyboard.press('BracketRight');
   await past();

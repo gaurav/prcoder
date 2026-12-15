@@ -83,7 +83,8 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 Holding Alt (Option) on its own for a moment shows each key on the control it presses: [ on the
 Local tab, G on the coding agent pane's ▼, and so on. Pressing another key first, as typing with
 Option or a shortcut you know does, keeps them hidden; letting go of Alt hides them again. Once
-shown, they stay through Alt+[ and the other keys while Alt is still held. A key with no control of its own (J, K, X, R) is only on the shortcut sheet.
+shown, they stay through Alt+[ and the other keys while Alt is still held, and letting go then does
+not hand the browser its menu bar, as a bare Alt does in Firefox on Windows and Linux. A key with no control of its own (J, K, X, R) is only on the shortcut sheet.
 
 The terminal belongs to the coding agent, and every key pressed in it is the agent's -- except
 these, while the *While* column holds. The loop these keys are for ends in the terminal, asking
