@@ -244,10 +244,10 @@ function jumpTo(head) {
   const body = el('diff-body');
   body.scrollTop += hunkTop(head) - body.getBoundingClientRect().top;
 }
-/** Whether Alt+] and Alt+[ have hunks to step through: a diff with an outline, not folded away. */
+/** Whether Alt+= and Alt+- have hunks to step through: a diff with an outline, not folded away. */
 export const canStepHunk = () => heads.length > 0 && el('diff-body').checkVisibility();
 /**
- * Alt+] and Alt+[: scroll to the next hunk, or back to the start of this one
+ * Alt+= and Alt+-: scroll to the next hunk, or back to the start of this one
  * and then the one before, stopping at the ends as Alt+J and Alt+K do.
  */
 export function stepHunk(step) {
