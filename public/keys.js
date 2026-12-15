@@ -34,10 +34,32 @@
 //   Alt+G would unfold the terminal and focus it, which the inert page
 //   refuses, so the focus is lost. A binding written `{ fn, modal: true }`
 //   fires anyway, so the key that opens the shortcut sheet can close it.
+// - Holding Alt (Option) alone for HINT_MS shows each binding's key on the
+//   control it presses, a binding written `{ fn, at }` with `at` that
+//   control's selector.
+//   A key that presses nothing on screen (J, K, X, R) has no `at`, and the
+//   shortcut sheet is where to find it. While they show, a control a render
+//   replaced gets its badge again, and letting go of Alt is kept from the
+//   browser's menu bar (bindKeys says why).
 // - Modifiers are spelled in a fixed order, Ctrl+Alt+Shift+Meta, so a binding
 //   is a plain string with one spelling.
 //
 // This file loads only in the browser; nothing on the server imports it.
+
+/**
+ * How long Alt is held alone before the keys show on the controls (bindKeys).
+ * Long enough that holding Option for a character, or pausing on Alt before
+ * the rest of a shortcut, never shows them; someone looking for a key waits
+ * it out once. 300ms flashed them in ordinary use. 3s is the next to try if
+ * 2s still does; #247 is where that is decided.
+ */
+export const HINT_MS = 2000;
+/**
+ * How far a key badge reaches past its control's top and right edges: the
+ * raise in style.css's `.alt-held [data-hint]::after` (11px and 12px) and its
+ * 2px ring. A control nearer the window's edge than this has its badge moved.
+ */
+const HINT_ROOM = 14;
 
 /** The inputs nothing is typed into, which a shortcut may fire from. */
 const NOT_TEXT = ['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'color', 'range']
@@ -55,10 +77,11 @@ export const isTyping = (target) => target instanceof Element
  */
 const CODE = { Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Enter: '↩', Space: '␣', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
 const MOD = { Ctrl: ['Ctrl', '⌃'], Alt: ['Alt', '⌥'], Shift: ['Shift', '⇧'], Meta: ['Win', '⌘'] };
+/** The key a binding's last part names, as a US keyboard prints it: `KeyV` is `V`. */
+export const keyOf = (code) => CODE[code] ?? code.replace(/^(Key|Digit)/, '');
 export function keyLabel(name, mac = false) {
   const parts = name.split('+');
-  const code = parts.pop();
-  const key = CODE[code] ?? code.replace(/^(Key|Digit)/, '');
+  const key = keyOf(parts.pop());
   const mods = parts.map((m) => MOD[m]?.[mac ? 1 : 0] ?? m);
   return mac ? [...mods, key].join('') : [...mods, key].join('+');
 }
@@ -120,6 +143,72 @@ export function bindKeys(map, term) {
     e.preventDefault();
     if (!e.repeat) fn(e);
   });
+  // Alt alone, and not AltGr, which arrives with Ctrl on Windows: capturing,
+  // on the window, so a press in the terminal is seen before xterm's own
+  // listener. Only once Alt has been held HINT_MS with no other key: a Mac
+  // types with Option, and Option+letter, or a shortcut pressed by someone
+  // who knows it, comes well inside that, so the badges do not flash on every
+  // one. One fixed delay, set by feel (HINT_MS says what to try next). Once
+  // they are up they stay while Alt is held, through Alt+[ and the like. A
+  // keyup of Alt, any key without Alt, or the window losing focus (Alt+Tab
+  // away, whose keyup never comes back) puts them away.
+  //
+  // A badge is a data-hint on the control, so a control a render replaces
+  // loses it: Alt+[ redraws the queue's tabs, and so does a push from the
+  // server. While the badges are up, an observer stamps them again after
+  // every change to the page. A repeat of the held Alt would not do: a Mac
+  // never repeats Option, and elsewhere the repeat moves to the key pressed
+  // after it. The observer watches childList only, so stamping, an attribute
+  // change, does not wake it.
+  //
+  // The badge is raised off the control's top-right corner (style.css), so
+  // where that would leave the window it is marked to hang below the corner or
+  // tuck in from the right instead. HINT_ROOM is the raise and the badge's ring
+  // there; which controls lack it depends on the notices and folds, so it is
+  // measured on every stamp.
+  const stamp = () => {
+    for (const [name, binding] of Object.entries(map)) {
+      if (!binding?.at) continue;
+      for (const el of document.querySelectorAll(binding.at)) {
+        el.dataset.hint = keyOf(name.split('+').pop());
+        const r = el.getBoundingClientRect();
+        el.toggleAttribute('data-hint-below', r.top < HINT_ROOM);
+        el.toggleAttribute('data-hint-inside', innerWidth - r.right < HINT_ROOM);
+      }
+    }
+  };
+  const redraws = new MutationObserver(stamp);
+  const hints = (on) => {
+    if (on) {
+      stamp();
+      redraws.observe(document.body, { childList: true, subtree: true });
+    } else redraws.disconnect();
+    document.documentElement.classList.toggle('alt-held', on);
+  };
+  let pending = null;
+  const wait = () => { clearTimeout(pending); pending = null; };
+  const hide = () => { wait(); hints(false); };
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Alt' && !e.ctrlKey && !e.metaKey) {
+      if (!document.documentElement.classList.contains('alt-held')) {
+        pending ??= setTimeout(() => { pending = null; hints(true); }, HINT_MS);
+      }
+    } else if (!e.altKey) hide();
+    else wait();
+  }, true);
+  // A release of Alt alone hands Firefox on Windows and Linux its menu bar,
+  // and Chromium on Windows its menu button, and the focus goes with it, so
+  // the next letter typed opens a browser menu instead of reaching the agent.
+  // Holding Alt to read the badges ends in that release, so once they have
+  // shown, the release is taken. A quick tap, short of HINT_MS, is left to
+  // the browser, for a reader who reaches its menus that way.
+  window.addEventListener('keyup', (e) => {
+    if (e.key !== 'Alt') return;
+    if (document.documentElement.classList.contains('alt-held')) e.preventDefault();
+    hide();
+  }, true);
+  window.addEventListener('blur', hide);
+
   // xterm reads a key before the page does, so a terminal binding is hooked
   // into xterm. Returning false there makes xterm leave the key alone: it
   // neither types it nor stops it, so the keydown still bubbles up to the
