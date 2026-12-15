@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
-import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems } from './github.js';
-import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
+import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
+import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
@@ -761,7 +761,10 @@ const routes = {
     // rather than trusting a sync verdict computed without a remote head.
     const pushed = !(await remoteBranchHead(repo, branch));
     if (pushed) await pushBranch(repo);
-    return { url: compareUrl(facts.nameWithOwner, facts.defaultBranch, branch, await originOwner(repo)), pushed };
+    // After the push, so a branch pushed just now is on origin for the walk.
+    const owner = await originOwner(repo);
+    const base = await compareBase(branch, facts, owner);
+    return { url: compareUrl(facts.nameWithOwner, base, branch, owner), pushed, base };
   },
 
   /**
@@ -1407,10 +1410,55 @@ async function openGithub() {
   const choice = await choiceFor(branch, repos);
   const found = await serial(() => findPrs(branch, facts, { has: (oids) => commitsKnown(oids, repo), checks: false, chosen: choice, fresh: true }));
   const url = pickPr(found, { head, chosen: choice, shown: pr?.url, repos })?.url;
+  const owner = await originOwner(repo);
   openBrowser(githubUrl({
     prUrl: url, nameWithOwner, defaultBranch, branch,
-    pushed: Boolean(await trackingHead(repo, branch)), owner: await originOwner(repo),
+    pushed: Boolean(await trackingHead(repo, branch)), owner,
+    base: url || !branch || branch === defaultBranch ? defaultBranch : await compareBase(branch, facts, owner),
   }));
+}
+
+/**
+ * What a new pull request from `branch` is compared against: the branch it is
+ * built on, as the Stack tab and the branch-only pane find it (branchesBelow,
+ * walking from HEAD), and the default branch when it was cut from that or git
+ * cannot say. Without it, a branch stacked on another (`--worktree <b> --base
+ * <ref>`) opened a pull request against the default branch, carrying every
+ * commit of the branch below.
+ *
+ * The open pull requests break the walk's ties, as they do for /api/below:
+ * the PRs tab's listing, or `.prcoder/pulls.json` of any age, since a head
+ * and base change rarely; none is git alone.
+ *
+ * The walk is a guess the Stack tab can afford and a pull request's base
+ * cannot, so each branch it found, nearest first, is held to whyNotBase in
+ * git.js -- built on by more than git's guess, not merged, still on origin --
+ * and the first that passes is the base. Going on past one that fails is what
+ * gets past a backup of this branch to the branch below both. None passing,
+ * or a walk or a check that fails, is the default branch, which is what a
+ * compare page was before.
+ *
+ * ponytail: origin only. The walk reads `refs/remotes/origin`, and the compare
+ * page is the base repository's, so in a clone of a fork (`owner` not the base
+ * repository's) a branch of the fork's would be a base GitHub cannot find:
+ * the default branch there, until #143.
+ */
+async function compareBase(branch, { nameWithOwner, defaultBranch }, owner) {
+  if (owner?.toLowerCase() !== nameWithOwner.split('/')[0].toLowerCase()) return defaultBranch;
+  try {
+    const listed = pulls ?? await readPulls(repo, nameWithOwner).catch(() => null);
+    const prs = (listed?.pulls ?? []).filter((p) => !p.isCrossRepository)
+      .map(({ headRefName, baseRefName }) => ({ headRefName, baseRefName }));
+    for (const name of (await branchesBelow(repo, branch, defaultBranch, { current: true, prs })).names) {
+      const why = await whyNotBase(repo, branch, name, await headStates(repo, nameWithOwner, name));
+      if (!why) return name;
+      term.verbose(`not comparing ${branch} against ${name}: ${why}`);
+    }
+    return defaultBranch;
+  } catch (e) {
+    term.debug(`compared against ${defaultBranch}, not the branch below ${branch}: ${e.message}`);
+    return defaultBranch;
+  }
 }
 
 // `t` and `f`: a terminal, or the file manager, on the repo. Detached like the

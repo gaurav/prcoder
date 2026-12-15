@@ -70,7 +70,11 @@ name a branch could have is looked for on a remote, so `feat*` is not read as a 
 fetches every `feat-` branch. The new branch tracks nothing, as one from the default branch does.
 A branch that is already there is used only when the base is in its history, so the same command
 run twice starts in the same worktree; one built on something else is refused rather than started
-with `--base` ignored. `--base` goes with a branch only: a pull request has its base already.
+with `--base` ignored. `--base` goes with a branch only: a pull request has its base already. A
+pull request opened from the worktree with **Create PR** or `g` is compared against the branch
+below while origin has it and its pull request has not merged ([Panes.md](Panes.md)), so it does
+not carry the base's commits. The branch's reflog is what says it was made from the base: one
+whose reflog has expired is compared against the base only while that has an open pull request.
 
 **A pull request** is checked out in its worktree the way `prcoder <pr>` checks one out, with the
 same refusals: gh's checkout, and for one whose branch is gone from GitHub, the pull request's
