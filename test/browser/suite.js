@@ -5521,6 +5521,32 @@ test('a hunk\'s header stays at the top of its hunk, and Alt+= and Alt+- step th
   await fresh.close();
 });
 
+// A diff just opened shows its first hunk a few pixels down, under the body's
+// padding and, in a renamed file, the old name. The first Alt+= has to leave
+// that hunk, not scroll those pixels to it.
+test('the first Alt+= in a diff goes to its second hunk', { skip }, async () => {
+  const fresh = await newPage();
+  const filler = Array.from({ length: 80 }, (_, i) => ` line ${i}`).join('\n');
+  const patch = ['first', 'second'].map((name, i) => `@@ -${i * 100 + 1},81 +${i * 100 + 1},81 @@ ${name}\n-a\n+b\n${filler}`).join('\n');
+  await fresh.route('**/api/diff', (r) => {
+    const { path } = r.request().postDataJSON();
+    return r.fulfill({ json: { path, patch, from: path === 'app.tsx' ? 'old.tsx' : undefined } });
+  });
+  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
+  for (const [path, rows] of [['evil.js', 166], ['app.tsx', 167]]) {
+    await fresh.locator(`.file[data-path="${path}"] .path`).click();
+    await fresh.waitForFunction((n) => document.querySelectorAll('#diff-body .dl').length === n, rows);
+    assert.equal(await fresh.$eval('#diff-body', (el) => el.scrollTop), 0, `${path} opens at its top`);
+    await fresh.keyboard.press('Alt+Equal');
+    assert.equal(await fresh.evaluate(() => {
+      const head = document.querySelectorAll('#diff-body .dl.head')[1];
+      const top = document.getElementById('diff-body').getBoundingClientRect().top;
+      return Math.round(head.nextElementSibling.getBoundingClientRect().top - head.offsetHeight - top);
+    }), 0, `${path}: the second hunk is at the top`);
+  }
+  await fresh.close();
+});
+
 // A file with no patch returns before the outline is rebuilt, so opening one
 // after a file with several hunks left that file's hunks there to jump to.
 test('a file with no diff does not keep the last file\'s outline', { skip }, async () => {

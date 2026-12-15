@@ -260,7 +260,10 @@ export function stepHunk(step) {
   // The hunk the top of the body is in: the last that starts at or above it.
   const here = heads.findLastIndex((head) => hunkTop(head) <= top + 1);
   const inside = here >= 0 && hunkTop(heads[here]) < top - 1;
-  const to = heads[step > 0 ? here + 1 : inside ? here : here - 1];
+  // Above the first hunk is only the body's padding and a rename's old name, so
+  // a diff just opened is already showing that hunk and forward is the second:
+  // scrolling those few pixels to the first would look like a dead key.
+  const to = heads[step > 0 ? Math.max(here, 0) + 1 : inside ? here : here - 1];
   if (to) jumpTo(to);
 }
 
