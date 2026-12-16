@@ -8,8 +8,7 @@ import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE }
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
-import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
-import { age, dayLabel, timeLabel } from './items.js';
+import { historyStale, setHistoryOn, showHistory, historyThere } from './history.js';
 import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping, mac } from './keys.js';
 import { fold, folded, canFold } from './folds.js';
@@ -175,9 +174,6 @@ const PORTS_DOC = 'https://github.com/gaurav/prcoder/blob/main/docs/Ports.md#fin
 // Replaced, not reopened, by the exit panel's "Start coding agent": one
 // socket is one PTY.
 let ws;
-// Lines sent to the agent so far, for the last-prompt notice to tell whether
-// one went while it was reading (lastPromptNotice).
-let sends = 0;
 // `WebSocket.OPEN` is read off the global constructor, so a Playwright init
 // script that wraps `window.WebSocket` without copying its four state statics
 // makes it undefined. Every send then returns false, and the page silently
@@ -187,13 +183,10 @@ const send = (msg) => {
   ws.send(JSON.stringify(msg));
   // A line sent is the start of a turn -- Enter in the terminal, or an item
   // sent from the queue, which appends its own. See the tab icon below. It is
-  // also a prompt the History column does not have yet, and the end of what the
-  // last-prompt notice was for.
+  // also a prompt the History column does not have yet.
   if (msg.type === 'input' && msg.data.endsWith('\r')) {
     turn(true);
     historyStale();
-    sends++;
-    dismissLastPrompt();
   }
   return true;
 };
@@ -343,7 +336,6 @@ function connect(query = '') {
       }
       sessionStorage.setItem(PTY_SEEN, '1');
     } catch { /* private mode: no memory, so no claim about a previous session */ }
-    lastPromptNotice();
   };
   // 1008 is the server refusing before the spawn (sameOrigin, sessionArgs), so
   // no agent ever ran: say why, since after a start-again with a model it would
@@ -404,10 +396,7 @@ const exitForm = document.getElementById('term-exit');
 // from the bar, and a reply landing late must not take it back. An effort the
 // select has no option for (`--effort extreme`) gets one: setting a select to
 // a value it lacks blanks it, which shows "as started" rather than the value.
-// Kept, not only awaited: the last-prompt notice asks it whether there is a
-// history to read at all.
-const whoami = api('/api/whoami', undefined, 'GET');
-whoami.then(({ started, version, history }) => {
+api('/api/whoami', undefined, 'GET').then(({ started, version, history }) => {
   document.getElementById('menu-version').textContent = version ? `prcoder ${version}` : '';
   setHistoryOn(history);
   const { model, effort } = exitForm.elements;
@@ -423,32 +412,6 @@ exitForm.onsubmit = (e) => {
   connect(new URLSearchParams(new FormData(exitForm)).toString());
 };
 
-// The last prompt sent from this working copy, when the agent connects: on
-// opening the page after a break, what you were doing; after Start in the
-// exit bar, the prompt the session died on. Text only: the History column's
-// rows have ▶ to type one back in, and a button here was the one thing on
-// the page that typed text the user could not see whole. A notice, since it
-// waits to be read; the next Enter in the terminal takes it down
-// (dismissLastPrompt), since by then it has been. From the History column's own
-// listing (lastPrompt), not a read of its own. It goes up beside whatever
-// ws.onopen said about the reconnect -- a reload's toast, or the notice a
-// restored or duplicated tab gets -- which it used to give way to when the two
-// shared the toast's slot. Not after a line has been sent while it read: that
-// Enter came before there was a notice to take down, and the notice would go
-// up over the session you had already moved on with, until the next one.
-async function lastPromptNotice() {
-  const before = sends;
-  let on;
-  try { ({ history: on } = await whoami); } catch { return; }
-  if (!on) return;
-  const p = await lastPrompt();
-  if (!p || sends !== before) return;
-  const text = p.text.replace(/\s+/g, ' ').trim();
-  const cut = text.length > 140 ? `${text.slice(0, 139)}…` : text;
-  const when = `${age(new Date(p.at).toISOString())} (${dayLabel(p.at)} ${timeLabel(p.at)})`;
-  notice(`Last prompt, ${when}: ${cut}`, { kind: 'last-prompt' });
-}
-const dismissLastPrompt = () => dismissNotice('last-prompt');
 // prcoder is gone, and with it everything on the page: the pull request pane,
 // the queue and the terminal all talk to the server, so none of it works and
 // none of it should look as if it might. One modal over the window says so,

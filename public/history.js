@@ -203,7 +203,7 @@ const keyOf = (p) => `${p.session}:${p.at}`;
 const matching = () => (listing?.prompts ?? []).filter((p) => historyMatches(p, query));
 
 /**
- * Read the history: once, unless `force` (the timer, ⟳, lastPrompt). A read
+ * Read the history: once, unless `force` (the timer, ⟳, historyStale). A read
  * already out is shared; the read after an Enter is the one that cannot share
  * it, and asks for another instead (historyStale). The listing held goes back as `have`, and an
  * answer of `unchanged` keeps it, so the rows on screen -- a selection in
@@ -258,26 +258,6 @@ function flashToggle() {
   t.classList.remove('flash');
   void t.offsetWidth;
   t.classList.add('flash');
-}
-
-// Slash commands that end, leave or wipe a session rather than ask for work:
-// the newest prompt is very often the /exit that ended the session, and
-// "Last prompt: /exit" says nothing about what you were doing.
-const LEAVING = new Set(['/exit', '/quit', '/clear', '/resume']);
-
-/**
- * The prompt for the notice the Claude pane puts up when the agent connects
- * (lastPromptNotice in app.js): the newest sent from the working copy itself,
- * where this pane's agent runs -- not a worktree under data/, whose sessions
- * are another pull request's -- that is not one of the commands above. After
- * a read, forced, since after Start in the exit bar it is the prompt the
- * session died on that is wanted, and loadHistory(true) joins a read already
- * out -- on opening the page, setHistoryOn's. Null with nothing sent, or
- * nothing readable.
- */
-export async function lastPrompt() {
-  await loadHistory(true);
-  return listing?.prompts?.find((p) => p.where === '' && !LEAVING.has(commandOf(p.text))) ?? null;
 }
 
 /**

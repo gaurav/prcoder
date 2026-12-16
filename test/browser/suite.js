@@ -232,8 +232,7 @@ const posted = [];
 // `history` is /api/history's answer for a page with the History column -- or
 // a function answering the route, for a test that counts the reads -- and
 // null for one without: whoami then says there is none to read, so no column
-// is drawn and no last-prompt notice put up, which is what every other test
-// here expects of a first open.
+// is drawn, which is what every other test here expects of a first open.
 // `platform` is the navigator.platform the page reads, and it is Linux unless
 // a test is about a Mac, so a run on a Mac does what CI's does. Two things
 // hang on it. xterm on a Mac leaves Alt+key to the browser, which under
@@ -3013,15 +3012,12 @@ test('the History button is hidden when there is no history to read', { skip }, 
   await p.close();
 });
 
-// The History column and the last-prompt notice, from a listing the route
-// answers: the notice first, since it is up as soon as the agent connects,
-// sticky and text only; Enter in the terminal takes it down.
-// Then the column, minimised here as a page that last left it so opens: the
-// last stage on the header's ↺, and one click to open it beside Local -- the
-// days by the local calendar, the titled session and the worktree's, the
-// slash command marked, every row with its time and a copy button named by
-// words, and the search narrowing the rows.
-test('the History column lists what was sent by day and session, and the last prompt is a notice', { skip }, async () => {
+// The History column, from a listing the route answers, minimised as a page
+// that last left it so opens: the last stage on the header's ↺, and one click
+// to open it beside Local -- the days by the local calendar, the titled
+// session and the worktree's, the slash command marked, every row with its
+// time and a copy button named by words, and the search narrowing the rows.
+test('the History column lists what was sent by day and session', { skip }, async () => {
   const S = '6f1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b';
   const T = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
   // Fixed local times, so the day labels and the clock are the same at any
@@ -3068,29 +3064,25 @@ test('the History column lists what was sent by day and session, and the last pr
     return r.fulfill({ json: queue });
   });
   const toggle = p.locator('#queue-history-toggle');
-  const line = '#notices > li[data-kind="last-prompt"]';
-  await p.waitForSelector(line);
-  assert.match(await p.textContent(`${line} .text`), /^Last prompt, .+ \(Today 00:05\): \/code-review high$/);
-  // Text only: its one button is the list's ✕, not a ▶.
-  assert.equal(await p.locator(`${line} button`).count(), 1);
-  // The file is read when the page opens, so the last stage is on the ↺ with
-  // the column minimised, and the notice is drawn from the same read -- one,
-  // whole, with no `limit` of its own. Enter in the terminal is the next
-  // prompt, which takes the notice down and, a second later, has the file
-  // read again with the column still minimised, so the stage keeps up.
+  // The file is read when the page opens, once and whole, so the last stage is
+  // on the ↺ with the column minimised. Enter in the terminal is the next
+  // prompt, which a second later has the file read again with the column still
+  // minimised, so the stage keeps up.
   await p.waitForFunction(() => /^↺ \/code-review /.test(document.querySelector('#queue-history-toggle')?.textContent ?? ''));
   // The ↺ says the last stage: the newest command sent from the working copy
   // itself, how long ago, and nothing after it here; the hover has it in words.
   assert.match(await toggle.textContent(), /^↺ \/code-review (now|\d+[mh])$/);
   assert.match(await toggle.getAttribute('title'), /^show what you sent the coding agent \(Alt\+H\)\n\/code-review high, .+ \(Today 00:05\)$/);
-  assert.deepEqual(reads, [{}], 'one read on opening, for the stage and the notice both');
+  assert.deepEqual(reads, [{}], 'one read on opening');
+  // Set as the socket opens: an Enter before that goes nowhere.
+  await p.waitForFunction(() => sessionStorage.getItem('prcoder:pty'));
+  assert.equal(await p.locator('#notices > li').count(), 0, 'and nothing to dismiss, with the ↺ saying it');
   assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   assert.equal(await p.locator('#queue-history').isVisible(), false, 'minimised, as it was left');
   assert.equal(await p.locator('#queue-body .tab', { hasText: /History/ }).count(), 0, 'and not a tab');
   const before = reads.length;
   const again = p.waitForResponse('**/api/history');
   await p.locator('#term-host textarea').press('Enter');
-  await p.waitForSelector(line, { state: 'detached' });
   await again;
   assert.equal(reads.length, before + 1, 'one read for the prompt sent');
   assert.equal(await p.locator('#queue-history').isVisible(), false, 'read with the column minimised');
@@ -3312,42 +3304,6 @@ test('a History read out when an Enter is sent is followed by another', { skip }
   await p.close();
 });
 
-// The notice is for picking a task back up, so it skips the /exit that so
-// often ended the session, and a prompt sent in a worktree under data/, which
-// is another pull request's session and not this pane's.
-test('the last-prompt notice skips /exit and a worktree\'s prompts', { skip }, async () => {
-  const S = '6f1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b';
-  const at = Date.now() - 60_000;
-  const p = await newPage({ history: { prompts: [
-    { at, text: 'sent in a worktree', session: S, where: 'data/wt-1' },
-    { at: at - 1000, text: '/exit', session: S, where: '' },
-    { at: at - 2000, text: '/clear', session: S, where: '' },
-    { at: at - 3000, text: 'the task the session was on', session: S, where: '' },
-  ], sessions: {}, read: at, skipped: 0 } });
-  assert.match(await p.locator('#notices > li[data-kind="last-prompt"] .text').textContent(), /: the task the session was on$/);
-  await p.close();
-});
-
-// A read that lands after a prompt was sent puts nothing up: the Enter came
-// before there was a notice to take down, and one put up now would sit over
-// the session until the next.
-test('the last-prompt notice stays down when a prompt is sent before it is read', { skip }, async () => {
-  let answer;
-  const held = new Promise((res) => { answer = res; });
-  const at = Date.now() - 60_000;
-  const p = await newPage({ history: async (r) => {
-    await held;
-    return r.fulfill({ json: { enabled: true, prompts: [{ at, text: 'an old prompt', session: null, where: '' }], sessions: {}, read: at, skipped: 0 } });
-  } });
-  await p.waitForFunction(() => document.querySelector('#term-host textarea'));
-  await p.locator('#term-host textarea').press('Enter');
-  answer();
-  await p.waitForFunction(() => /^↺ (now|\d+[mhd])$/.test(document.querySelector('#queue-history-toggle')?.textContent ?? ''));
-  await p.waitForTimeout(200);
-  assert.equal(await p.locator('#notices > li[data-kind="last-prompt"]').count(), 0);
-  await p.close();
-});
-
 // The history keeps a paste as its placeholder only, so a row that held one
 // says so after ▶ or ↓, and a row that did not says nothing more.
 test('▶ and ↓ on a history row that held a paste say the paste is missing', { skip }, async () => {
@@ -3361,7 +3317,9 @@ test('▶ and ↓ on a history row that held a paste say the paste is missing', 
     if (r.request().method() === 'PUT') queue = r.request().postDataJSON().items;
     return r.fulfill({ json: queue });
   });
-  await p.waitForSelector('#notices > li[data-kind="last-prompt"]');
+  await p.waitForSelector('#queue-history .item.history');
+  // Set as the socket opens: a ▶ before that types nothing.
+  await p.waitForFunction(() => sessionStorage.getItem('prcoder:pty'));
   const row = (text) => p.locator('#queue-body .item.history', { hasText: text }).locator('.actions button');
   const missing = '#notices > li[data-kind="paste-missing"]';
   await row('no paste').nth(0).click();

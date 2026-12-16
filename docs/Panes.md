@@ -582,17 +582,6 @@ the first, taking over its focus if it had it. The list pushes the panes down ra
 them, and it never takes the coding agent below its 120px: a queue dragged to its limit gives up the
 room instead, and so does a diff at its cap, which is half the column less the list.
 
-When the agent connects -- the page opened, or **Start coding agent** pressed in the bar below --
-a notice says the last prompt sent from this working copy and when, `Last prompt, 2 hours
-ago (Today 21:14): …`, the first 140 characters of it, for the session that died mid-task. It
-skips `/exit`, `/quit`, `/clear` and `/resume`, which end or leave a session rather than say what it
-was doing, and a prompt sent in a worktree under `data/`, which was another pull request's. The
-next Enter in the terminal takes it down, since by then it has been read. It is drawn from the
-same record as the queue's History column, which has the rest and, on each row, the ▶ that types a
-prompt back in; the notice itself has no button, since the text it shows is cut. It is up
-together with whatever the reconnect said: a deliberate reload's toast, or the notice that a
-restored, revisited or duplicated tab gets.
-
 When Claude exits, a bar under its last output offers to start it again, optionally with a
 different model or effort, or to quit prcoder. Left to right: **Quit prcoder**, outlined in red
 and standing alone, so it is found without reading the bar; the Model and Effort fields; **Start
@@ -906,7 +895,7 @@ slash command sent from the working copy itself, how long ago, and how many prom
 it -- `↺ /code-review 2h +3` is a review run two hours ago and three prompts of fixing since. A
 command that only changes or shows the session (`/model`, `/fast`, `/exit` and the like; `SETTINGS`
 in `public/items.js`) is neither a stage nor counted, `/clear` is a stage, and a worktree's prompts
-under `data/` are left out as they are from the last-prompt notice. With no command sent it is
+under `data/` are left out, as another pull request's. With no command sent it is
 only how long ago the last prompt was, `↺ 12m`. Hovering gives the command as typed, its time, and
 the last prompt's time and first words; the age is redrawn every half minute from what is already
 held, with nothing read. The column's

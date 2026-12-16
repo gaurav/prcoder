@@ -328,7 +328,9 @@ column nobody is looking at. The read can be that frequent because one that find
 back: the page says which listing it holds (`have`) and is
 told `unchanged`. The button itself says the last slash command, its age and the prompts since,
 rather than a count of the day's prompts: the stages of a round are mostly commands, so the last
-one is most of the answer to "where was I?", and it is there with the column minimised.
+one is most of the answer to "where was I?", and it is there with the column minimised. So nothing
+else says the last prompt when the agent connects: a notice with it would repeat the column's top
+row, or the ↺'s hover, and have to be dismissed.
 
 **The pane shows what is checked out.** The pull request pane only ever shows a pull request of
 the branch the working copy is on, and changes when the branch does: the switcher, `prcoder
