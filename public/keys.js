@@ -31,7 +31,7 @@
 //   agent's prompt, and holding Alt+W does not flicker the wrap.
 // - Nothing fires behind a modal <dialog>. The page under one is inert, so a
 //   key that acted on it would change panes nobody can see or reach -- and
-//   Alt+G would unfold the terminal and focus it, which the inert page
+//   Alt+G would put the focus in the terminal, which the inert page
 //   refuses, so the focus is lost. A binding written `{ fn, modal: true }`
 //   fires anyway, so the key that opens the shortcut sheet can close it.
 // - Holding Alt (Option) alone for HINT_MS shows each binding's key on the

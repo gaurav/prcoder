@@ -22,8 +22,8 @@ own. A repo whose port changes (`port.json` deleted, its port busy at startup, o
 with `--port` or `PRCODER_PORT`) opens with the default layout, and gets the old one back once it
 is on the old port again.
 
-The terminal folds to its header line with a click anywhere on that line, or with Alt+G, from
-inside it too; the ▼ before its title says so, and is the keyboard's other way in. The diff (or the queue, with no diff open) takes the room,
+The terminal folds to its header line with a click anywhere on that line; the ▼ before its title
+says so, and is the keyboard's way in. Alt+G unfolds it but never folds it (below). The diff (or the queue, with no diff open) takes the room,
 and another click unfolds it. Folding never touches the session, which keeps running folded. While
 a turn runs, the folded header says `working` beside its title after a small red octagon, the
 tab's busy icon in miniature and from the same signal. An octagon and not a dot, so that it cannot
@@ -77,7 +77,7 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+] | switches the queue to its PRs tab, likewise                                      | always                                           |
 | Alt+\ | switches the queue to its Issues tab, likewise                                   | always                                           |
 | Alt+. | opens the pull request switcher with the caret in its search field               | the switcher is there: no uncommitted work, or the branch has pull requests of its own to pick between |
-| Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
+| Alt+G | goes to the coding agent: unfolds its pane and puts the focus in the terminal; pressed there, folds the diff, or brings it back | always |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
 
 Holding Alt (Option) on its own for two seconds shows each key on the control it presses: [ on the
@@ -104,6 +104,12 @@ The same key pressed twice within half a second also folds the diff, if a file i
 coding agent pane, so the queue has the whole column. The second press does not reload the tab.
 Alt+G, or the coding agent pane's ▼, which has the focus if the terminal had it, brings the
 terminal back.
+
+Alt+G is for reaching the coding agent, so it never hides it. From anywhere else it puts the focus
+in the terminal and folds nothing. Pressed in the terminal it folds the diff, so the agent has
+the room, and the next press brings the diff back; with no file open it does nothing there. Pressed
+twice within half a second it ends with the diff folded, wherever the focus was and whether or not the
+diff was folded already, as a queue tab's key pressed twice ends with the queue enlarged.
 
 Alt+J, Alt+K and Alt+X open a file the way a click does: the diff unfolds, and the row scrolls
 into view if the Files tab is showing. They also open the group and directory the row is in, if

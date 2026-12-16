@@ -597,11 +597,12 @@ test('Alt+] that types ] on a Mac goes to the agent, and switches the tab only o
   await fresh.keyboard.press('Alt+BracketRight');
   await fresh.waitForSelector('#queue-body .tab.on[data-tab="pulls"]');
   // A letter is still the shortcut's: Alt+G arrives as `g`, which a Serbian
-  // or Korean Mac types with Option, and it folds the pane from the terminal
+  // or Korean Mac types with Option, and from the terminal it folds the diff
   // (typesSymbol in public/keys.js says why).
+  await openFile(fresh);
   await fresh.locator('#term-host').click();
   await fresh.keyboard.press('Alt+KeyG');
-  await fresh.waitForFunction(() => document.querySelector('main').classList.contains('term-off'));
+  await fresh.waitForFunction(() => document.querySelector('main').classList.contains('diff-off'));
   await fresh.close();
 });
 
@@ -2409,7 +2410,7 @@ test('Alt+/ shows every shortcut, from the terminal too, and Escape puts the foc
   for (const key of ['Alt+KeyJ', 'Alt+KeyX', 'Alt+KeyG']) await fresh.keyboard.press(key);
   await settle(fresh);
   assert.equal(await openPath(fresh), before, 'no file opened behind the sheet');
-  assert.equal(await fresh.$eval('main', (el) => el.classList.contains('term-off')), false, 'nor the agent pane folded');
+  assert.equal(await focusIn(fresh, '#keys'), true, 'nor the focus sent after the terminal');
   await fresh.keyboard.press('Alt+Slash');
   assert.equal(await shown(), false, 'pressed again, it closes');
   await fresh.close();
@@ -6041,23 +6042,69 @@ test('Alt+X waits for a tick or untick still in flight on the open file', { skip
   await fresh.close();
 });
 
-// Alt+G is the coding agent pane's ▼: from inside the terminal it folds the
-// pane and the focus lands on the ▼, from where the same key unfolds it and
-// puts the focus back. The agent never sees it.
-test('Alt+G folds the coding agent pane from the terminal and unfolds it from its ▼', { skip }, async () => {
+// Alt+G goes to the coding agent and never hides it: the first press puts the
+// focus in its terminal, and one made there folds the diff for the room, or
+// brings it back. The page's clock is held, and moved by hand, because a second
+// press within AGAIN_MS does something else (the next test) and how long a
+// press takes depends on the machine.
+const foldedPanes = (p) => p.$eval('main', (m) => ['diff', 'term', 'queue'].filter((x) => m.classList.contains(`${x}-off`)));
+const focusIn = (p, sel) => p.evaluate((s) => document.querySelector(s).contains(document.activeElement), sel);
+const passTime = (p, ms) => p.evaluate((ms) => {
+  window.clock = (window.clock ?? performance.now()) + ms;
+  performance.now = () => window.clock;   // an own property, over Performance.prototype's
+}, ms);
+test('Alt+G goes to the coding agent, and pressed there folds the diff and brings it back', { skip }, async () => {
   const { fresh, typed } = await agentPage();
-  const focused = () => fresh.evaluate(() => document.activeElement.id);
-  assert.equal(await fresh.getAttribute('#term-fold', 'title'), 'collapse the coding agent pane (Alt+G)');
+  const press = async () => { await passTime(fresh, 1000); await fresh.keyboard.press('Alt+KeyG'); };
   await fresh.locator('#term-host').click();
-  await fresh.keyboard.press('Alt+KeyG');
-  await fresh.waitForFunction(() => document.querySelector('main').classList.contains('term-off'));
-  assert.equal(await focused(), 'term-fold');
-  assert.equal(await fresh.getAttribute('#term-fold', 'title'), 'expand the coding agent pane (Alt+G)');
-  await fresh.keyboard.press('Alt+KeyG');
-  await fresh.waitForFunction(() => !document.querySelector('main').classList.contains('term-off'));
-  assert.equal(await fresh.evaluate(() => document.getElementById('term-host').contains(document.activeElement)), true);
+  await press();
+  assert.deepEqual(await foldedPanes(fresh), [], 'with no file open there is nothing to fold');
+  await openFile(fresh);
+  assert.equal(await focusIn(fresh, '#term-host'), false);
+  await press();
+  assert.equal(await focusIn(fresh, '#term-host'), true, 'from elsewhere it goes to the terminal');
+  assert.deepEqual(await foldedPanes(fresh), [], 'and folds nothing');
+  await press();
+  assert.deepEqual(await foldedPanes(fresh), ['diff'], 'from the terminal it folds the diff');
+  assert.equal(await focusIn(fresh, '#term-host'), true);
+  await press();
+  assert.deepEqual(await foldedPanes(fresh), [], 'and brings it back');
+  assert.equal(await focusIn(fresh, '#term-host'), true);
+  await fresh.click('#term-fold');
+  assert.deepEqual(await foldedPanes(fresh), ['term']);
+  await press();
+  assert.deepEqual(await foldedPanes(fresh), [], 'a folded terminal opens');
+  assert.equal(await focusIn(fresh, '#term-host'), true, 'with the focus in it');
   await settle(fresh);
-  assert.equal(typed().length, 0);
+  assert.deepEqual(typed(), [], 'the agent got none of it');
+  await fresh.close();
+});
+
+// Two presses in quick succession end with the agent enlarged wherever they
+// started, as a queue tab's key pressed twice enlarges the queue. From the
+// terminal, or with the diff folded already, plain alternation would end with
+// the diff open.
+test('Alt+G pressed twice gives the coding agent the room, wherever it starts', { skip }, async () => {
+  const { fresh } = await agentPage();
+  const twice = async () => {
+    await passTime(fresh, 1000);
+    await fresh.keyboard.press('Alt+KeyG');
+    await fresh.keyboard.press('Alt+KeyG');
+  };
+  const enlarged = async (from) => {
+    assert.deepEqual(await foldedPanes(fresh), ['diff'], from);
+    assert.equal(await focusIn(fresh, '#term-host'), true, from);
+  };
+  await openFile(fresh);
+  await twice();
+  await enlarged('from outside the terminal');
+  await openFile(fresh);
+  await fresh.locator('#term-host').click();
+  await twice();
+  await enlarged('from the terminal');
+  await fresh.locator('#diff-fold').focus();
+  await twice();
+  await enlarged('from outside it, with the diff folded already');
   await fresh.close();
 });
 
