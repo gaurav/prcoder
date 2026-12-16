@@ -120,17 +120,6 @@ await page.screenshot({ path: path.join(out, 'full.png') });
 for (const pane of ['pr', 'queue']) {
   await page.locator(`#${pane}`).screenshot({ path: path.join(out, `${pane}.png`) });
 }
-// The last prompt sent, as the Claude pane says it on connecting -- from the
-// fixture claudeConfig wrote, not the owner's history. A notice that waits,
-// so dismissed here rather than left over the panes for the run.
-const lastPrompt = page.locator('#notices > li[data-kind="last-prompt"]');
-console.log('last:   ', (await lastPrompt.count()) ? await lastPrompt.locator('.text').innerText() : '(no notice)',
-  '\n  (want "Last prompt, 2 hours ago (Today hh:mm): Fix the two findings, then run the browser suite…", no button:'
-  + ' the 50-minute-old prompt was sent in data/wt-1, so it is not this pane\'s)');
-if (await lastPrompt.count()) {
-  await lastPrompt.screenshot({ path: path.join(out, 'notice-last-prompt.png') });
-  await lastPrompt.locator('button').click();
-}
 
 // The gutters, which are only ever right or wrong on screen. Each drag moves
 // one line to a known coordinate, so the variables it writes are arithmetic on
@@ -907,14 +896,11 @@ await page.locator('#toast').screenshot({ path: path.join(out, 'toast.png') }).c
 await page.waitForTimeout(4500);
 console.log('faded:  ', JSON.stringify(await toastText()), '  (want null -- the 4s timeout)');
 
-// The reload put the last-prompt notice up again, beside its toast, and it
-// is still up: the list starts empty here, or the two below are not the only
-// lines in it and every locator after them finds one too many. Each line is
-// then reached by its kind, never by position, for the same reason.
+// Each line is reached by its kind, never by position, so a line the page
+// itself puts up one day does not shift the two below.
 const noticeText = () => page.locator('#notices > li .text').allTextContents();
 const line = (kind) => page.locator(`#notices > li[data-kind="${kind}"]`);
-console.log('before: ', JSON.stringify(await noticeText()), '  (want the last prompt again, from the reload)');
-while (await page.locator('#notices > li').count()) await page.locator('#notices > li > button').first().click();
+console.log('before: ', JSON.stringify(await noticeText()), '  (want [] -- a reload is a toast, not a notice)');
 await page.evaluate(async () => {
   const { notice } = await import('/ui.js');
   notice("Switched to add-retries (#123). Claude still has the old branch's files in mind — tell it to re-read anything it had open.", { kind: 'switched' });
