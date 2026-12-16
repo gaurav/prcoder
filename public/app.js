@@ -1,10 +1,10 @@
 import { Terminal } from '/vendor/xterm.mjs';
 import { FitAddon } from '/vendor/addon-fit.mjs';
 import { WebLinksAddon } from '/vendor/addon-web-links.mjs';
-import { renderPr, renderNoPr, renderHeader, pageTitle, prRepo, WORKTREES_DOC } from './pr.js';
+import { renderPr, renderNoPr, renderHeader, pageTitle, prRepo } from './pr.js';
 import { openPicker } from './picker.js';
 import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
-import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
+import { h, api, toast, notice, dismissNotice, shellWord, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
@@ -1048,8 +1048,9 @@ function pickWorktree(where) {
   } else if (w.prunable) {
     notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it.`, { kind: 'worktree' });
   } else {
-    notice(`No prcoder is running in ${w.name}${on}. To start one, in a terminal: cd ${w.path} && prcoder`,
-      { link: { href: WORKTREES_DOC, text: 'About worktrees' }, kind: 'worktree' });
+    const command = `cd ${shellWord(w.path)} && prcoder`;
+    notice(`No prcoder is running in ${w.name}${on}. To start one, in a terminal: ${command}`,
+      { kind: 'worktree', action: { label: 'Copy', run: () => copyOrOffer(command, 'The browser refused to copy the command.') } });
   }
 }
 // The milestone viewer (milestoneView in milestone.js), which the head's

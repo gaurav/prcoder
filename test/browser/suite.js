@@ -1015,7 +1015,7 @@ const WT = '#pr-head .pr-worktree button.picker';
 // pick of another says where its prcoder is rather than moving this one.
 test('the worktree line is under the milestone, and a pick says where that working copy\'s prcoder is', { skip }, async () => {
   assert.equal(await page.locator('#pr-head .pr-worktree').count(), 0, 'one working copy: no line');
-  const p = await newPage({ worktrees: WORKTREES });
+  const p = await newPage({ worktrees: WORKTREES, init: stubClipboard });
   await p.waitForSelector(WT);
   const rows = await p.$$eval('#pr-head > *', (els) => els.map((e) => e.className));
   assert.deepEqual(rows.slice(rows.indexOf('pr-milestone untriaged')), ['pr-milestone untriaged', 'meta pr-worktree', 'meta pr-state', 'tabs']);
@@ -1038,7 +1038,18 @@ test('the worktree line is under the milestone, and a pick says where that worki
   // One with none: the command that starts it, in place of the last notice.
   await pickRow(p, 'worktree', '/w/pr-7');
   assert.equal(await p.locator(line).count(), 1);
-  assert.match(await p.locator(`${line} .text`).textContent(), /^No prcoder is running in pr-7\. To start one, in a terminal: cd \/w\/pr-7 && prcoder/);
+  assert.match(await p.locator(`${line} .text`).textContent(), /^No prcoder is running in pr-7\. To start one, in a terminal: cd \/w\/pr-7 && prcoder$/);
+  // Its Copy puts the command on the clipboard, and takes the line away; one
+  // the browser refuses is offered again, with no word of a drag.
+  await p.evaluate(() => { window.refuseClipboard = true; });
+  await p.locator(`${line} button.act`).click();
+  const refusal = p.locator('#notices > li[data-kind="clipboard"]');
+  assert.equal(await refusal.locator('.text').textContent(), 'The browser refused to copy the command.');
+  assert.equal(await p.locator(line).count(), 0);
+  await p.evaluate(() => { window.refuseClipboard = false; });
+  await refusal.locator('button.act').click();
+  await refusal.waitFor({ state: 'detached' });
+  assert.deepEqual(await p.evaluate(() => window.copiedText), ['cd /w/pr-7 && prcoder']);
   assert.equal(await p.locator(`${WT} .picker-value`).textContent(), 'topic', 'still in the one it was started in');
   // Found by the branch as well as the directory's name.
   await openPicker(p, 'worktree');
@@ -2957,8 +2968,8 @@ test('dismissing the last notice with the terminal folded gives the focus to its
 test('a notice that replaces one of its kind keeps the focus on the same control', { skip }, async () => {
   const fresh = await newPage();
   const say = (msg, kind) => fresh.evaluate(async ([msg, kind]) => { (await import('/ui.js')).notice(msg, { kind }); }, [msg, kind]);
-  await say('other', 'other');
   await say('switched to a', 'switched');
+  await say('other', 'other');
   await fresh.locator('#notices > li[data-kind="switched"] button').focus();
   await say('switched to b', 'switched');
   assert.deepEqual(await fresh.$$eval('#notices > li .text', (ts) => ts.map((t) => t.textContent)), ['switched to b', 'other'], 'and goes to the top, as the newest');

@@ -100,7 +100,7 @@ become, in every way that shows, a different prcoder. So a pick says where the o
   one is very likely open already. A page cannot bring another tab forward, so finding it is
   yours; the tab's title names the pull request. The list and the notice say how many tabs it has
   open: with none, the link is the way back in rather than a second session.
-- one with none gets the command that starts it.
+- one with none gets the command that starts it, with a Copy button.
 - one whose directory was deleted without `git worktree remove` is still listed, since git still
   holds its branch as checked out; `git worktree prune` forgets it.
 

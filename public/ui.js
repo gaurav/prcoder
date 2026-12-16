@@ -145,6 +145,13 @@ export const dismissNotice = (kind) => {
 };
 
 /**
+ * A path as a POSIX shell reads it back: as it stands when it is plain, and
+ * single-quoted otherwise, so a command the page offers to copy runs in a
+ * directory with a space, a quote or a `;` in its name.
+ */
+export const shellWord = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
+
+/**
  * Takes a notice's line away without taking the keyboard's focus with it. A
  * line is mostly dismissed from its own box or ✕, which has the focus as it
  * goes, and a removed element hands the focus to <body>, so the next Tab
