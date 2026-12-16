@@ -671,7 +671,7 @@ window.addEventListener('mouseup', (e) => {
   press = null;
   if (was === 'agent' && (agentPress.dragged || e.detail >= 2)) agentSelected();
   if (was !== 'xterm' || !term.hasSelection()) return;
-  copyOrOffer(term.getSelection(), `The browser refused to copy your selection, ${LONG_DRAG}.`);
+  copyOrOffer(term.getSelection(), 'The browser refused to copy your selection', LONG_DRAG);
 });
 
 // A copy from the pane the browser refuses leaves the clipboard holding
@@ -685,12 +685,15 @@ window.addEventListener('mouseup', (e) => {
 // whether the write is the page's own on mouseup or the agent's OSC 52 just
 // after. `node tools/clipboard-probe.mjs` measures it. A copy that does go
 // takes down a notice an earlier one left, which offers text that is no
-// longer the latest. `refused` is the whole notice: the long drag is the usual
-// reason after a drag, and no reason at all for a command's Copy button.
-const LONG_DRAG = 'as browsers do after a drag of more than five seconds';
-function copyOrOffer(text, refused) {
+// longer the latest. `refused` is the notice without its full stop, and `why`
+// a likely reason to add to it. The long drag is only ever "often": a refusal
+// does not say why, and a double-click, a page out of focus or a denied
+// permission gets the same one. The notice's own Copy button passes no `why`,
+// since its click was no drag.
+const LONG_DRAG = ', often because the drag took more than five seconds';
+function copyOrOffer(text, refused, why = '') {
   navigator.clipboard.writeText(text).then(() => dismissNotice('clipboard'), () => notice(
-    refused, { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } }));
+    `${refused}${why}.`, { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } }));
 }
 
 // OSC 52, the agent asking the terminal to put text on the clipboard: Claude
@@ -729,12 +732,12 @@ term.parser.registerOscHandler(52, (data) => {
     agentCopies = 0;
     const start = text.replace(/\s+/g, ' ').trim();
     const shown = start.length > 60 ? `${start.slice(0, 60)}…` : start;
-    const refused = 'The browser refused the coding agent\'s copy.';
+    const refused = 'The browser refused the coding agent\'s copy';
     notice(`The coding agent's copy came ${(since / 1000).toFixed(1)}s after the drag, too late to take on its own: “${shown}”`,
       { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } });
     return true;
   }
-  copyOrOffer(text, `The browser refused the coding agent's copy, ${LONG_DRAG}.`);
+  copyOrOffer(text, 'The browser refused the coding agent\'s copy', LONG_DRAG);
   return true;
 });
 
@@ -1050,7 +1053,7 @@ function pickWorktree(where) {
   } else {
     const command = `cd ${shellWord(w.path)} && prcoder`;
     notice(`No prcoder is running in ${w.name}${on}. To start one, in a terminal: ${command}`,
-      { kind: 'worktree', action: { label: 'Copy', run: () => copyOrOffer(command, 'The browser refused to copy the command.') } });
+      { kind: 'worktree', action: { label: 'Copy', run: () => copyOrOffer(command, 'The browser refused to copy the command') } });
   }
 }
 // The milestone viewer (milestoneView in milestone.js), which the head's

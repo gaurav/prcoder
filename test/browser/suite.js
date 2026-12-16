@@ -5729,7 +5729,12 @@ test('the agent\'s OSC 52 copy reaches the clipboard only just after a drag, and
   await dragRow(fresh);
   sock.send(osc52(text));
   await refusal.waitFor();
-  assert.match(await refusal.textContent(), /refused the coding agent's copy/, 'a refusal says so, and waits');
+  const said = refusal.locator('.text');
+  assert.equal(await said.textContent(), "The browser refused the coding agent's copy, often because the drag took more than five seconds.",
+    'a refusal says so, and waits');
+  await refusal.locator('button.act').click();
+  await fresh.waitForFunction(() => !document.querySelector('#notices > li[data-kind="clipboard"] .text')?.textContent.includes('drag'));
+  assert.equal(await said.textContent(), "The browser refused the coding agent's copy.", 'a click refused as well is not put down to a drag');
   await fresh.evaluate(() => { window.refuseClipboard = false; });
   await refusal.locator('button.act').click();
   await fresh.waitForFunction(() => window.copiedText.length > 1);
@@ -5786,7 +5791,12 @@ test('with the mouse not reported, a plain drag in the terminal copies and a cli
   await dragRow(fresh);
   const refusal = fresh.locator('#notices > li[data-kind="clipboard"]');
   await refusal.waitFor();
-  assert.match(await refusal.textContent(), /refused to copy your selection/, 'a refusal says so');
+  const said = refusal.locator('.text');
+  assert.equal(await said.textContent(), 'The browser refused to copy your selection, often because the drag took more than five seconds.',
+    'a refusal says so');
+  await refusal.locator('button.act').click();
+  await fresh.waitForFunction(() => !document.querySelector('#notices > li[data-kind="clipboard"] .text')?.textContent.includes('drag'));
+  assert.equal(await said.textContent(), 'The browser refused to copy your selection.', 'a click refused as well is not put down to a drag');
   await fresh.close();
 });
 
