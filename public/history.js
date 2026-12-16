@@ -410,8 +410,8 @@ function row(p) {
 // have said: a notice, since it is about the prompt now waiting in the
 // terminal or the queue, until it is dealt with. One line however many rows
 // it is said for.
-const pasteMissing = (done) => notice(`${done}, but that prompt held a paste and the history keeps only its placeholder: `
-  + 'paste the text again in its place before sending.', { kind: 'paste-missing' });
+const pasteMissing = (done) => notice(`${done} without its pasted text: paste it over the placeholder before sending.`,
+  { kind: 'paste-missing' });
 
 // As the diff header's ⧉ (app.js): a ✓ for a moment to say it went, and a
 // toast when the browser refused the clipboard.

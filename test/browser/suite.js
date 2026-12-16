@@ -1033,7 +1033,7 @@ test('the worktree line is under the milestone, and a pick says where that worki
   // One with a prcoder running: the link to it, and why it was not opened.
   const line = '#notices > li[data-kind="worktree"]';
   await pickRow(p, 'worktree', '/w/other');
-  assert.match(await p.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running, with 2 tabs open\. .*a second tab starts a second coding agent there\./);
+  assert.match(await p.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running, with 2 tabs open\. A new tab starts a new coding agent there: /);
   assert.equal(await p.locator(`${line} a`).getAttribute('href'), 'http://localhost:10999');
   // One with none: the command that starts it, in place of the last notice.
   await pickRow(p, 'worktree', '/w/pr-7');
@@ -1055,7 +1055,7 @@ test('the worktree line is under the milestone, and a pick says where that worki
   assert.equal(await idle.locator(`${popOf('worktree')} [data-key="/w/other"] .picker-detail`).textContent(), 'other-work · prcoder running, no tab open');
   await idle.keyboard.press('Escape');
   await pickRow(idle, 'worktree', '/w/other');
-  assert.match(await idle.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running with no tab open: this link opens one, and starts a coding agent there\./);
+  assert.match(await idle.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running, with no tabs open\. A new tab starts a new coding agent there: /);
   await idle.close();
 
   // One git still lists with its directory gone says so, and how to forget it.
@@ -1064,7 +1064,7 @@ test('the worktree line is under the milestone, and a pick says where that worki
   await openPicker(q, 'worktree');
   assert.equal(await q.locator(`${popOf('worktree')} [data-key="/w/old"] .picker-detail`).textContent(), 'old-work · directory gone');
   await pickRow(q, 'worktree', '/w/old');
-  assert.match(await q.locator(`${line} .text`).textContent(), /^old \(on old-work\) is still listed by git, but its directory is gone: `git worktree prune` forgets it/);
+  assert.match(await q.locator(`${line} .text`).textContent(), /^old \(on old-work\) is still listed by git, but its directory is gone: `git worktree prune` forgets it\.$/);
   await q.close();
 });
 
@@ -3347,9 +3347,9 @@ test('▶ and ↓ on a history row that held a paste say the paste is missing', 
   assert.equal(await p.locator(missing).count(), 0, 'nothing to say for a prompt without a paste');
   assert.equal(await p.locator('#toast').isHidden(), true);
   await row('fix this').nth(0).click();
-  assert.match(await p.locator(`${missing} .text`).textContent(), /^Typed in, but that prompt held a paste/);
+  assert.match(await p.locator(`${missing} .text`).textContent(), /^Typed in without its pasted text: /);
   await row('fix this').nth(1).click();
-  await p.waitForFunction((sel) => document.querySelector(sel)?.textContent.startsWith('Added to your queue, but'), `${missing} .text`);
+  await p.waitForFunction((sel) => document.querySelector(sel)?.textContent.startsWith('Added to your queue without its pasted text'), `${missing} .text`);
   assert.equal(await p.locator(missing).count(), 1, 'the second replaces the first');
   assert.deepEqual(queue.map((i) => i.text), ['fix this [Pasted text #1 +40 lines]']);
   await p.close();
@@ -5747,7 +5747,7 @@ test('with the agent reporting the mouse, Option-drag on a Mac selects in the te
   await dragRow(fresh, ['Alt']);
   const refusal = fresh.locator('#notices > li[data-kind="clipboard"]');
   await refusal.waitFor();
-  assert.match(await refusal.textContent(), /selection was not copied/, 'a refusal waits as a notice');
+  assert.match(await refusal.textContent(), /refused to copy your selection/, 'a refusal waits as a notice');
   await fresh.evaluate(() => { window.refuseClipboard = false; });
   await dragRow(fresh, ['Alt']);
   await refusal.waitFor({ state: 'detached' });
@@ -5774,7 +5774,7 @@ test('with the mouse not reported, a plain drag in the terminal copies and a cli
   await dragRow(fresh);
   const refusal = fresh.locator('#notices > li[data-kind="clipboard"]');
   await refusal.waitFor();
-  assert.match(await refusal.textContent(), /selection was not copied/, 'a refusal says so');
+  assert.match(await refusal.textContent(), /refused to copy your selection/, 'a refusal says so');
   await fresh.close();
 });
 

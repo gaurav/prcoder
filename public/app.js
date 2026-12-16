@@ -317,18 +317,16 @@ function connect(query = '') {
         // a tab you navigated away from and a duplicated tab, which copies
         // sessionStorage (and whose original is still running). Firefox's
         // restore can't be driven to see which type it reports, so none of them
-        // is ruled out: they share a notice that names the other causes rather
-        // than claiming the browser did it.
+        // is ruled out: they share a notice that says it was you or the browser
+        // rather than claiming the browser did it.
         const nav = performance.getEntriesByType('navigation')[0]?.type;
         const unloaders = { href: PORTS_DOC, text: 'Keep tab unloaders off prcoder' };
         if (document.wasDiscarded) {
-          notice('The browser unloaded this tab, and the coding agent\'s session went with it. '
-            + '/resume picks it back up, or start prcoder with -- --continue.', { link: unloaders, kind: 'reloaded' });
+          notice('The browser unloaded this tab, which ended the coding agent\'s session: /resume picks it back up.',
+            { link: unloaders, kind: 'reloaded' });
         } else if (nav && nav !== 'reload') {
-          notice('This page was loaded again, so the coding agent started a new session here. If you '
-            + 'didn\'t come back to it or duplicate it yourself, the browser unloaded the tab. '
-            + '/resume picks the old session back up, or start prcoder with -- --continue.',
-          { link: unloaders, kind: 'reloaded' });
+          notice('This page was loaded again, by you or by the browser, so the coding agent has a new session: '
+            + '/resume picks the old one back up.', { link: unloaders, kind: 'reloaded' });
         } else {
           toast('Claude was restarted — this tab\'s previous session ended when it disconnected. '
             + '/resume picks it back up, or start prcoder with -- --continue.');
@@ -673,7 +671,7 @@ window.addEventListener('mouseup', (e) => {
   press = null;
   if (was === 'agent' && (agentPress.dragged || e.detail >= 2)) agentSelected();
   if (was !== 'xterm' || !term.hasSelection()) return;
-  copyOrOffer(term.getSelection(), 'The browser refused the clipboard, so the selection was not copied.');
+  copyOrOffer(term.getSelection(), `The browser refused to copy your selection, ${LONG_DRAG}.`);
 });
 
 // A copy from the pane the browser refuses leaves the clipboard holding
@@ -687,11 +685,12 @@ window.addEventListener('mouseup', (e) => {
 // whether the write is the page's own on mouseup or the agent's OSC 52 just
 // after. `node tools/clipboard-probe.mjs` measures it. A copy that does go
 // takes down a notice an earlier one left, which offers text that is no
-// longer the latest.
+// longer the latest. `refused` is the whole notice: the long drag is the usual
+// reason after a drag, and no reason at all for a command's Copy button.
+const LONG_DRAG = 'as browsers do after a drag of more than five seconds';
 function copyOrOffer(text, refused) {
   navigator.clipboard.writeText(text).then(() => dismissNotice('clipboard'), () => notice(
-    `${refused} Browsers refuse after a drag that took more than five seconds; Copy puts it there now.`,
-    { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } }));
+    refused, { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } }));
 }
 
 // OSC 52, the agent asking the terminal to put text on the clipboard: Claude
@@ -731,12 +730,11 @@ term.parser.registerOscHandler(52, (data) => {
     const start = text.replace(/\s+/g, ' ').trim();
     const shown = start.length > 60 ? `${start.slice(0, 60)}…` : start;
     const refused = 'The browser refused the coding agent\'s copy.';
-    notice(`The coding agent's copy came ${(since / 1000).toFixed(1)}s after the drag, too late to take on its own, so it `
-      + `is on the clipboard only if the agent's own machine copied it: “${shown}”`,
-    { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } });
+    notice(`The coding agent's copy came ${(since / 1000).toFixed(1)}s after the drag, too late to take on its own: “${shown}”`,
+      { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } });
     return true;
   }
-  copyOrOffer(text, 'The browser refused the coding agent\'s copy, so it is on the clipboard only if the agent\'s own machine copied it.');
+  copyOrOffer(text, `The browser refused the coding agent's copy, ${LONG_DRAG}.`);
   return true;
 });
 
@@ -1040,19 +1038,15 @@ function pickWorktree(where) {
   const w = worktrees?.find((x) => x.path === where);
   if (!w) return;
   const on = w.branch ? ` (on ${w.branch})` : '';
-  // With its tabs counted (a prcoder from before `whoami` said has none),
-  // the notice can say which: no tab open is the one case where the link is
-  // the way back in rather than a second session.
-  if (w.url && w.tabs === 0) {
-    notice(`${w.name}${on} has a prcoder running with no tab open: this link opens one, `
-      + 'and starts a coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
-  } else if (w.url) {
-    const open = w.tabs ? `, with ${w.tabs} tab${w.tabs > 1 ? 's' : ''} open` : '';
-    notice(`${w.name}${on} has a prcoder running${open}. If a tab is already open on it, use that one: `
-      + 'a second tab starts a second coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
+  // Its tabs are said when they were counted (a prcoder from before `whoami`
+  // said has none): no tab open is the one case where the link is the way back
+  // in rather than a second session.
+  if (w.url) {
+    const open = w.tabs == null ? '' : `, with ${w.tabs || 'no'} tab${w.tabs === 1 ? '' : 's'} open`;
+    notice(`${w.name}${on} has a prcoder running${open}. A new tab starts a new coding agent there:`,
+      { link: { href: w.url, text: w.url }, kind: 'worktree' });
   } else if (w.prunable) {
-    notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it, `
-      + 'and its branch can be checked out again.', { kind: 'worktree' });
+    notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it.`, { kind: 'worktree' });
   } else {
     notice(`No prcoder is running in ${w.name}${on}. To start one, in a terminal: cd ${w.path} && prcoder`,
       { link: { href: WORKTREES_DOC, text: 'About worktrees' }, kind: 'worktree' });
@@ -1471,8 +1465,8 @@ async function switchPr(url) {
     // nothing tells it: prcoder has no channel into the session that isn't a
     // typed user turn (issue #21). So this is addressed to you, not to Claude,
     // and it is a notice because it stays true until you have said something.
-    notice(`Switched to ${status.branch}${status.pr ? ` (#${status.pr.number})` : ''}. Claude still has the old`
-      + " branch's files in mind — tell it to re-read anything it had open.", { kind: 'switched' });
+    notice(`Switched to ${status.branch}${status.pr ? ` (#${status.pr.number})` : ''}. Clear the coding agent, `
+      + 'or tell it to re-read any files it had open.', { kind: 'switched' });
   } catch (e) {
     debug('switch failed:', e.message);
     toast(e.message, true);
@@ -1498,7 +1492,7 @@ async function createPr(btn) {
   try {
     const { url, pushed, base } = await api('/api/pr/create');
     if (win) win.location = url;
-    else notice('Popup blocked — the compare page is at', { bad: true, link: { href: url, text: url }, kind: 'popup' });
+    else notice('Popup blocked. The compare page:', { bad: true, link: { href: url, text: url }, kind: 'popup' });
     // The base is said when it is not the default branch, which is what a
     // compare page used to be against and what a reader expects of one.
     const said = [pushed && 'Pushed this branch to origin first.',

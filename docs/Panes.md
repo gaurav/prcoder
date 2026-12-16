@@ -565,7 +565,8 @@ working and a green square when it is idle, read from the timing of the PTY's ou
 timing). A tab the browser unloaded comes back with a new session, since the old one died with the
 socket; the tab says so in a notice that links to Ports.md, where keeping tab unloaders off prcoder
 is covered. Only Chrome says for certain that it unloaded a tab. Elsewhere, going Back to the tab or
-duplicating it looks the same, so the notice names those too rather than blaming the browser. A
+duplicating it looks the same, so the notice says it was you or the browser rather than blaming
+the browser. A
 deliberate reload gets a shorter toast without the link.
 
 A toast and a notice are two things. A toast reports something that has happened: it sits over the
@@ -665,7 +666,9 @@ Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is
 the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
 matters off a Mac, where Ctrl+C goes to the agent.
 Either way, a copy the browser refuses is a notice that waits, since a paste would then park
-whatever was copied before; its Copy button puts the text there from a click of its own. Firefox
+whatever was copied before; its Copy button puts the text there from a click of its own. (The
+agent's copy may be on the clipboard even so, when the agent's machine is this one and copied it
+itself.) Firefox
 and Chromium refuse any copy after a drag that took more than five seconds, since they let a page
 write the clipboard only that long after the press, and the click is what gives them a new press.
 A copy that goes takes the notice down.

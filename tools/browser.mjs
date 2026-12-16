@@ -903,8 +903,8 @@ const line = (kind) => page.locator(`#notices > li[data-kind="${kind}"]`);
 console.log('before: ', JSON.stringify(await noticeText()), '  (want [] -- a reload is a toast, not a notice)');
 await page.evaluate(async () => {
   const { notice } = await import('/ui.js');
-  notice("Switched to add-retries (#123). Claude still has the old branch's files in mind — tell it to re-read anything it had open.", { kind: 'switched' });
-  notice('Popup blocked — the compare page is at', { bad: true, link: { href: 'https://example.com/compare', text: 'https://example.com/compare' }, kind: 'popup' });
+  notice('Switched to add-retries (#123). Clear the coding agent, or tell it to re-read any files it had open.', { kind: 'switched' });
+  notice('Popup blocked. The compare page:', { bad: true, link: { href: 'https://example.com/compare', text: 'https://example.com/compare' }, kind: 'popup' });
 });
 await page.waitForTimeout(100);
 await page.locator('#notices').screenshot({ path: path.join(out, 'notices.png') });
