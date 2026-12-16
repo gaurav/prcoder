@@ -2880,6 +2880,7 @@ test('notices that wait are lines over the right-hand panes, one per kind, dismi
     toast('a toast does not take a line down');
   });
   assert.deepEqual(await lines(), ['first again', 'second a link']);
+  assert.deepEqual(await fresh.locator('#notices > li').allTextContents(), ['first again✕', 'second a link✕'], 'and nothing else on a line');
   assert.equal(await fresh.getAttribute('#notices a', 'href'), 'https://example.com/x');
   const list = await fresh.$eval('#notices', (el) => el.getBoundingClientRect());
   assert.equal(await top(), before + list.height, 'the terminal starts under the list');

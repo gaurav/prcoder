@@ -132,7 +132,8 @@ export function notice(msg, { bad = false, link = null, kind = null, action = nu
   box.onchange = gone;
   line.append(box,
     h('span', { className: 'text' }, msg, link ? ' ' : null, link ? ext(link.href, link.text) : null),
-    action ? btn(action.label, () => { action.run(); gone(); }, { className: 'act' }) : null,
+    // Spread, not a null: append() is the DOM's, not h(), and writes "null".
+    ...(action ? [btn(action.label, () => { action.run(); gone(); }, { className: 'act' })] : []),
     btn('✕', gone, { title: 'dismiss this notice', ariaLabel: 'dismiss this notice' }));
   const list = document.getElementById('notices');
   list.prepend(line);
