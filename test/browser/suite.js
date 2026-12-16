@@ -2407,7 +2407,7 @@ test('Alt+/ shows every shortcut, from the terminal too, and Escape puts the foc
   // The page behind a modal is inert, and so are its keys: a key tried out
   // while reading the sheet does nothing to the panes behind it.
   const before = await openPath(fresh);
-  for (const key of ['Alt+KeyJ', 'Alt+KeyX', 'Alt+KeyG']) await fresh.keyboard.press(key);
+  for (const key of ['Alt+KeyJ', 'Alt+KeyX', 'Alt+KeyD', 'Alt+KeyG']) await fresh.keyboard.press(key);
   await settle(fresh);
   assert.equal(await openPath(fresh), before, 'no file opened behind the sheet');
   assert.equal(await focusIn(fresh, '#keys'), true, 'nor the focus sent after the terminal');
@@ -6105,6 +6105,53 @@ test('Alt+G pressed twice gives the coding agent the room, wherever it starts', 
   await fresh.locator('#diff-fold').focus();
   await twice();
   await enlarged('from outside it, with the diff folded already');
+  await fresh.close();
+});
+
+// Alt+D is Alt+G for the diff: to it, then the coding agent folded for the room.
+// The focus lands on the body that scrolls, so the arrows read on from there.
+// With no file open there is no diff to go to, and the agent gets the key.
+test('Alt+D goes to the diff, and pressed there folds the coding agent and brings it back', { skip }, async () => {
+  const { fresh, typed } = await agentPage();
+  const press = async () => { await passTime(fresh, 1000); await fresh.keyboard.press('Alt+KeyD'); };
+  const twice = async () => { await press(); await fresh.keyboard.press('Alt+KeyD'); };
+  const inDiff = () => fresh.evaluate(() => document.activeElement.id === 'diff-body');
+  await fresh.locator('#term-host').click();
+  await press();
+  for (let i = 0; !typed().length && i < 100; i++) await fresh.waitForTimeout(50);
+  assert.deepEqual(typed(), [{ type: 'input', data: '\x1bd' }], 'with no file open the agent gets it');
+  await fresh.route('**/api/diff', (r) => r.fulfill({ json: { path: 'evil.js',
+    patch: '@@ -0,0 +1,200 @@\n' + Array.from({ length: 200 }, (_, i) => `+line ${i}`).join('\n') } }));
+  await openFile(fresh);
+  await fresh.locator('#term-host').click();
+  await press();
+  assert.equal(await inDiff(), true, 'from the terminal it goes to the diff');
+  assert.deepEqual(await foldedPanes(fresh), [], 'and folds nothing');
+  await fresh.keyboard.press('ArrowDown');
+  await fresh.waitForFunction(() => document.getElementById('diff-body').scrollTop > 0);
+  await press();
+  assert.deepEqual(await foldedPanes(fresh), ['term'], 'from the diff it folds the coding agent');
+  assert.equal(await inDiff(), true);
+  await press();
+  assert.deepEqual(await foldedPanes(fresh), [], 'and brings it back');
+  assert.equal(await inDiff(), true, 'without taking the focus to it');
+  await fresh.click('#diff-fold');
+  await fresh.locator('#term-host').click();
+  await press();
+  assert.deepEqual(await foldedPanes(fresh), [], 'a folded diff opens');
+  assert.equal(await inDiff(), true, 'with the focus in it');
+  await fresh.locator('#term-host').click();
+  await twice();
+  assert.deepEqual(await foldedPanes(fresh), ['term'], 'twice from outside, the diff has the room');
+  await fresh.locator('#term-fold').focus();
+  await twice();
+  assert.deepEqual(await foldedPanes(fresh), ['term'], 'and with the coding agent folded already');
+  await passTime(fresh, 1000);
+  await fresh.keyboard.press('Alt+KeyG');
+  assert.deepEqual(await foldedPanes(fresh), [], 'Alt+G then opens the coding agent');
+  assert.equal(await focusIn(fresh, '#term-host'), true);
+  await settle(fresh);
+  assert.equal(typed().length, 1, 'the agent got nothing more');
   await fresh.close();
 });
 

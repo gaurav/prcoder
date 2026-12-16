@@ -30,7 +30,8 @@ tab's busy icon in miniature and from the same signal. An octagon and not a dot,
 be mistaken for the red of a failed check.
 
 The diff folds the same way, to the terminal's gain, for getting a file out of the way without
-closing it: closing says you are done with the file, and folding does not. Its bar keeps the path
+closing it: closing says you are done with the file, and folding does not. Alt+D unfolds it but never
+folds it (below). Its bar keeps the path
 with its ⧉ and **@**, the *viewed* box and the links out. Each control there keeps its own click, and a
 click on the rest of the bar -- the title, the path, the gaps, the ▼ -- folds or unfolds. *Wrap*
 and *Outline* go with the body they act on, and Alt+W presses nothing until it is back; the **@**,
@@ -77,6 +78,7 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+] | switches the queue to its PRs tab, likewise                                      | always                                           |
 | Alt+\ | switches the queue to its Issues tab, likewise                                   | always                                           |
 | Alt+. | opens the pull request switcher with the caret in its search field               | the switcher is there: no uncommitted work, or the branch has pull requests of its own to pick between |
+| Alt+D | goes to the diff: unfolds its pane and puts the focus in it, so the arrow keys scroll it; pressed there, folds the coding agent, or brings it back | a file is open |
 | Alt+G | goes to the coding agent: unfolds its pane and puts the focus in the terminal; pressed there, folds the diff, or brings it back | always |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
 
@@ -110,6 +112,8 @@ in the terminal and folds nothing. Pressed in the terminal it folds the diff, so
 the room, and the next press brings the diff back; with no file open it does nothing there. Pressed
 twice within half a second it ends with the diff folded, wherever the focus was and whether or not the
 diff was folded already, as a queue tab's key pressed twice ends with the queue enlarged.
+Alt+D is the same for the diff, with the coding agent as the pane that folds: it puts the focus in
+the diff, where ↑ ↓, Page Up and Page Down scroll it.
 
 Alt+J, Alt+K and Alt+X open a file the way a click does: the diff unfolds, and the row scrolls
 into view if the Files tab is showing. They also open the group and directory the row is in, if

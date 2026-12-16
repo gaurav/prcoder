@@ -953,6 +953,8 @@ a { color: var(--accent); }
    single hunk (nothing to choose between) get the full width back. */
 #diff-main { display: flex; flex: 1; min-height: 0; }
 #diff-body { flex: 1; min-width: 0; }
+/* Inside the edge: outside it, the pane would clip it. */
+#diff-body:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 /* The other gutters are 1px grid tracks that let <main>'s background through.
    This one is a flex item inside a pane, so it has to be the line itself -- and
    say its width, or an empty flex item shrinks to nothing. */

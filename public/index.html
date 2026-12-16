@@ -103,7 +103,10 @@
         <button id="diff-close" title="close diff" aria-label="close diff">✕</button>
       </header>
       <div id="diff-main">
-        <div id="diff-body" class="scroll"></div>
+        <!-- Takes the focus, so Alt+D can put it where the arrows scroll. 0 and
+             not -1, which would take it out of the Tab order that a browser
+             puts a scrolling element in by itself. -->
+        <div id="diff-body" class="scroll" tabindex="0" role="region" aria-label="diff"></div>
         <!-- Inside the pane rather than between two of them, but the same
              gutter: it writes a distance from <main>'s right edge, which is the
              outline's own right edge, so the number is its width. -->
