@@ -910,7 +910,7 @@ await page.waitForTimeout(100);
 await page.locator('#notices').screenshot({ path: path.join(out, 'notices.png') });
 await page.screenshot({ path: path.join(out, 'full-notices.png') });   // and the panes it pushes down
 await page.waitForTimeout(4500);   // past the 4s a toast dies at
-console.log('notices:', JSON.stringify(await noticeText()), '  (want the switch and the popup, and nothing else)');
+console.log('notices:', JSON.stringify(await noticeText()), '  (want the popup, then the switch, and nothing else)');
 await line('switched').locator('button').click();
 await line('popup').locator('input').click();
 console.log('cleared:', JSON.stringify(await noticeText()), '  (want [])');

@@ -2853,8 +2853,8 @@ test('a toast keeps its message\'s line breaks', { skip }, async () => {
 });
 
 // A notice that waits is a line in the list over the right-hand panes, not a
-// toast: any number at once, one per kind, each gone on its box or its ✕, and
-// the panes below it moved down rather than covered.
+// toast: any number at once, the newest first, one per kind, each gone on its
+// box or its ✕, and the panes below it moved down rather than covered.
 test('notices that wait are lines over the right-hand panes, one per kind, dismissed by the box or the ✕', { skip }, async () => {
   const fresh = await newPage();
   const lines = () => fresh.locator('#notices > li .text').allTextContents();
@@ -2868,7 +2868,7 @@ test('notices that wait are lines over the right-hand panes, one per kind, dismi
     notice('first again', { kind: 'a' });
     toast('a toast does not take a line down');
   });
-  assert.deepEqual(await lines(), ['second a link', 'first again']);
+  assert.deepEqual(await lines(), ['first again', 'second a link']);
   assert.equal(await fresh.getAttribute('#notices a', 'href'), 'https://example.com/x');
   const list = await fresh.$eval('#notices', (el) => el.getBoundingClientRect());
   assert.equal(await top(), before + list.height, 'the terminal starts under the list');
@@ -2889,6 +2889,26 @@ test('notices that wait are lines over the right-hand panes, one per kind, dismi
   await fresh.close();
 });
 
+// The list is capped at about four lines and scrolls, so a new line has to
+// arrive where the list is being looked at: at the top, scrolled to.
+test('a new notice is in view at the top of a list that has been scrolled', { skip }, async () => {
+  const fresh = await newPage();
+  const list = await fresh.evaluate(async () => {
+    const { notice } = await import('/ui.js');
+    for (let i = 1; i <= 8; i++) notice(`notice ${i}`);
+    const el = document.getElementById('notices');
+    el.scrollTop = el.scrollHeight;
+    const scrolled = el.scrollTop;
+    notice('the newest');
+    const box = el.getBoundingClientRect();
+    const row = [...el.children].find((l) => l.textContent.includes('the newest')).getBoundingClientRect();
+    return { scrolled, seen: row.top >= box.top && row.bottom <= box.bottom };
+  });
+  assert.ok(list.scrolled > 0, 'the list was long enough to scroll');
+  assert.equal(list.seen, true);
+  await fresh.close();
+});
+
 // Dismissed from the keyboard, a line hands the focus on rather than dropping
 // it to <body>: to the same control on the next line, and with none left, to
 // the terminal.
@@ -2906,10 +2926,10 @@ test('dismissing a notice from the keyboard keeps the focus in the list, then gi
     if (line) return `${a.tagName.toLowerCase()} on ${line.querySelector('.text').textContent}`;
     return a.classList.contains('xterm-helper-textarea') ? 'terminal' : a.tagName.toLowerCase();
   });
-  await fresh.locator('#notices > li', { hasText: 'one' }).locator('button').focus();
+  await fresh.locator('#notices > li', { hasText: 'three' }).locator('button').focus();
   await fresh.keyboard.press('Enter');
   assert.equal(await focus(), 'button on two', 'the next line\'s ✕');
-  await fresh.locator('#notices > li', { hasText: 'three' }).locator('input').focus();
+  await fresh.locator('#notices > li', { hasText: 'one' }).locator('input').focus();
   await fresh.keyboard.press('Space');
   assert.equal(await focus(), 'input on two', 'the last line goes back to the one before');
   await fresh.keyboard.press('Space');
@@ -2941,7 +2961,7 @@ test('a notice that replaces one of its kind keeps the focus on the same control
   await say('switched to a', 'switched');
   await fresh.locator('#notices > li[data-kind="switched"] button').focus();
   await say('switched to b', 'switched');
-  assert.deepEqual(await fresh.$$eval('#notices > li .text', (ts) => ts.map((t) => t.textContent)), ['other', 'switched to b']);
+  assert.deepEqual(await fresh.$$eval('#notices > li .text', (ts) => ts.map((t) => t.textContent)), ['switched to b', 'other'], 'and goes to the top, as the newest');
   assert.equal(await fresh.evaluate(() => {
     const a = document.activeElement;
     return `${a.tagName.toLowerCase()} on ${a.closest('#notices > li')?.dataset.kind}`;

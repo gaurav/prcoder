@@ -573,8 +573,10 @@ foot of the window and goes after four seconds, eight for an error, or on a clic
 something that stays true until you have dealt with it -- the session is new, the branch was
 switched under the agent, a popup was blocked, the clipboard refused a copy -- and it is a line in
 a list across the top of the right-hand panes, which is not there while it is empty. Each line has
-a box on its left and a ✕ on its right, and either takes it away; one that waits on something you
-can do from there has a button for it before the ✕, which does it and takes the line away too.
+a box on its left and a ✕ on its right, and either takes it away, so it can be closed from whichever
+end is nearer; one that waits on something you can do from there has a button for it before the ✕,
+which does it and takes the line away too. The newest line is at the top, and the list, which shows
+about four lines before it scrolls, scrolls back there when one arrives.
 From the keyboard, the focus moves to the same control on the
 next line (the line before, for the last), and to the terminal once the list is empty (to its ▼,
 while it is folded). Any number can be up at once, and a second notice about the same thing replaces
