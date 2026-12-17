@@ -31,7 +31,7 @@
 //   agent's prompt, and holding Alt+W does not flicker the wrap.
 // - Nothing fires behind a modal <dialog>. The page under one is inert, so a
 //   key that acted on it would change panes nobody can see or reach -- and
-//   Alt+G would unfold the terminal and focus it, which the inert page
+//   Alt+G would put the focus in the terminal, which the inert page
 //   refuses, so the focus is lost. A binding written `{ fn, modal: true }`
 //   fires anyway, so the key that opens the shortcut sheet can close it.
 // - Holding Alt (Option) alone for HINT_MS shows each binding's key on the
@@ -75,7 +75,7 @@ export const isTyping = (target) => target instanceof Element
  * the codes a binding here has ever used are spelled; any other is shown as
  * it is, which is wrong-looking enough to be fixed at once.
  */
-const CODE = { Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Enter: '↩', Space: '␣', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+const CODE = { Equal: '=', Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Enter: '↩', Space: '␣', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
 const MOD = { Ctrl: ['Ctrl', '⌃'], Alt: ['Alt', '⌥'], Shift: ['Shift', '⇧'], Meta: ['Win', '⌘'] };
 /** The key a binding's last part names, as a US keyboard prints it: `KeyV` is `V`. */
 export const keyOf = (code) => CODE[code] ?? code.replace(/^(Key|Digit)/, '');

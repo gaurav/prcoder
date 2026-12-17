@@ -353,12 +353,12 @@ console.log('  rows:  ', (await page.$$eval('#queue-body .item.pull', (ls) => ls
   [l.querySelector('.tag.pull')?.textContent, l.querySelector('.pr-stack')?.textContent, l.querySelector('.size')?.textContent, l.querySelector('.pr-merge')?.textContent,
     l.querySelector('.who')?.textContent, ...[...l.querySelectorAll('.age')].map((a) => a.textContent), l.classList.contains('here') ? 'here' : ''].filter(Boolean).join(' ')))).join('\n          '),
 '\n  (want each open pull request with what it is built on, its size, merge word, author and ages, the one on screen marked here)');
-// The whole list first, as it is used: the coding agent folded (Alt+G) so the
+// The whole list first, as it is used: the coding agent folded so the
 // queue has the height, every row closed, and the Issues tab's ↓ toast
 // dismissed -- it sat over the first row in every shot until 2026-10-20. Then the terminal back, for the rest of the run.
 const upToast = page.locator('#toast:not([hidden])');
 if (await upToast.count()) await upToast.click();
-await page.keyboard.press('Alt+KeyG');
+await page.click('#term-fold');
 await page.waitForTimeout(500);
 await page.locator('#queue').screenshot({ path: path.join(out, 'queue-pulls-tall.png') });
 // The same list by stack: one list, each pull request stepped in under the
@@ -370,7 +370,7 @@ console.log('  stack: ', (await page.$$eval('#queue-body .item.pull', (ls) => ls
 '\n  (want every pull request once, each built on another stepped in under it, in the order its own line names)');
 await page.locator('#queue').screenshot({ path: path.join(out, 'queue-pulls-stack.png') });
 await page.locator('#queue-body select.pull-group').selectOption('milestone');
-await page.keyboard.press('Alt+KeyG');
+await page.click('#term-fold');
 await page.waitForTimeout(500);
 // A row's milestone chip opens the list a pick is made in. Opened and shut
 // with Escape, never picked from: a pick writes to GitHub.
