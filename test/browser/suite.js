@@ -4647,6 +4647,46 @@ test('a click on a group\'s line that ends the hold on a repaint opens the group
   await fresh.close();
 });
 
+// A native menu takes the release that closes it, so the page never hears the
+// press end. Headless browsers draw no such menu: each press here is one whose
+// release does not come, with what the page does hear of it.
+test('a press whose release a menu takes does not hold the issues\' repaints', { skip }, async () => {
+  const { fresh } = await issuesPage();
+  await noToast(fresh);
+  let n = 0;
+  await fresh.route('**/api/issues', (r) => { n += 1; return r.fulfill({ json: { ...ISSUES, issues: ISSUES.issues.map((i) => ({ ...i, title: `${i.title} ${n}` })) } }); });
+  const title = '[data-group="m:none"] .item .text';
+  const hear = (type, init) => fresh.evaluate(([sel, type, init]) => {
+    const E = type === 'contextmenu' ? MouseEvent : PointerEvent;
+    document.querySelector(sel).dispatchEvent(new E(type, { bubbles: true, cancelable: true, ...init }));
+  }, [title, type, init]);
+  const presses = {
+    'a right-click': ['right', () => {}],
+    'a Ctrl+click on a Mac': ['left', () => hear('contextmenu', { button: 0, ctrlKey: true })],
+    'a press the pointer is back from with nothing down': ['left', () => hear('pointermove', { buttons: 0 })],
+  };
+  for (const [what, [button, then]] of Object.entries(presses)) {
+    const before = n;
+    await fresh.hover(title);
+    await fresh.mouse.down({ button });
+    await then();
+    await fresh.evaluate(() => document.querySelector('#queue-body .issue-reload').click());
+    await until(`the listing to be drawn after ${what}`, async () => (await fresh.locator(title).textContent()).endsWith(` ${before + 1}`));
+    await fresh.mouse.up({ button });
+  }
+  // The middle button does click: it opens a row's #N link in a new tab.
+  await fresh.hover(title);
+  await fresh.mouse.down({ button: 'middle' });
+  const landed = fresh.waitForResponse('**/api/issues');
+  await fresh.evaluate(() => document.querySelector('#queue-body .issue-reload').click());
+  await landed;
+  await fresh.waitForTimeout(100);
+  assert.ok((await fresh.locator(title).textContent()).endsWith(` ${n - 1}`), 'held while the middle button is down');
+  await fresh.mouse.up({ button: 'middle' });
+  await until('the listing to be drawn', async () => (await fresh.locator(title).textContent()).endsWith(` ${n}`));
+  await fresh.close();
+});
+
 // A press on the title selects it, which a draggable row would have made a drag.
 test('an issue row\'s title can be selected with the mouse', { skip }, async () => {
   const { fresh } = await issuesPage();

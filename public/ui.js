@@ -197,6 +197,13 @@ export const setPref = (key, value) => {
  * `watch` takes the list's element, and `end` is for a press that became a
  * drag, since not every browser sends its pointercancel.
  *
+ * A native menu can take the release, and a press that never ended would hold
+ * the list until the next one. So the right button is no press, which loses
+ * nothing, as it clicks nothing; a context menu ends one, for Ctrl+click on a
+ * Mac; and so does the pointer moving with no button down, for a menu this
+ * does not know of, such as a select's. The middle button is a press: it opens
+ * a row's link in a new tab, and a link replaced under it opens nothing.
+ *
  * That task mostly comes before the toggle event of a fold the click opened or
  * shut, which is what records it (fold), and the list would be drawn with the
  * fold as it was. So the folds are recorded first, as they are on the page
@@ -208,11 +215,14 @@ export function presses(over) {
     held: () => down,
     end: () => { down = false; },
     watch(el) {
-      el.addEventListener('pointerdown', () => {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) return;
         down = true;
         const done = new AbortController();
         const end = () => { done.abort(); down = false; setTimeout(() => { settle(el); over(); }); };
-        for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, end, { capture: true, signal: done.signal });
+        const on = (type, fn) => window.addEventListener(type, fn, { capture: true, signal: done.signal });
+        for (const type of ['pointerup', 'pointercancel', 'contextmenu']) on(type, end);
+        on('pointermove', (m) => { if (!m.buttons) end(); });
       });
       return el;
     },
