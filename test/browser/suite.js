@@ -3172,6 +3172,37 @@ test('the History column lists what was sent by day and session, and the last pr
   await p.close();
 });
 
+// The rows are replaced when a read brings a prompt, and a button replaced
+// between the press and the release gets no click.
+test('a click on a History row is not lost to a read that lands during it', { skip }, async () => {
+  const at = Date.now() - 60_000;
+  const prompt = (n) => ({ at: at + n, text: `prompt ${n}`, session: null, where: '' });
+  let answer;
+  const p = await newPage({ history: async (r) => {
+    if (r.request().postDataJSON()?.have !== 'v0') return r.fulfill({ json: { enabled: true, prompts: [prompt(0)], sessions: {}, read: at, skipped: 0, version: 'v0' } });
+    await new Promise((done) => { answer = done; });
+    return r.fulfill({ json: { enabled: true, prompts: [prompt(1), prompt(0)], sessions: {}, read: at, skipped: 0, version: 'v1' } });
+  } });
+  const row = p.locator('#queue-history .item.history', { hasText: 'prompt 0' });
+  await row.waitFor();
+  await noToast(p);
+  await p.evaluate(() => document.querySelector('#queue-history .history-reload').click());
+  await until('the read', () => answer);
+  await row.hover();
+  const box = await row.getByRole('button', { name: 'copy this prompt into your queue' }).boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down();
+  const landed = p.waitForResponse('**/api/history');
+  answer();
+  await landed;
+  await p.waitForTimeout(100);
+  await p.mouse.up();
+  await until('↓ to copy the prompt', async () => await toastText(p) === 'added to your queue: prompt 0');
+  // And what it brought is drawn once the press is over.
+  await p.locator('#queue-history .item.history', { hasText: 'prompt 1' }).waitFor({ timeout: 5000 });
+  await p.close();
+});
+
 // Open is how the page knows the history is wanted, so only then is it read
 // on a timer: every five seconds, in a page that is in view. A read that
 // brings nothing leaves the rows alone; one that brings a prompt draws it as
@@ -3309,37 +3340,6 @@ test('a History read out when an Enter is sent is followed by another', { skip }
   held();
   await p.waitForSelector('#queue-history .item.history >> text=prompt 1', { timeout: 5000 });
   assert.equal(reads.length, before + 2, 'the held read, then one more');
-  await p.close();
-});
-
-// The rows are replaced when a read brings a prompt, and a button replaced
-// between the press and the release gets no click.
-test('a click on a History row is not lost to a read that lands during it', { skip }, async () => {
-  const at = Date.now() - 60_000;
-  const prompt = (n) => ({ at: at + n, text: `prompt ${n}`, session: null, where: '' });
-  let answer;
-  const p = await newPage({ history: async (r) => {
-    if (r.request().postDataJSON()?.have !== 'v0') return r.fulfill({ json: { enabled: true, prompts: [prompt(0)], sessions: {}, read: at, skipped: 0, version: 'v0' } });
-    await new Promise((done) => { answer = done; });
-    return r.fulfill({ json: { enabled: true, prompts: [prompt(1), prompt(0)], sessions: {}, read: at, skipped: 0, version: 'v1' } });
-  } });
-  const row = p.locator('#queue-history .item.history', { hasText: 'prompt 0' });
-  await row.waitFor();
-  await noToast(p);
-  await p.evaluate(() => document.querySelector('#queue-history .history-reload').click());
-  await until('the read', () => answer);
-  await row.hover();
-  const box = await row.getByRole('button', { name: 'copy this prompt into your queue' }).boundingBox();
-  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await p.mouse.down();
-  const landed = p.waitForResponse('**/api/history');
-  answer();
-  await landed;
-  await p.waitForTimeout(100);
-  await p.mouse.up();
-  await until('↓ to copy the prompt', async () => await toastText(p) === 'added to your queue: prompt 0');
-  // And what it brought is drawn once the press is over.
-  await p.locator('#queue-history .item.history', { hasText: 'prompt 1' }).waitFor({ timeout: 5000 });
   await p.close();
 });
 
