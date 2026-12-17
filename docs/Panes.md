@@ -782,7 +782,8 @@ beside it. Choosing writes nothing until Move, since an arrow key on a closed se
 change event in some browsers. After it the list stays where it is, for going on down the group: a
 folded group the row goes to stays folded, and the focus is on the next row's ▸ at once (the one
 above, from the last row; the group's line, from the only one), so the next issue can be opened
-while the move is still out. A closed milestone
+while the move is still out. When the moved row goes and its body with it, the list is scrolled
+only if that would take the one with the focus out of view, and then to keep it where it was. A closed milestone
 has a group only for the issues still on it, so it can be moved off but not onto: its line takes no
 drop, and it is in the select only of an issue already on it, marked closed. Either way the row
 moves group once GitHub has the move and not before -- **Move** says *Moving…* until then -- and a

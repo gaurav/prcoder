@@ -755,7 +755,11 @@ const drawGroups = () => {
  * or a group's line. Without it a poll or a listing landing drops the focus on
  * <body>, seconds after a move put it on the next row (focusNext). The list is
  * not scrolled to it: nobody asked for this redraw, and they may have scrolled
- * on. A line that has gone was a group a search no longer finds anything in,
+ * on. Except that a control in view stays in view, where it was: an opened
+ * issue moved away takes its body with it, which can be taller than the pane,
+ * and everything under it goes up by that much. Only then, since otherwise the
+ * offset is best left alone: a row leaving brings the next one up to the
+ * pointer, for a run of moves. A line that has gone was a group a search no longer finds anything in,
  * and the search is the way on from there. The picker's own button hands its
  * own focus on (picker in picker.js), and a select in use holds the redraw.
  */
@@ -764,6 +768,7 @@ function keepingFocus(draw) {
   const row = was?.closest?.('#queue-body .item');
   const group = was?.matches?.('#queue-body [data-group] > summary') ? was.parentElement.dataset.group : null;
   const find = row && sameControl(was);
+  const at = (row || group) && inList(was);
   draw();
   if (!focusLost()) return;
   if (find) {
@@ -777,6 +782,20 @@ function keepingFocus(draw) {
     (document.querySelector(`#queue-body [data-group="${group}"] > summary`)
       ?? document.querySelector('#queue-body .pull-controls input[type=search]'))?.focus({ preventScroll: true });
   }
+  if (!at?.inView || focusLost() || document.activeElement.matches('input[type=search]')) return;
+  const now = inList(document.activeElement);
+  if (!now.inView) document.getElementById('queue-list').scrollTop += now.top - at.top;
+}
+/**
+ * Where `el` is down the queue's list as it is scrolled, and whether all of it
+ * is in view: not behind the search, which stays at the top of the list.
+ */
+function inList(el) {
+  const box = document.getElementById('queue-list').getBoundingClientRect();
+  const from = document.querySelector('#queue-body .pull-controls')?.getBoundingClientRect().bottom ?? box.top;
+  const { top, bottom } = el.getBoundingClientRect();
+  // A pixel's leeway, since focus() scrolls a control to the very edge.
+  return { top: top - box.top, inView: top >= from - 1 && bottom <= box.bottom + 1 };
 }
 /**
  * How to find a row's control again on the row drawn in its place: a link by

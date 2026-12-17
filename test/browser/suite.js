@@ -4538,6 +4538,55 @@ test('moving issue after issue stays in the group they are moved from, with the 
   await fresh.close();
 });
 
+// Move is under the body, so pressing it has scrolled past the body, and when
+// that goes with its row the next one is a body's height further up.
+test('the next issue is still in view when a moved one with a long body leaves the list', { skip }, async () => {
+  const many = Array.from({ length: 60 }, (_, n) => ({ number: 200 + n, title: `Untriaged ${200 + n}`, url: `${REPO}/issues/${200 + n}`,
+    updatedAt: '2026-10-01T00:00:00Z', body: n === 30 ? 'A paragraph of it.\n\n'.repeat(80) : '', milestone: null, labels: [] }));
+  const { fresh } = await issuesPage({ ...ISSUES, issues: many, total: 60, listed: 60 });
+  const writes = await holdRoute(fresh, '**/api/issue/milestone');
+  await holdRoute(fresh, '**/api/issues');
+  await noToast(fresh);
+  await moveOpened(fresh, 230, 'Needed soon');
+  const next = await fresh.evaluate(() => document.querySelector('.item[data-issue="230"]').nextElementSibling.nextElementSibling.dataset.issue);
+  const control = `[data-group="m:none"] .item[data-issue="${next}"] .disclose`;
+  await focusOn(fresh, control);
+  // How far down the list's own box it is.
+  const down = () => fresh.evaluate((sel) => document.querySelector(sel).getBoundingClientRect().top - document.getElementById('queue-list').getBoundingClientRect().top, control);
+  const was = await down();
+  await until('the write', () => writes.length === 1);
+  await writes[0]({ ok: true });
+  await fresh.waitForSelector('[data-group="m:4"] .item[data-issue="230"]', { state: 'attached' });
+  await focusOn(fresh, control);
+  assert.ok(Math.abs(await down() - was) < 2, `${was}px down the list, then ${await down()}px`);
+  // Nor does it end up behind the search, which stays at the top of the list: set
+  // where the moved row and its short body, in leaving, would bring it there.
+  await moveOpened(fresh, 240, 'Not urgent');
+  await until('the short one\'s write', () => writes.length === 2);
+  const under = await fresh.evaluate(() => {
+    const row = document.querySelector('.item[data-issue="240"]');
+    const after = row.nextElementSibling.nextElementSibling;
+    const top = (el) => el.getBoundingClientRect().top;
+    const list = document.getElementById('queue-list');
+    list.scrollTop += top(after) - top(list) - (top(after) - top(row) + 8);
+    return after.dataset.issue;
+  });
+  await focusOn(fresh, `.item[data-issue="${under}"] .disclose`);
+  await writes[1]({ ok: true });
+  await fresh.waitForSelector('[data-group="m:3"] .item[data-issue="240"]', { state: 'attached' });
+  const gap = await fresh.evaluate((n) => document.querySelector(`.item[data-issue="${n}"] .disclose`).getBoundingClientRect().top
+    - document.querySelector('#queue-body .pull-controls').getBoundingClientRect().bottom, under);
+  assert.ok(gap >= -1, `${gap}px under the search`);
+  // Scrolled away from, it is not scrolled back to.
+  await moveOpened(fresh, Number(next), 'Not urgent');
+  await until('the third write', () => writes.length === 3);
+  await fresh.evaluate(() => { document.getElementById('queue-list').scrollTop = 0; });
+  await writes[2]({ ok: true });
+  await fresh.waitForSelector(`[data-group="m:3"] .item[data-issue="${next}"]`, { state: 'attached' });
+  assert.equal(await fresh.evaluate(() => document.getElementById('queue-list').scrollTop), 0);
+  await fresh.close();
+});
+
 test('every control on an issue\'s row keeps the focus when a listing lands', { skip }, async () => {
   const { fresh } = await issuesPage();
   const row = '.item[data-issue="149"]';
