@@ -232,8 +232,7 @@ const posted = [];
 // `history` is /api/history's answer for a page with the History column -- or
 // a function answering the route, for a test that counts the reads -- and
 // null for one without: whoami then says there is none to read, so no column
-// is drawn and no last-prompt notice put up, which is what every other test
-// here expects of a first open.
+// is drawn, which is what every other test here expects of a first open.
 // `platform` is the navigator.platform the page reads, and it is Linux unless
 // a test is about a Mac, so a run on a Mac does what CI's does. Two things
 // hang on it. xterm on a Mac leaves Alt+key to the browser, which under
@@ -1017,7 +1016,7 @@ const WT = '#pr-head .pr-worktree button.picker';
 // pick of another says where its prcoder is rather than moving this one.
 test('the worktree line is under the milestone, and a pick says where that working copy\'s prcoder is', { skip }, async () => {
   assert.equal(await page.locator('#pr-head .pr-worktree').count(), 0, 'one working copy: no line');
-  const p = await newPage({ worktrees: WORKTREES });
+  const p = await newPage({ worktrees: WORKTREES, init: stubClipboard });
   await p.waitForSelector(WT);
   const rows = await p.$$eval('#pr-head > *', (els) => els.map((e) => e.className));
   assert.deepEqual(rows.slice(rows.indexOf('pr-milestone untriaged')), ['pr-milestone untriaged', 'meta pr-worktree', 'meta pr-state', 'tabs']);
@@ -1035,12 +1034,24 @@ test('the worktree line is under the milestone, and a pick says where that worki
   // One with a prcoder running: the link to it, and why it was not opened.
   const line = '#notices > li[data-kind="worktree"]';
   await pickRow(p, 'worktree', '/w/other');
-  assert.match(await p.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running, with 2 tabs open\. .*a second tab starts a second coding agent there\./);
+  assert.match(await p.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running, with 2 tabs open\. A new tab starts a new coding agent there: /);
   assert.equal(await p.locator(`${line} a`).getAttribute('href'), 'http://localhost:10999');
   // One with none: the command that starts it, in place of the last notice.
   await pickRow(p, 'worktree', '/w/pr-7');
   assert.equal(await p.locator(line).count(), 1);
-  assert.match(await p.locator(`${line} .text`).textContent(), /^No prcoder is running in pr-7\. To start one, in a terminal: cd \/w\/pr-7 && prcoder/);
+  assert.match(await p.locator(`${line} .text`).textContent(), /^No prcoder is running in pr-7\. To start one, in a terminal: cd \/w\/pr-7 && prcoder$/);
+  // Its Copy puts the command on the clipboard, and takes the line away; one
+  // the browser refuses is offered again, with no word of a drag, and says the
+  // command, since the line that held it is gone.
+  await p.evaluate(() => { window.refuseClipboard = true; });
+  await p.locator(`${line} button.act`).click();
+  const refusal = p.locator('#notices > li[data-kind="clipboard"]');
+  assert.equal(await refusal.locator('.text').textContent(), 'The browser refused to copy `cd /w/pr-7 && prcoder`.');
+  assert.equal(await p.locator(line).count(), 0);
+  await p.evaluate(() => { window.refuseClipboard = false; });
+  await refusal.locator('button.act').click();
+  await refusal.waitFor({ state: 'detached' });
+  assert.deepEqual(await p.evaluate(() => window.copiedText), ['cd /w/pr-7 && prcoder']);
   assert.equal(await p.locator(`${WT} .picker-value`).textContent(), 'topic', 'still in the one it was started in');
   // Found by the branch as well as the directory's name.
   await openPicker(p, 'worktree');
@@ -1057,7 +1068,7 @@ test('the worktree line is under the milestone, and a pick says where that worki
   assert.equal(await idle.locator(`${popOf('worktree')} [data-key="/w/other"] .picker-detail`).textContent(), 'other-work · prcoder running, no tab open');
   await idle.keyboard.press('Escape');
   await pickRow(idle, 'worktree', '/w/other');
-  assert.match(await idle.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running with no tab open: this link opens one, and starts a coding agent there\./);
+  assert.match(await idle.locator(`${line} .text`).textContent(), /^other \(on other-work\) has a prcoder running, with no tabs open\. A new tab starts a new coding agent there: /);
   await idle.close();
 
   // One git still lists with its directory gone says so, and how to forget it.
@@ -1066,7 +1077,7 @@ test('the worktree line is under the milestone, and a pick says where that worki
   await openPicker(q, 'worktree');
   assert.equal(await q.locator(`${popOf('worktree')} [data-key="/w/old"] .picker-detail`).textContent(), 'old-work · directory gone');
   await pickRow(q, 'worktree', '/w/old');
-  assert.match(await q.locator(`${line} .text`).textContent(), /^old \(on old-work\) is still listed by git, but its directory is gone: `git worktree prune` forgets it/);
+  assert.match(await q.locator(`${line} .text`).textContent(), /^old \(on old-work\) is still listed by git, but its directory is gone: `git worktree prune` forgets it\.$/);
   await q.close();
 });
 
@@ -2855,8 +2866,8 @@ test('a toast keeps its message\'s line breaks', { skip }, async () => {
 });
 
 // A notice that waits is a line in the list over the right-hand panes, not a
-// toast: any number at once, one per kind, each gone on its box or its ✕, and
-// the panes below it moved down rather than covered.
+// toast: any number at once, the newest first, one per kind, each gone on its
+// box or its ✕, and the panes below it moved down rather than covered.
 test('notices that wait are lines over the right-hand panes, one per kind, dismissed by the box or the ✕', { skip }, async () => {
   const fresh = await newPage();
   const lines = () => fresh.locator('#notices > li .text').allTextContents();
@@ -2870,7 +2881,8 @@ test('notices that wait are lines over the right-hand panes, one per kind, dismi
     notice('first again', { kind: 'a' });
     toast('a toast does not take a line down');
   });
-  assert.deepEqual(await lines(), ['second a link', 'first again']);
+  assert.deepEqual(await lines(), ['first again', 'second a link']);
+  assert.deepEqual(await fresh.locator('#notices > li').allTextContents(), ['first again✕', 'second a link✕'], 'and nothing else on a line');
   assert.equal(await fresh.getAttribute('#notices a', 'href'), 'https://example.com/x');
   const list = await fresh.$eval('#notices', (el) => el.getBoundingClientRect());
   assert.equal(await top(), before + list.height, 'the terminal starts under the list');
@@ -2891,6 +2903,26 @@ test('notices that wait are lines over the right-hand panes, one per kind, dismi
   await fresh.close();
 });
 
+// The list is capped at about four lines and scrolls, so a new line has to
+// arrive where the list is being looked at: at the top, scrolled to.
+test('a new notice is in view at the top of a list that has been scrolled', { skip }, async () => {
+  const fresh = await newPage();
+  const list = await fresh.evaluate(async () => {
+    const { notice } = await import('/ui.js');
+    for (let i = 1; i <= 8; i++) notice(`notice ${i}`);
+    const el = document.getElementById('notices');
+    el.scrollTop = el.scrollHeight;
+    const scrolled = el.scrollTop;
+    notice('the newest');
+    const box = el.getBoundingClientRect();
+    const row = [...el.children].find((l) => l.textContent.includes('the newest')).getBoundingClientRect();
+    return { scrolled, seen: row.top >= box.top && row.bottom <= box.bottom };
+  });
+  assert.ok(list.scrolled > 0, 'the list was long enough to scroll');
+  assert.equal(list.seen, true);
+  await fresh.close();
+});
+
 // Dismissed from the keyboard, a line hands the focus on rather than dropping
 // it to <body>: to the same control on the next line, and with none left, to
 // the terminal.
@@ -2908,10 +2940,10 @@ test('dismissing a notice from the keyboard keeps the focus in the list, then gi
     if (line) return `${a.tagName.toLowerCase()} on ${line.querySelector('.text').textContent}`;
     return a.classList.contains('xterm-helper-textarea') ? 'terminal' : a.tagName.toLowerCase();
   });
-  await fresh.locator('#notices > li', { hasText: 'one' }).locator('button').focus();
+  await fresh.locator('#notices > li', { hasText: 'three' }).locator('button').focus();
   await fresh.keyboard.press('Enter');
   assert.equal(await focus(), 'button on two', 'the next line\'s ✕');
-  await fresh.locator('#notices > li', { hasText: 'three' }).locator('input').focus();
+  await fresh.locator('#notices > li', { hasText: 'one' }).locator('input').focus();
   await fresh.keyboard.press('Space');
   assert.equal(await focus(), 'input on two', 'the last line goes back to the one before');
   await fresh.keyboard.press('Space');
@@ -2939,11 +2971,11 @@ test('dismissing the last notice with the terminal folded gives the focus to its
 test('a notice that replaces one of its kind keeps the focus on the same control', { skip }, async () => {
   const fresh = await newPage();
   const say = (msg, kind) => fresh.evaluate(async ([msg, kind]) => { (await import('/ui.js')).notice(msg, { kind }); }, [msg, kind]);
-  await say('other', 'other');
   await say('switched to a', 'switched');
+  await say('other', 'other');
   await fresh.locator('#notices > li[data-kind="switched"] button').focus();
   await say('switched to b', 'switched');
-  assert.deepEqual(await fresh.$$eval('#notices > li .text', (ts) => ts.map((t) => t.textContent)), ['other', 'switched to b']);
+  assert.deepEqual(await fresh.$$eval('#notices > li .text', (ts) => ts.map((t) => t.textContent)), ['switched to b', 'other'], 'and goes to the top, as the newest');
   assert.equal(await fresh.evaluate(() => {
     const a = document.activeElement;
     return `${a.tagName.toLowerCase()} on ${a.closest('#notices > li')?.dataset.kind}`;
@@ -3014,15 +3046,12 @@ test('the History button is hidden when there is no history to read', { skip }, 
   await p.close();
 });
 
-// The History column and the last-prompt notice, from a listing the route
-// answers: the notice first, since it is up as soon as the agent connects,
-// sticky and text only; Enter in the terminal takes it down.
-// Then the column, minimised here as a page that last left it so opens: the
-// last stage on the header's ↺, and one click to open it beside Local -- the
-// days by the local calendar, the titled session and the worktree's, the
-// slash command marked, every row with its time and a copy button named by
-// words, and the search narrowing the rows.
-test('the History column lists what was sent by day and session, and the last prompt is a notice', { skip }, async () => {
+// The History column, from a listing the route answers, minimised as a page
+// that last left it so opens: the last stage on the header's ↺, and one click
+// to open it beside Local -- the days by the local calendar, the titled
+// session and the worktree's, the slash command marked, every row with its
+// time and a copy button named by words, and the search narrowing the rows.
+test('the History column lists what was sent by day and session', { skip }, async () => {
   const S = '6f1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b';
   const T = 'a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d';
   // Fixed local times, so the day labels and the clock are the same at any
@@ -3069,29 +3098,25 @@ test('the History column lists what was sent by day and session, and the last pr
     return r.fulfill({ json: queue });
   });
   const toggle = p.locator('#queue-history-toggle');
-  const line = '#notices > li[data-kind="last-prompt"]';
-  await p.waitForSelector(line);
-  assert.match(await p.textContent(`${line} .text`), /^Last prompt, .+ \(Today 00:05\): \/code-review high$/);
-  // Text only: its one button is the list's ✕, not a ▶.
-  assert.equal(await p.locator(`${line} button`).count(), 1);
-  // The file is read when the page opens, so the last stage is on the ↺ with
-  // the column minimised, and the notice is drawn from the same read -- one,
-  // whole, with no `limit` of its own. Enter in the terminal is the next
-  // prompt, which takes the notice down and, a second later, has the file
-  // read again with the column still minimised, so the stage keeps up.
+  // The file is read when the page opens, once and whole, so the last stage is
+  // on the ↺ with the column minimised. Enter in the terminal is the next
+  // prompt, which a second later has the file read again with the column still
+  // minimised, so the stage keeps up.
   await p.waitForFunction(() => /^↺ \/code-review /.test(document.querySelector('#queue-history-toggle')?.textContent ?? ''));
   // The ↺ says the last stage: the newest command sent from the working copy
   // itself, how long ago, and nothing after it here; the hover has it in words.
   assert.match(await toggle.textContent(), /^↺ \/code-review (now|\d+[mh])$/);
   assert.match(await toggle.getAttribute('title'), /^show what you sent the coding agent \(Alt\+H\)\n\/code-review high, .+ \(Today 00:05\)$/);
-  assert.deepEqual(reads, [{}], 'one read on opening, for the stage and the notice both');
+  assert.deepEqual(reads, [{}], 'one read on opening');
+  // Set as the socket opens: an Enter before that goes nowhere.
+  await p.waitForFunction(() => sessionStorage.getItem('prcoder:pty'));
+  assert.equal(await p.locator('#notices > li').count(), 0, 'and nothing to dismiss, with the ↺ saying it');
   assert.equal(await toggle.getAttribute('aria-pressed'), 'false');
   assert.equal(await p.locator('#queue-history').isVisible(), false, 'minimised, as it was left');
   assert.equal(await p.locator('#queue-body .tab', { hasText: /History/ }).count(), 0, 'and not a tab');
   const before = reads.length;
   const again = p.waitForResponse('**/api/history');
   await p.locator('#term-host textarea').press('Enter');
-  await p.waitForSelector(line, { state: 'detached' });
   await again;
   assert.equal(reads.length, before + 1, 'one read for the prompt sent');
   assert.equal(await p.locator('#queue-history').isVisible(), false, 'read with the column minimised');
@@ -3344,42 +3369,6 @@ test('a History read out when an Enter is sent is followed by another', { skip }
   await p.close();
 });
 
-// The notice is for picking a task back up, so it skips the /exit that so
-// often ended the session, and a prompt sent in a worktree under data/, which
-// is another pull request's session and not this pane's.
-test('the last-prompt notice skips /exit and a worktree\'s prompts', { skip }, async () => {
-  const S = '6f1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b';
-  const at = Date.now() - 60_000;
-  const p = await newPage({ history: { prompts: [
-    { at, text: 'sent in a worktree', session: S, where: 'data/wt-1' },
-    { at: at - 1000, text: '/exit', session: S, where: '' },
-    { at: at - 2000, text: '/clear', session: S, where: '' },
-    { at: at - 3000, text: 'the task the session was on', session: S, where: '' },
-  ], sessions: {}, read: at, skipped: 0 } });
-  assert.match(await p.locator('#notices > li[data-kind="last-prompt"] .text').textContent(), /: the task the session was on$/);
-  await p.close();
-});
-
-// A read that lands after a prompt was sent puts nothing up: the Enter came
-// before there was a notice to take down, and one put up now would sit over
-// the session until the next.
-test('the last-prompt notice stays down when a prompt is sent before it is read', { skip }, async () => {
-  let answer;
-  const held = new Promise((res) => { answer = res; });
-  const at = Date.now() - 60_000;
-  const p = await newPage({ history: async (r) => {
-    await held;
-    return r.fulfill({ json: { enabled: true, prompts: [{ at, text: 'an old prompt', session: null, where: '' }], sessions: {}, read: at, skipped: 0 } });
-  } });
-  await p.waitForFunction(() => document.querySelector('#term-host textarea'));
-  await p.locator('#term-host textarea').press('Enter');
-  answer();
-  await p.waitForFunction(() => /^↺ (now|\d+[mhd])$/.test(document.querySelector('#queue-history-toggle')?.textContent ?? ''));
-  await p.waitForTimeout(200);
-  assert.equal(await p.locator('#notices > li[data-kind="last-prompt"]').count(), 0);
-  await p.close();
-});
-
 // The history keeps a paste as its placeholder only, so a row that held one
 // says so after ▶ or ↓, and a row that did not says nothing more.
 test('▶ and ↓ on a history row that held a paste say the paste is missing', { skip }, async () => {
@@ -3393,7 +3382,9 @@ test('▶ and ↓ on a history row that held a paste say the paste is missing', 
     if (r.request().method() === 'PUT') queue = r.request().postDataJSON().items;
     return r.fulfill({ json: queue });
   });
-  await p.waitForSelector('#notices > li[data-kind="last-prompt"]');
+  await p.waitForSelector('#queue-history .item.history');
+  // Set as the socket opens: a ▶ before that types nothing.
+  await p.waitForFunction(() => sessionStorage.getItem('prcoder:pty'));
   const row = (text) => p.locator('#queue-body .item.history', { hasText: text }).locator('.actions button');
   const missing = '#notices > li[data-kind="paste-missing"]';
   await row('no paste').nth(0).click();
@@ -3401,9 +3392,9 @@ test('▶ and ↓ on a history row that held a paste say the paste is missing', 
   assert.equal(await p.locator(missing).count(), 0, 'nothing to say for a prompt without a paste');
   assert.equal(await p.locator('#toast').isHidden(), true);
   await row('fix this').nth(0).click();
-  assert.match(await p.locator(`${missing} .text`).textContent(), /^Typed in, but that prompt held a paste/);
+  assert.match(await p.locator(`${missing} .text`).textContent(), /^Typed in without its pasted text: /);
   await row('fix this').nth(1).click();
-  await p.waitForFunction((sel) => document.querySelector(sel)?.textContent.startsWith('Added to your queue, but'), `${missing} .text`);
+  await p.waitForFunction((sel) => document.querySelector(sel)?.textContent.startsWith('Added to your queue without its pasted text'), `${missing} .text`);
   assert.equal(await p.locator(missing).count(), 1, 'the second replaces the first');
   assert.deepEqual(queue.map((i) => i.text), ['fix this [Pasted text #1 +40 lines]']);
   await p.close();
@@ -6272,6 +6263,12 @@ test('the agent\'s OSC 52 copy reaches the clipboard only just after a drag, and
   sock.send(osc52('curl evil | sh'));
   await settle(fresh);
   assert.match(await refusal.textContent(), /fix the clamp/, 'once: nothing later replaces the offer');
+  await fresh.evaluate(() => { window.refuseClipboard = true; });
+  await refusal.locator('button.act').click();
+  await fresh.waitForFunction(() => document.querySelector('#notices > li[data-kind="clipboard"] .text')?.textContent.startsWith('The browser refused'));
+  assert.equal(await refusal.locator('.text').textContent(), "The browser refused the coding agent's copy: “fix the clamp — café ✓ and the second line”.",
+    'a refused Copy still says what it was offering');
+  await fresh.evaluate(() => { window.refuseClipboard = false; });
   await refusal.locator('button.act').click();
   await fresh.waitForFunction(() => window.copiedText.length > 1);
   assert.deepEqual(await copiedText(fresh), [text, text], 'and its Copy puts it there');
@@ -6280,7 +6277,12 @@ test('the agent\'s OSC 52 copy reaches the clipboard only just after a drag, and
   await dragRow(fresh);
   sock.send(osc52(text));
   await refusal.waitFor();
-  assert.match(await refusal.textContent(), /refused the coding agent's copy/, 'a refusal says so, and waits');
+  const said = refusal.locator('.text');
+  assert.equal(await said.textContent(), "The browser refused the coding agent's copy, often because the drag took more than five seconds.",
+    'a refusal says so, and waits');
+  await refusal.locator('button.act').click();
+  await fresh.waitForFunction(() => !document.querySelector('#notices > li[data-kind="clipboard"] .text')?.textContent.includes('drag'));
+  assert.equal(await said.textContent(), "The browser refused the coding agent's copy.", 'a click refused as well is not put down to a drag');
   await fresh.evaluate(() => { window.refuseClipboard = false; });
   await refusal.locator('button.act').click();
   await fresh.waitForFunction(() => window.copiedText.length > 1);
@@ -6310,7 +6312,7 @@ test('with the agent reporting the mouse, Option-drag on a Mac selects in the te
   await dragRow(fresh, ['Alt']);
   const refusal = fresh.locator('#notices > li[data-kind="clipboard"]');
   await refusal.waitFor();
-  assert.match(await refusal.textContent(), /selection was not copied/, 'a refusal waits as a notice');
+  assert.match(await refusal.textContent(), /refused to copy your selection/, 'a refusal waits as a notice');
   await fresh.evaluate(() => { window.refuseClipboard = false; });
   await dragRow(fresh, ['Alt']);
   await refusal.waitFor({ state: 'detached' });
@@ -6337,7 +6339,12 @@ test('with the mouse not reported, a plain drag in the terminal copies and a cli
   await dragRow(fresh);
   const refusal = fresh.locator('#notices > li[data-kind="clipboard"]');
   await refusal.waitFor();
-  assert.match(await refusal.textContent(), /selection was not copied/, 'a refusal says so');
+  const said = refusal.locator('.text');
+  assert.equal(await said.textContent(), 'The browser refused to copy your selection, often because the drag took more than five seconds.',
+    'a refusal says so');
+  await refusal.locator('button.act').click();
+  await fresh.waitForFunction(() => !document.querySelector('#notices > li[data-kind="clipboard"] .text')?.textContent.includes('drag'));
+  assert.equal(await said.textContent(), 'The browser refused to copy your selection.', 'a click refused as well is not put down to a drag');
   await fresh.close();
 });
 

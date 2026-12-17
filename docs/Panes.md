@@ -577,7 +577,8 @@ working and a green square when it is idle, read from the timing of the PTY's ou
 timing). A tab the browser unloaded comes back with a new session, since the old one died with the
 socket; the tab says so in a notice that links to Ports.md, where keeping tab unloaders off prcoder
 is covered. Only Chrome says for certain that it unloaded a tab. Elsewhere, going Back to the tab or
-duplicating it looks the same, so the notice names those too rather than blaming the browser. A
+duplicating it looks the same, so the notice says it was you or the browser rather than blaming
+the browser. A
 deliberate reload gets a shorter toast without the link.
 
 A toast and a notice are two things. A toast reports something that has happened: it sits over the
@@ -586,25 +587,16 @@ something that stays true until you have dealt with it -- the session is new, th
 switched under the agent, a popup was blocked, the clipboard refused a copy, GitHub refused a
 row's move to a milestone -- and it is a line in
 a list across the top of the right-hand panes, which is not there while it is empty. Each line has
-a box on its left and a ✕ on its right, and either takes it away; one that waits on something you
-can do from there has a button for it before the ✕, which does it and takes the line away too.
+a box on its left and a ✕ on its right, and either takes it away, so it can be closed from whichever
+end is nearer; one that waits on something you can do from there has a button for it before the ✕,
+which does it and takes the line away too. The newest line is at the top, and the list, which shows
+about four lines before it scrolls, scrolls back there when one arrives.
 From the keyboard, the focus moves to the same control on the
 next line (the line before, for the last), and to the terminal once the list is empty (to its ▼,
 while it is folded). Any number can be up at once, and a second notice about the same thing replaces
 the first, taking over its focus if it had it. The list pushes the panes down rather than covering
 them, and it never takes the coding agent below its 120px: a queue dragged to its limit gives up the
 room instead, and so does a diff at its cap, which is half the column less the list.
-
-When the agent connects -- the page opened, or **Start coding agent** pressed in the bar below --
-a notice says the last prompt sent from this working copy and when, `Last prompt, 2 hours
-ago (Today 21:14): …`, the first 140 characters of it, for the session that died mid-task. It
-skips `/exit`, `/quit`, `/clear` and `/resume`, which end or leave a session rather than say what it
-was doing, and a prompt sent in a worktree under `data/`, which was another pull request's. The
-next Enter in the terminal takes it down, since by then it has been read. It is drawn from the
-same record as the queue's History column, which has the rest and, on each row, the ▶ that types a
-prompt back in; the notice itself has no button, since the text it shows is cut. It is up
-together with whatever the reconnect said: a deliberate reload's toast, or the notice that a
-restored, revisited or duplicated tab gets.
 
 When Claude exits, a bar under its last output offers to start it again, optionally with a
 different model or effort, or to quit prcoder. Left to right: **Quit prcoder**, outlined in red
@@ -682,12 +674,14 @@ page takes that copy only just after a drag, or a double- or triple-click, which
 a line there (Security.md says why), so a copy the agent makes otherwise, such as `/copy`, reaches
 only the clipboard of the agent's machine. A copy that comes more than two seconds after the drag,
 from an agent that is busy or far away, is not taken but offered, in a notice with its first words
-and a Copy button.
+and a Copy button; the notice keeps those words if the browser refuses that one too.
 Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is a selection of
 the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
 matters off a Mac, where Ctrl+C goes to the agent.
 Either way, a copy the browser refuses is a notice that waits, since a paste would then park
-whatever was copied before; its Copy button puts the text there from a click of its own. Firefox
+whatever was copied before; its Copy button puts the text there from a click of its own. (The
+agent's copy may be on the clipboard even so, when the agent's machine is this one and copied it
+itself.) Firefox
 and Chromium refuse any copy after a drag that took more than five seconds, since they let a page
 write the clipboard only that long after the press, and the click is what gives them a new press.
 A copy that goes takes the notice down.
@@ -931,7 +925,7 @@ slash command sent from the working copy itself, how long ago, and how many prom
 it -- `↺ /code-review 2h +3` is a review run two hours ago and three prompts of fixing since. A
 command that only changes or shows the session (`/model`, `/fast`, `/exit` and the like; `SETTINGS`
 in `public/items.js`) is neither a stage nor counted, `/clear` is a stage, and a worktree's prompts
-under `data/` are left out as they are from the last-prompt notice. With no command sent it is
+under `data/` are left out, as another pull request's. With no command sent it is
 only how long ago the last prompt was, `↺ 12m`. Hovering gives the command as typed, its time, and
 the last prompt's time and first words; the age is redrawn every half minute from what is already
 held, with nothing read. The column's

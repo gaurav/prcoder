@@ -36,14 +36,13 @@ export const free = (port) => new Promise((res, rej) => {
  * PRCODER_AGENT_BIN stubbed -- every page load opens a websocket and spawns it in a
  * PTY, and unstubbed each run starts a real Claude session and leaves it
  * running -- and CLAUDE_CONFIG_DIR pointed at a fixture (claudeConfig), so the
- * History column and the last-prompt notice show made-up prompts rather than the
- * owner's real ones, which they would otherwise read from ~/.claude and put in
- * every screenshot. The stub is `tools/claude-stub.mjs` rather than /bin/cat:
- * it echoes as cat does, and it also sends the cursor-position probe a real
- * session sends between turns, which is the half the tab icon's idle check
- * needs (tools/CLAUDE.md). `cwd` is where the server runs, since the fixture's
- * prompts are filed under it: a run from a worktree (onPullRequest) passes
- * that.
+ * History column shows made-up prompts rather than the owner's real ones, which
+ * it would otherwise read from ~/.claude and put in every screenshot. The stub
+ * is `tools/claude-stub.mjs` rather than /bin/cat: it echoes as cat does, and
+ * it also sends the cursor-position probe a real session sends between turns,
+ * which is the half the tab icon's idle check needs (tools/CLAUDE.md). `cwd` is
+ * where the server runs, since the fixture's prompts are filed under it: a run
+ * from a worktree (onPullRequest) passes that.
  */
 export const serverEnv = (port, extra = {}, cwd = repo) => ({
   ...process.env,

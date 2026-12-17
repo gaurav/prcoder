@@ -99,11 +99,13 @@ export function toast(msg, bad = false) {
 /**
  * A line in the list over the right-hand panes, for something that stays true
  * until you have dealt with it. It stays until it is dismissed, and any number
- * can be up at once.
+ * can be up at once, the newest at the top, where the list is scrolled to: the
+ * list is capped at about four lines, and one added under those was out of
+ * sight until it was scrolled for. So `msg` is about a line, what is true and
+ * then what to do about it; the reasons go in the docs.
  *
- * The box on the left and the ✕ on the right both take the line away. #180
- * asks whether "done, noted" and "go away" are two things; nothing here yet
- * does anything different for one than the other, so they are one.
+ * The box on the left and the ✕ on the right both take the line away, on
+ * purpose: it can be closed from whichever end is nearer.
  *
  * `link` is `{ href, text }` for a link out; the message itself is
  * textContent, since it is often something a server said. `kind` names what
@@ -130,15 +132,25 @@ export function notice(msg, { bad = false, link = null, kind = null, action = nu
   box.onchange = gone;
   line.append(box,
     h('span', { className: 'text' }, msg, link ? ' ' : null, link ? ext(link.href, link.text) : null),
-    action ? btn(action.label, () => { action.run(); gone(); }, { className: 'act' }) : null,
+    // Spread, not a null: append() is the DOM's, not h(), and writes "null".
+    ...(action ? [btn(action.label, () => { action.run(); gone(); }, { className: 'act' })] : []),
     btn('✕', gone, { title: 'dismiss this notice', ariaLabel: 'dismiss this notice' }));
-  document.getElementById('notices').append(line);
+  const list = document.getElementById('notices');
+  list.prepend(line);
+  list.scrollTop = 0;
   if (held) line.querySelector(held).focus();
   return line;
 }
 export const dismissNotice = (kind) => {
   for (const line of document.querySelectorAll('#notices > li')) if (line.dataset.kind === kind) drop(line);
 };
+
+/**
+ * A path as a POSIX shell reads it back: as it stands when it is plain, and
+ * single-quoted otherwise, so a command the page offers to copy runs in a
+ * directory with a space, a quote or a `;` in its name.
+ */
+export const shellWord = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
 /**
  * Takes a notice's line away without taking the keyboard's focus with it. A

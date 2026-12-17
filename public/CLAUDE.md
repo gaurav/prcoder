@@ -122,7 +122,8 @@ Notices for the human go to `toast()` or `notice()`, neither of which has
 anything to do with the terminal. `toast()` is for something already done: it
 sits over the panes and goes by itself. `notice()` is for something that
 stays true until someone acts on it: a line in the list over the right-hand
-panes, which waits to be dismissed. A `kind` on a notice keeps a repeat to
+panes, which waits to be dismissed. Keep its text to about a line, what is
+true and then what to do, and put the reasons in the docs. A `kind` on a notice keeps a repeat to
 one line and lets the page take it down (`dismissNotice`).
 
 ## The UI says "coding agent", not Claude
