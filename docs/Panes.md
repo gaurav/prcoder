@@ -113,7 +113,9 @@ the room, and the next press brings the diff back; with no file open it does not
 twice within half a second it ends with the diff folded, wherever the focus was and whether or not the
 diff was folded already, as a queue tab's key pressed twice ends with the queue enlarged.
 Alt+= is the same for the diff, with the coding agent as the pane that folds: it puts the focus in
-the diff, where ↑ ↓, Page Up and Page Down scroll it.
+the diff, where ↑ ↓, Page Up and Page Down scroll it. If the diff closes with the focus in it -- its ✕, or a
+push that takes the file out of the pull request -- the focus goes to the terminal, which unfolds
+if it was folded.
 
 Alt+J, Alt+K and Alt+X open a file the way a click does: the diff unfolds, and the row scrolls
 into view if the Files tab is showing. They also open the group and directory the row is in, if
