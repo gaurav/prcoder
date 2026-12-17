@@ -65,7 +65,7 @@ term.open(document.getElementById('term-host'));
 // letters there (F E V S B T H) are avoided where there is a choice, and so
 // are the Option+letter dead keys of a US Mac keyboard (E I N U `), which
 // would leave a composition pending, and the keys Claude Code binds in its
-// prompt (Alt+B D F O P T W Y, D and W taken all the same, Alt+Enter, and Alt+Up/Down in its /diff panel;
+// prompt (Alt+B D F O P T W Y, W taken all the same, Alt+Enter, and Alt+Up/Down in its /diff panel;
 // docs/Keys.md has the whole map, and test/keys.test.js holds the table to it).
 // W for wrap: the owner chose it over VS Code's Alt+Z, before Claude Code
 // bound Alt+W to its workflow keyword, which the agent now loses while a file
@@ -82,14 +82,16 @@ term.open(document.getElementById('term-host'));
 // always, so the agent never gets it, and the letter is chosen for what Option+letter types on a Mac: G and R give ©
 // and ®, which nobody types into a prompt, where every other free letter
 // types one somebody does -- C ç, A å and Polish ą, Q œ, L ¬ and German @, Z
-// Ω and Polish ż. G over R for "go to the agent". D goes
-// to the diff the same way: the owner asked for the diff's own letter over
-// Alt+Shift+G, knowing that Claude Code deletes the next word with it and that
-// it is the address bar on Linux and Windows. The terminal sends Option+D as
-// the character it types, ∂, which nobody types into a prompt, so on a Mac the
-// agent had no such key here to lose. Elsewhere it loses it while a file is open,
-// and whether the keydown's preventDefault keeps the address bar out of it is
-// for #128 and #127 to confirm. R
+// Ω and Polish ż. G over R for "go to the agent". = (the key + is on, as in a
+// diff's added line) goes to the diff the same way. Not the diff's own
+// letters: D is Claude Code's delete-next-word and the address bar on Linux
+// and Windows, which a keydown's preventDefault is not expected to hold back,
+// so the key would take the focus out of the page from there; F is Claude
+// Code's word forward and Chrome's menu; I is a dead key. Alt+= is free in
+// every browser and in Claude Code, and a US Mac types ≠ with it. Its cost is
+// the Mac layouts where Option and that key start an accent (German, Swiss,
+// Czech, Slovak, Italian and six others, from tools/option-layer.swift), as
+// G's is on Dvorak and the Sámi layouts. R
 // types the pull request's URL and copies it: the owner asked for P, Claude
 // Code's model switch, then U, a dead key, and took R, whose ® nobody types
 // into a prompt either. Period opens the switcher with the caret in its
@@ -123,7 +125,7 @@ term.open(document.getElementById('term-host'));
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. `at` is the
-// control it presses, or for D and G the ▼ of the pane it goes to, which shows
+// control it presses, or for = and G the ▼ of the pane it goes to, which shows
 // the key while Alt is held (keys.js). The
 // order here is the sheet's order: the review loop first, then the rest.
 const switcher = document.getElementById('pr-switch');
@@ -140,7 +142,7 @@ const KEYS = {
   'Alt+BracketRight': { fn: () => showQueueTab('pulls'), terminal: () => true, at: '#queue-body .tab[data-tab="pulls"]', label: 'switch the queue to the PRs tab' },
   'Alt+Backslash': { fn: () => showQueueTab('issues'), terminal: () => true, at: '#queue-body .tab[data-tab="issues"]', label: 'switch the queue to the Issues tab' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, at: '#pr-switch', label: 'find a pull request by number or title, and switch to it' },
-  'Alt+KeyD': { fn: () => goTo('diff'), terminal: canGoToDiff, at: '#diff-fold', label: 'go to the open diff; pressed there, fold the coding agent or bring it back' },
+  'Alt+Equal': { fn: () => goTo('diff'), terminal: canGoToDiff, at: '#diff-fold', label: 'go to the open diff; pressed there, fold the coding agent or bring it back' },
   'Alt+KeyG': { fn: () => goTo('term'), terminal: () => true, at: '#term-fold', label: 'go to the coding agent; pressed there, fold the diff or bring it back' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
 };
@@ -178,7 +180,7 @@ function bigQueue() {
 }
 
 /**
- * Alt+G and Alt+D: go to `pane`, the coding agent or the diff, unfolding it and
+ * Alt+G and Alt+=: go to `pane`, the coding agent or the diff, unfolding it and
  * putting the focus in it. Pressed with the focus there already, it folds the
  * other pane to give this one the room, or brings the other back. It never folds the pane it names: a key pressed to
  * reach a pane must not be the one that hides it, as a toggle of the pane's own

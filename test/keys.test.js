@@ -17,6 +17,7 @@ test('a binding is shown as its key, with Alt on a PC and ⌥ on a Mac', () => {
   assert.equal(keyLabel('Alt+BracketLeft'), 'Alt+[');
   assert.equal(keyLabel('Alt+BracketRight', true), '⌥]');
   assert.equal(keyLabel('Alt+Backslash'), 'Alt+\\');
+  assert.equal(keyLabel('Alt+Equal', true), '⌥=');
   // A code with no spelling here is shown as the code, which is wrong enough to notice.
   assert.equal(keyLabel('Alt+Backquote'), 'Alt+Backquote');
 });
@@ -50,7 +51,7 @@ test('a press that types an ASCII symbol is told apart from one that types somet
 // the browser's tabs on Linux. A key Claude Code binds is the agent's loss
 // while the shortcut fires, so one is allowed only once it is a cost Keys.md
 // argues for: SHARED.
-const SHARED = ['Alt+D', 'Alt+V', 'Alt+W'];   // Alt+D: the comment above KEYS in app.js; Alt+W: #242
+const SHARED = ['Alt+V', 'Alt+W'];   // Alt+W: #242
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const bound = () => {
   const src = read('../public/app.js');

@@ -75,7 +75,7 @@ export const isTyping = (target) => target instanceof Element
  * the codes a binding here has ever used are spelled; any other is shown as
  * it is, which is wrong-looking enough to be fixed at once.
  */
-const CODE = { Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Enter: '↩', Space: '␣', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+const CODE = { Equal: '=', Slash: '/', Comma: ',', Period: '.', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Enter: '↩', Space: '␣', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
 const MOD = { Ctrl: ['Ctrl', '⌃'], Alt: ['Alt', '⌥'], Shift: ['Shift', '⇧'], Meta: ['Win', '⌘'] };
 /** The key a binding's last part names, as a US keyboard prints it: `KeyV` is `V`. */
 export const keyOf = (code) => CODE[code] ?? code.replace(/^(Key|Digit)/, '');
