@@ -6695,6 +6695,27 @@ test('Alt+= goes to the diff, and pressed there folds the coding agent and bring
   await fresh.close();
 });
 
+// A file that leaves the pull request while it is being read after Alt+= takes
+// the diff with it, and the focus would fall to <body>, with the coding agent
+// still folded for a diff that is gone. It goes back to the agent instead.
+test('a diff closed by a poll while Alt+= has the focus in it hands the focus to the coding agent', { skip }, async () => {
+  const fresh = await newPage({ clock: true });
+  await openFile(fresh);
+  await passTime(fresh, 1000);
+  await fresh.keyboard.press('Alt+Equal');
+  await fresh.keyboard.press('Alt+Equal');
+  assert.deepEqual(await foldedPanes(fresh), ['term']);
+  assert.equal(await fresh.evaluate(() => document.activeElement.id), 'diff-body');
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, pr: { ...pr, files: pr.files.filter((f) => f.path !== 'evil.js') } } }));
+  const polled = fresh.waitForResponse('**/api/status');
+  await fresh.clock.fastForward(61_000);
+  await polled;
+  await fresh.waitForFunction(() => document.getElementById('diff').hidden);
+  assert.deepEqual(await foldedPanes(fresh), [], 'the coding agent back');
+  assert.equal(await focusIn(fresh, '#term-host'), true, 'with the focus in it');
+  await fresh.close();
+});
+
 // Alt+W from the terminal, by the same rule: Wrap is pressed while there is a
 // Wrap to press, and with no file open the agent gets the key.
 test('Alt+W presses Wrap from the terminal while a file is open', { skip }, async () => {

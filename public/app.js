@@ -1328,9 +1328,16 @@ async function writeViewed(path, viewed) {
 const openFile = (f) => { fold('diff', false); return openDiff(f, markViewed); };
 // Closing unfolds the diff (closeDiff says why), and can leave the terminal and
 // the queue folded with nothing between them; settleFolds brings one back.
+// A close with the focus in the diff -- its ✕, or a poll that finds the file
+// gone while it is being read after Alt+= -- would drop the focus on <body>, so
+// it goes to the terminal, unfolded if Alt+= had folded it for the diff's room.
 function closeFile() {
+  const reading = document.getElementById('diff').contains(document.activeElement);
   closeDiff();
   settleFolds(null);
+  if (!reading) return;
+  if (folded('term')) foldAndStore('term', false);
+  term.focus();
 }
 document.getElementById('diff-close').onclick = closeFile;
 const fileHandlers = {
