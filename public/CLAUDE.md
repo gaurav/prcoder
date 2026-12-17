@@ -62,7 +62,8 @@ the keyboard is on `<body>`. And a button replaced between the press and the
 release gets no click, so it looks dead the first time. In the queue's groups,
 `keepingFocus` in `queue.js` hands the focus to what is drawn in the control's
 place, and `groupsInUse` holds the redraw through a press, a drag, or a select
-in use. The hold covers everything in the groups, but a new kind of button on a
+in use; the press half is `presses` in `ui.js`, which the History column uses
+too. The hold covers everything in the groups, but a new kind of button on a
 row has to be named in `sameControl`, which is how the focus finds it again.
 
 ## Keyboard shortcuts go through `keys.js`

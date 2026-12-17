@@ -1,4 +1,4 @@
-import { h, btn, ext, api, toast, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
+import { h, presses, btn, ext, api, toast, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
 import { TABS, refLabel, refClass, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
@@ -726,12 +726,12 @@ function issueList() {
  * is let go: a button replaced between the two gets no click, and the press that
  * takes the focus off a select is the very thing that pays what it held.
  */
-const groupsInUse = () => !!(pressing || document.querySelector('#queue-body .item.dragging')
+const groupsInUse = () => !!(press.held() || document.querySelector('#queue-body .item.dragging')
   || document.activeElement?.closest?.('#queue-body .move-to'));
 // A repaint held back, drawn once what held it is over.
 let groupsOwed = false;
-// A pointer is down on something in the groups (groupsList).
-let pressing = false;
+// A press on something in the groups (groupsList).
+const press = presses(() => payGroups());
 // What each tab that draws from the Issues listing paints its groups into,
 // and with what: the Issues tab its milestone groups, the PR #N tab its parts.
 const GROUPS = { issues: ['.issue-groups', issueGroups], pr: ['.pr-parts', prParts] };
@@ -802,14 +802,7 @@ const paintGroups = () => { if (groupsInUse()) groupsOwed = true; else drawGroup
 const groupsList = (className, groups) => {
   const list = h('div', { className }, ...groups);
   list.addEventListener('focusout', () => setTimeout(payGroups));
-  list.addEventListener('pointerdown', () => {
-    pressing = true;
-    const over = new AbortController();
-    // The next task, so after the click the release makes.
-    const end = () => { over.abort(); pressing = false; setTimeout(payGroups); };
-    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, end, { capture: true, signal: over.signal });
-  });
-  return list;
+  return press.watch(list);
 };
 const payGroups = () => { if (groupsOwed) MOVES[tab]?.paint(); };
 
@@ -966,7 +959,7 @@ function carries(grip, row, type, number) {
     row.classList.add('dragging');
   });
   // The press ended in the drag: not every browser sends its pointercancel.
-  grip.addEventListener('dragend', () => { row.classList.remove('dragging'); pressing = false; payGroups(); });
+  grip.addEventListener('dragend', () => { row.classList.remove('dragging'); press.end(); payGroups(); });
 }
 
 /**

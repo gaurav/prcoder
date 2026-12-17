@@ -190,6 +190,31 @@ export const setPref = (key, value) => {
 };
 
 /**
+ * A press under way in a list whose rows a poll or a read replaces. A button
+ * replaced between the press and the release gets no click, so it looks dead
+ * the first time: the list holds its redraw while `held()`, and draws what it
+ * owes in `over`, which runs in the task after the release, so after its click.
+ * `watch` takes the list's element, and `end` is for a press that became a
+ * drag, since not every browser sends its pointercancel.
+ */
+export function presses(over) {
+  let down = false;
+  return {
+    held: () => down,
+    end: () => { down = false; },
+    watch(el) {
+      el.addEventListener('pointerdown', () => {
+        down = true;
+        const done = new AbortController();
+        const end = () => { done.abort(); down = false; setTimeout(over); };
+        for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, end, { capture: true, signal: done.signal });
+      });
+      return el;
+    },
+  };
+}
+
+/**
  * A row's ways out, at its end and on hover: every row of the queue pane
  * builds its cluster from this, in one order -- ▶ (type into the coding
  * agent), ↓ (copy into Local), ⧉ (copy to the clipboard), then whatever is
