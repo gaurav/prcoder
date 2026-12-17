@@ -878,6 +878,9 @@ const loadPrs = (why, { fresh = false } = {}) => {
   }
   const n = ++asks;
   debug('fetching the PR list:', why);
+  // What the listing says was true when it was asked for, not when it landed:
+  // a pull request merged during a seconds-long `gh pr list` is open in it.
+  const sent = Date.now();
   // Repaint, or a PR opened since page load stays invisible until the next
   // poll; an open switcher takes the new rows where it is (picker.js). The
   // whole status, because the branch-only pane reads this list too; `last` is
@@ -888,7 +891,7 @@ const loadPrs = (why, { fresh = false } = {}) => {
     prs = l;
     listedAt = Date.now();
     // Open, every one: the queue's tags about them need no read of their own.
-    learnPulls(l, listedAt);
+    learnPulls(l, sent);
     // The list is what says which branches have a pull request, so what git
     // said under the others is asked again against it, in place.
     asked.clear();
@@ -1390,8 +1393,8 @@ function paint(status) {
   }
   // Reading its checklist into the PR #N tab needs only a PR on screen.
   // The branch's own pull requests carry their states, merged ones included.
-  learnPrs(status.branchPrs);
-  if (status.queue) setItems(status.queue, status.pr);
+  learnPrs(status.branchPrs, status.askedAt);
+  if (status.queue) setItems(status.queue, status.pr, status.askedAt);
   // The issues, once, a few seconds on, for the Issues tab's count: after the
   // first status and not in loadStatus's catch, since a failed first poll has
   // given the server no pull request to look the mentions up for.
@@ -1412,11 +1415,21 @@ function paint(status) {
  * its own UI, and a laptop on a train would hit it every minute.
  */
 let polledAt = 0;
+/**
+ * A status from the server, stamped with when it was asked for (`askedAt`):
+ * paint() hands its pull requests' states to the queue's tags, and does so
+ * again on every repaint of `last`, so the time on them has to be the read's,
+ * not the paint's, or an old status overwrites a newer state.
+ */
+const askStatus = async (...args) => {
+  const askedAt = Date.now();
+  return { ...await api(...args), askedAt };
+};
 async function loadStatus({ search = false } = {}) {
   if (dead) return;   // gone(): nothing is there to ask
   polledAt = Date.now();
   try {
-    paint(await api('/api/status', undefined, search ? 'POST' : 'GET'));
+    paint(await askStatus('/api/status', undefined, search ? 'POST' : 'GET'));
   } catch (e) {
     // No answer at all -- fetch's TypeError, not an error the server sent --
     // with the agent's socket closed. QUIT_CODE goes down a socket, so a tab
@@ -1437,7 +1450,7 @@ async function loadStatus({ search = false } = {}) {
 async function switchPr(url) {
   debug('switching to', url);
   try {
-    const status = await api('/api/pr/switch', typeof url === 'string' ? { url } : { number: url.number });
+    const status = await askStatus('/api/pr/switch', typeof url === 'string' ? { url } : { number: url.number });
     debug('switched: now on', status.branch, status.pr?.url);
     paint(status);
     // Claude's cwd survives a checkout, but its idea of the files does not, and
@@ -1493,7 +1506,7 @@ const askClaudeToCommit = (files) =>
 async function choosePr(url) {
   debug('choosing', url);
   try {
-    const status = await api('/api/pr/choose', { url });
+    const status = await askStatus('/api/pr/choose', { url });
     paint(status);
     // No pull request after all when the one picked went between the last
     // poll and the click -- deleted, or its repository unreadable now.

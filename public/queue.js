@@ -102,7 +102,10 @@ function loadStates() {
   for (const key of due) statesAsked.set(key, at);
   statesReading = true;
   api('/api/queue/states', { tab, keys: due }).then((answer) => {
-    for (const [key, state] of Object.entries(answer?.states ?? {})) states.set(key, { ...state, at });
+    for (const [key, state] of Object.entries(answer?.states ?? {})) {
+      // A read of the page's own that went out after this one has the newer word.
+      if ((states.get(key)?.at ?? -1) <= at) states.set(key, { ...state, at });
+    }
     // Not asked yet, so due again at once.
     for (const key of answer?.skipped ?? []) statesAsked.delete(key);
     // No toast: the tags keeping what they had is the whole of what being
@@ -115,7 +118,11 @@ function loadStates() {
   });
 }
 
-/** One state learnt from a read made for something else, kept unless the one on hand is newer. */
+/**
+ * One state learnt from a read made for something else, kept unless the one
+ * on hand is newer. `at` is when that read was asked for, not when it landed:
+ * a slow read must not overwrite what a quicker one asked later has said.
+ */
 function learnState(key, state, at) {
   if (!key || !state?.state || (states.get(key)?.at ?? -1) > at) return;
   states.set(key, { state: state.state, isDraft: !!state.isDraft, stateReason: state.stateReason ?? null, kind: state.kind, at });
@@ -157,14 +164,16 @@ function learnOpen(rows, kind, read) {
 /**
  * Pull requests the PR pane read with their states -- the one on screen, and
  * the branch's own (`branchPrs`), merged and closed ones included -- as
- * states: a merge made in prcoder colours its tag at the next poll.
+ * states: a merge made in prcoder colours its tag at the next poll. `read` is
+ * when the status carrying them was asked for (askStatus in app.js); without
+ * one nothing is learnt.
  */
-export function learnPrs(list) {
-  const now = Date.now();
+export function learnPrs(list, read) {
+  if (!read) return;
   let learnt = false;
   for (const p of list ?? []) {
     if (!p?.state) continue;
-    learnState(urlKey(p.url), { state: p.state, isDraft: p.isDraft, kind: 'pull' }, now);
+    learnState(urlKey(p.url), { state: p.state, isDraft: p.isDraft, kind: 'pull' }, read);
     learnt = true;
   }
   if (learnt) paintStates();
@@ -220,10 +229,10 @@ const paintStates = () => document.querySelectorAll('#queue-list a.tag[data-issu
  * the pane can keep focus indefinitely -- a clicked tab does, in Chromium -- and
  * freezing on it leaves the queue stale with nothing to unstick it.
  */
-export function setItems(next, prOnScreen = null) {
+export function setItems(next, prOnScreen = null, read = 0) {
   // Before anything below can return: the states are not the list, and a poll
   // held back by an edit or one that brings no news is still a minute gone.
-  learnPrs([prOnScreen]);
+  learnPrs([prOnScreen], read);
   loadStates();
   // The Issues tab's search box is the other place a repaint lands under a
   // caret: its text is kept and put back, but the caret and a composition
@@ -760,12 +769,14 @@ let issuesFailed = null;
 
 async function fetchIssues() {
   askedFor = asks(pr);
+  // Asked-for time, for the states learnt from it (learnState).
+  const sent = Date.now();
   try {
     const got = await api('/api/issues', undefined, 'GET');
     listing = got;
     mentions = new Map(got.mentions.map((i) => [i.number, i]));
     listed = new Map(got.issues.map((i) => [i.number, i]));
-    issuesRead = Date.now();
+    issuesRead = sent;
     learnOpen(got.issues, 'issue', issuesRead);
     for (const m of got.mentions) learnState(urlKey(m.url) ?? refKey({ issue: m.number }, got.repo), m, issuesRead);
     seedGroups();
@@ -1968,6 +1979,7 @@ export async function addItem(text) {
   const item = { text: text.trim(), done: false, issue: null, repo: null, kind: null, deleted: false };
   if (refs(text, deps.home?.()).length) {
     let ref, unchecked;
+    const sent = Date.now();
     try {
       ({ ref, unchecked } = await api('/api/queue/ref', { text }));
     } catch (e) {
@@ -1980,7 +1992,7 @@ export async function addItem(text) {
       // The lookup read its state too, so the tag is drawn in it at once
       // rather than a poll later. Into `states`, not onto the item.
       const key = refKey(item, deps.home?.());
-      learnState(key, ref, Date.now());
+      learnState(key, ref, sent);
       if (ref.whole) {
         if (items.some((i) => TABS.local(i) && i.issue === ref.issue && (i.repo ?? null) === ref.repo)) {
           toast(`${refLabel(item)} is already in your queue`);

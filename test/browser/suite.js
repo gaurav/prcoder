@@ -3748,6 +3748,28 @@ test('tags about the switcher\'s pull requests and the branch\'s own take their 
   await fresh.close();
 });
 
+// A listing says what was true when it was asked for. One asked before a
+// merge and landing after the tag's own read said merged is the older word.
+test('a switcher\'s list asked for before a tag\'s own read does not undo it when it lands after', { skip }, async () => {
+  const at = 'https://github.com/gaurav/prcoder/pull/40';
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(40, 'pull')],
+    { states: { [there(40)]: { ...OPEN, state: 'MERGED' } } });
+  let land;
+  const held = new Promise((r) => { land = r; });
+  await fresh.route('**/api/prs', async (r) => {
+    await held;
+    await r.fulfill({ json: [{ number: 40, title: 'forty', headRefName: 'forty', baseRefName: 'main', isDraft: false, url: at, isCrossRepository: false }] });
+  });
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  const landed = fresh.waitForResponse('**/api/prs');
+  land();
+  await landed;
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #40 · merged');
+  await fresh.close();
+});
+
 // Missing from a newer listing is news, but not proof of closed: a listing
 // can be cut short. So the tag is asked about, the next time it is on screen.
 test('a tag held open that a newer PRs listing leaves out is asked about again', { skip }, async () => {
