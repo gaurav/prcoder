@@ -746,9 +746,33 @@ const drawsIssues = () => tab in GROUPS;
 const drawGroups = () => {
   groupsOwed = false;
   const [host, groups] = GROUPS[tab] ?? [];
-  if (host) document.querySelector(`#queue-body ${host}`)?.replaceChildren(...groups());
+  if (host) keepingFocus(() => document.querySelector(`#queue-body ${host}`)?.replaceChildren(...groups()));
   staleBreakdown();
 };
+/**
+ * `draw`, which replaces a tab's groups, with the focus handed on to what was
+ * drawn in place of the control that had it: a row's ▸ or milestone chip, or a
+ * group's line. Without it a poll or a listing landing drops the focus on
+ * <body>, seconds after a move put it on the next row (focusNext). The list is
+ * not scrolled to it: nobody asked for this redraw, and they may have scrolled
+ * on. A line that has gone was a group a search no longer finds anything in,
+ * and the search is the way on from there. The picker's own button hands its
+ * own focus on (picker in picker.js), and a select in use holds the redraw.
+ */
+function keepingFocus(draw) {
+  const was = document.activeElement?.closest?.('#queue-body [data-group] > summary, #queue-body .item :is(.disclose, .pull-ms)');
+  const here = was === document.activeElement ? was : null;
+  const row = here?.closest('.item');
+  const data = row?.dataset.pull ? `pull="${row.dataset.pull}"` : `issue="${row?.dataset.issue}"`;
+  const part = here?.matches('.disclose') ? '.disclose' : '.pull-ms:not(:disabled)';
+  const again = row ? `.item[data-${data}] ${part}` : `[data-group="${here?.parentElement.dataset.group}"] > summary`;
+  draw();
+  if (!here || !focusLost()) return;
+  const to = document.querySelector(`#queue-body ${again}`) ?? (row ? null : document.querySelector('#queue-body .pull-controls input[type=search]'));
+  to?.focus({ preventScroll: true });
+}
+/** Whether the focus is on nothing, as it is once a redraw has replaced what had it. */
+const focusLost = () => !document.activeElement || document.activeElement === document.body;
 const paintGroups = () => { if (groupsInUse()) groupsOwed = true; else drawGroups(); };
 /**
  * The element a tab's groups are repainted into. A repaint held back is paid on
@@ -949,18 +973,12 @@ function moveControl(name, number, current, ariaLabel) {
       { value: m.title, selected: m.number === at, disabled: !!m.closed }, m.closed ? `${m.title} (closed)` : m.title)));
   const was = pick.value;
   const go = btn(out ? 'Moving…' : 'Move', async () => {
-    const from = pick.closest('[data-group]')?.dataset.group;
-    await moveRow(name, number, pick.value || null);
-    // The repaint took the focus with it, and the row may have gone to a folded
-    // group: the keyboard follows it there, unless it has since gone elsewhere.
-    // A list with no groups (one of the PRs tab's) has only the row. On the
-    // tab showing a row of this kind: an issue's Move is on the PR #N tab too
-    // (MOVES.pr), where `tab !== name` dropped the focus on the floor.
-    const now = kind.row(number);
-    if (MOVES[tab] !== kind || !now || (document.activeElement && document.activeElement !== document.body)) return;
-    const to = from && kind.group(now.milestone, from);
-    if (to && !kind.searching() && closedGroups.delete(to)) kind.draw();
-    document.querySelector(`#queue-body ${to ? `[data-group="${to}"]` : ''} select.milestone[data-move="${number}"]`)?.focus();
+    const moved = moveRow(name, number, pick.value || null);
+    if (kind.leaves()) return focusNext(kind, number);
+    // The row is staying where it is, and so does the keyboard, once the
+    // select can have it: the repaint took it.
+    await moved;
+    if (MOVES[tab] === kind && focusLost()) document.querySelector(`#queue-body select.milestone[data-move="${number}"]`)?.focus();
   }, { title: 'set this milestone on GitHub', disabled: true });
   pick.onchange = () => { go.disabled = pick.value === was; };
   return h('span', { className: 'move-to' }, pick, go);
@@ -1119,6 +1137,9 @@ const PULL = 'application/x-prcoder-pull';
  * and read again. `moving` is the rows a move is out for, each with where it
  * is going (`title`, and `target`, its number), which the row says meanwhile;
  * `written` the moves GitHub has that a listing on hand may not (movesSince).
+ * `leaves` is whether a move takes a row out of where it is drawn, and `rows`
+ * and `control` which rows there are and what of one takes the focus then
+ * (focusNext).
  */
 const MOVES = {
   issues: {
@@ -1126,7 +1147,6 @@ const MOVES = {
     milestones: () => listing?.milestones ?? [],
     row: (number) => listed.get(number),
     paint: () => paintGroups(),
-    draw: () => drawGroups(),
     read: () => loadIssues(true),
     name: (number) => `#${number}`,
     moving: new Map(),
@@ -1134,8 +1154,9 @@ const MOVES = {
     // The PR #N tab's parts -- Mentions, Closes -- hold a row whatever its
     // milestone, so a row moved from one is still there; from a milestone's
     // group on the Issues tab, it has gone.
-    group: (milestone, from) => (tab === 'pr' ? from : `m:${milestone ?? NONE}`),
-    searching: () => query.trim(),
+    leaves: () => tab === 'issues',
+    rows: 'issue',
+    control: '.disclose',
   },
   pulls: {
     route: '/api/pull/milestone',
@@ -1144,8 +1165,10 @@ const MOVES = {
     paint: () => paintPulls(),
     read: () => loadPulls(true),
     name: (number) => `PR #${number}`,
-    // No draw, group or searching: those are moveControl's, and a pull
-    // request's row has a chip and no select (pullMilestone, movePull).
+    // One list and by stack have no groups for a row to leave.
+    leaves: () => pullGroup === 'milestone',
+    rows: 'pull',
+    control: '.pull-ms',
     moving: new Map(),
     written: new Map(),
   },
@@ -1234,19 +1257,39 @@ async function moveRow(name, number, milestone) {
 const move = (number, milestone) => moveRow('issues', number, milestone);
 
 /**
+ * The focus on from row `number`, which has just been sent to another
+ * milestone: to the row below it in its group, or the one above, or the
+ * group's line when it was the last. The list stays where it is and is not
+ * taken to the row's new group, since a move is mostly one of a run -- working
+ * down the issues on no milestone, or what will not make a release -- and the
+ * next one is here. At once, not when the write lands, so the next can be
+ * begun while it is out; a row with a write of its own out is passed over, as
+ * it is leaving too. Not when the focus has gone elsewhere.
+ */
+function focusNext(kind, number) {
+  if (MOVES[tab] !== kind || !focusLost()) return;
+  const row = document.querySelector(`#queue-body .item[data-${kind.rows}="${number}"]`);
+  const group = row?.closest('[data-group]');
+  if (!group) return;
+  const rows = [...group.querySelectorAll('.item')];
+  const at = rows.indexOf(row);
+  const next = [...rows.slice(at + 1), ...rows.slice(0, at).reverse()].find((r) => !kind.moving.has(Number(r.dataset[kind.rows])));
+  (next?.querySelector(kind.control) ?? group.querySelector('summary')).focus();
+}
+
+/**
  * A pull request onto a milestone, by a drop on a group's line or a pick in
- * its row's chip (`follow`). After a pick the
- * keyboard follows the row, as it follows an issue's Move (moveControl): the
- * repaint took the focus, and the row may have gone to a folded group, which
- * is opened unless a search is choosing the groups -- but not when the focus
- * has since gone elsewhere, or the tab has.
+ * its row's chip (`follow`). After a pick the keyboard goes on to the next row
+ * (focusNext), or, where the row is staying -- in one list, or by stack --
+ * back to its chip once the move has landed and it can be pressed again. A
+ * drop leaves the focus alone.
  */
 async function movePull(number, milestone, { follow = false } = {}) {
-  await moveRow('pulls', number, milestone);
-  const now = MOVES.pulls.row(number);
-  if (!follow || tab !== 'pulls' || !now || (document.activeElement && document.activeElement !== document.body)) return;
-  if (pullGroup === 'milestone' && !pullQuery.trim() && closedGroups.delete(`p:${now.milestone ?? NONE}`)) drawPulls();
-  document.querySelector(`#queue-body .item[data-pull="${number}"] .pull-ms`)?.focus();
+  const moved = moveRow('pulls', number, milestone);
+  if (!follow) return;
+  if (MOVES.pulls.leaves()) return focusNext(MOVES.pulls, number);
+  await moved;
+  if (tab === 'pulls' && focusLost()) document.querySelector(`#queue-body .item[data-pull="${number}"] .pull-ms`)?.focus();
 }
 
 /**
@@ -1409,15 +1452,7 @@ async function readPulls(force, visit) {
  */
 const drawPulls = () => {
   groupsOwed = false;
-  // A row's chip, focused, is drawn new like the rest, and only the picker's
-  // own button hands its focus on (picker in picker.js); every other row's is
-  // a pickerFace with nothing behind it. So the focus goes to that row's new
-  // chip here, or a poll or another row's `moving to …` drops it on <body>.
-  const at = document.activeElement?.closest?.('#queue-body .pull-ms')?.closest('.item[data-pull]')?.dataset.pull;
-  document.querySelector('#queue-body .pull-groups')?.replaceChildren(...pullGroups());
-  if (at && (!document.activeElement || document.activeElement === document.body)) {
-    document.querySelector(`#queue-body .item[data-pull="${at}"] .pull-ms:not(:disabled)`)?.focus();
-  }
+  keepingFocus(() => document.querySelector('#queue-body .pull-groups')?.replaceChildren(...pullGroups()));
   staleBreakdown();
   // The milestone chip's list, when the row that held it has gone.
   closeOrphans();

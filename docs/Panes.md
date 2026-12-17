@@ -779,8 +779,10 @@ milestone on GitHub -- the one thing the tab writes, and the only kind of change
 issue. The line lights up while a row is over it. The opened row has the same move for the
 keyboard: a select of every open milestone and none, with the current one chosen, and **Move**
 beside it. Choosing writes nothing until Move, since an arrow key on a closed select fires its
-change event in some browsers, and after it focus goes back to the select, in the group the row
-landed in, which is opened for it. A closed milestone
+change event in some browsers. After it the list stays where it is, for going on down the group: a
+folded group the row goes to stays folded, and the focus is on the next row's ▸ at once (the one
+above, from the last row; the group's line, from the only one), so the next issue can be opened
+while the move is still out. A closed milestone
 has a group only for the issues still on it, so it can be moved off but not onto: its line takes no
 drop, and it is in the select only of an issue already on it, marked closed. Either way the row
 moves group once GitHub has the move and not before -- **Move** says *Moving…* until then -- and a
@@ -866,8 +868,10 @@ milestone, that milestone is the first row, under `where #5 is`, since a pull re
 belongs where its issue is. A pick sets the milestone on GitHub at once, with no second step: the
 closed chip only opens, and arrows and letters only move through the open list, so nothing is
 picked but by Enter or a click on a row. Until GitHub has the move, the chip
-says `moving to v1.2…`; then the row is in its new group, which is opened if it was folded, and
-the focus is on its chip. A toast says where it went, and the listing is read again behind it, as
+says `moving to v1.2…`; then the row is in its new group, which stays folded if it was. The list
+stays where it is and the focus goes to the next row's chip as soon as the pick is made, as after
+an issue's Move, so ↓ opens the next one's list; in one list and by stack, where the row goes
+nowhere, the focus comes back to its own chip. A toast says where it went, and the listing is read again behind it, as
 on the Issues tab. A refusal is a toast, puts the chip back and reads the listing again.
 The list is one picker for every row, on whichever row's chip was pressed last, and a listing
 landing while it is open is drawn under it without shutting it. A chip with the focus keeps it

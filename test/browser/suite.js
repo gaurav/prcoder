@@ -4354,7 +4354,7 @@ test('a move in the Issues tab reads the milestone viewer\'s list and the milest
 // The one write the Issues tab makes: a row dragged onto a group, or its
 // milestone picked in the opened row. The route is mocked; the move is the POST
 // it gets and the listing being read again after.
-test('a milestone picked in an opened row is written by Move, and the keyboard follows the row', { skip }, async () => {
+test('a milestone picked in an opened row is written by Move, and the keyboard stays in the group', { skip }, async () => {
   const { fresh } = await issuesPage();
   const moves = [];
   await fresh.route('**/api/issue/milestone', (r) => { moves.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); });
@@ -4375,19 +4375,21 @@ test('a milestone picked in an opened row is written by Move, and the keyboard f
   assert.equal(await moveBtn('m:1').isDisabled(), true);
   await opened('m:1').selectOption('Needed soon');
   assert.deepEqual(moves, []);
-  // Move writes it once, and focus goes to the select in the group it landed
-  // in, which was folded and is opened for it.
+  // Move writes it once. The row goes to its new group, which stays folded,
+  // and the focus to the line of the one it has left empty.
   await moved(4);
   await moveBtn('m:1').click();
-  await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="m:4"] select.milestone[data-move="58"]'));
+  await fresh.waitForSelector('[data-group="m:4"] .item[data-issue="58"]', { state: 'attached' });
+  await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="m:1"] > summary'));
   assert.deepEqual(moves, [{ number: 58, milestone: 'Needed soon' }]);
-  assert.equal(await fresh.locator('[data-group="m:4"]').evaluate((d) => d.open), true);
+  assert.equal(await fresh.locator('[data-group="m:4"]').evaluate((d) => d.open), false);
+  await fresh.locator('[data-group="m:4"] summary .count').click();
   assert.equal(await opened('m:4').inputValue(), 'Needed soon');
   // Off a milestone altogether is null.
   await moved(null);
   await opened('m:4').selectOption('');
   await moveBtn('m:4').click();
-  await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="m:none"] select.milestone[data-move="58"]'));
+  await fresh.waitForSelector('[data-group="m:none"] .item[data-issue="58"]');
   assert.deepEqual(moves.at(-1), { number: 58, milestone: null });
   // Dropped onto a group's line, the row moves there; a pull request's row is
   // not taken, since it is not an issue (until 2026-10-21 any drop threw).
@@ -4409,8 +4411,8 @@ test('a milestone picked in an opened row is written by Move, and the keyboard f
   await moveBtn('m:3').click();
   await fresh.waitForFunction(() => document.getElementById('toast').textContent.startsWith('#58 not moved: "x" is not an open milestone'));
   await again;
-  await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="m:3"] select.milestone[data-move="58"]'));
-  assert.equal(await opened('m:3').inputValue(), 'Not urgent');
+  await fresh.waitForFunction(() => document.querySelector('[data-group="m:3"] select.milestone[data-move="58"]')?.value === 'Not urgent');
+  assert.equal(await opened('m:3').isDisabled(), false);
   await fresh.close();
 });
 
@@ -4463,6 +4465,59 @@ test('an issue moves group once GitHub has the move, without waiting for the lis
   assert.equal(await toastText(fresh), '#58 moved to Needed soon');
   assert.equal(await fresh.locator('[data-group="m:1"] .item').count(), 0);
   await until('the listing to be asked for', () => reads.length === 1);
+  await fresh.close();
+});
+
+// Three issues to triage, so one has a row below it, one a row above, and the
+// last of them only the group's line.
+const TRIAGE = { ...ISSUES, issues: [...ISSUES.issues,
+  ...[150, 151].map((number) => ({ number, title: `Untriaged ${number}`, url: `${REPO}/issues/${number}`, updatedAt: `2026-10-0${number - 145}T00:00:00Z`, body: '', milestone: null, labels: [] }))] };
+const focusOn = (p, sel) => p.waitForFunction((s) => document.activeElement?.matches?.(s), sel, { timeout: 5000 });
+
+test('moving issue after issue stays in the group they are moved from, with the focus on the next', { skip }, async () => {
+  const { fresh } = await issuesPage(TRIAGE);
+  const writes = await holdRoute(fresh, '**/api/issue/milestone');
+  const reads = await holdRoute(fresh, '**/api/issues');
+  await noToast(fresh);
+  const row = (n) => `[data-group="m:none"] .item[data-issue="${n}"]`;
+  const order = await fresh.$$eval('[data-group="m:none"] .item', (els) => els.map((e) => Number(e.dataset.issue)));
+  const [first, second, third] = order;
+  assert.equal(order.length, 3);
+  await moveOpened(fresh, second, 'Needed soon');
+  // At once, with the write still out, so the next can be opened meanwhile.
+  await focusOn(fresh, `${row(third)} .disclose`);
+  // The second move is made before the first has landed. Nothing is below the
+  // last row, and the one above it is on its way out, so the focus goes past it.
+  await moveOpened(fresh, third, 'Not urgent');
+  await focusOn(fresh, `${row(first)} .disclose`);
+  await until('the first write', () => writes.length >= 1);
+  await writes[0]({ ok: true });
+  await fresh.waitForSelector(`[data-group="m:4"]:not([open]) .item[data-issue="${second}"]`, { state: 'attached' });
+  await until('the second write', () => writes.length >= 2);
+  await writes[1]({ ok: true });
+  await fresh.waitForSelector(`[data-group="m:3"]:not([open]) .item[data-issue="${third}"]`, { state: 'attached' });
+  await focusOn(fresh, `${row(first)} .disclose`);
+  // The listing landing behind them leaves the focus where it is.
+  await until('the listing to be asked for', () => reads.length === 1);
+  await reads[0](TRIAGE);
+  await until('the read after the second move', () => reads.length === 2);
+  await reads[1]({ ...TRIAGE, issues: TRIAGE.issues.map((i) => ({ ...i, title: `${i.title}!`, milestone: { [second]: 4, [third]: 3 }[i.number] ?? i.milestone })) });
+  await fresh.waitForFunction((s) => document.querySelector(s)?.textContent.endsWith('!'), `${row(first)} .text`);
+  await focusOn(fresh, `${row(first)} .disclose`);
+  await fresh.close();
+});
+
+test('focus put elsewhere while an issue\'s move is out is left there', { skip }, async () => {
+  const { fresh } = await issuesPage(TRIAGE);
+  const writes = await holdRoute(fresh, '**/api/issue/milestone');
+  await holdRoute(fresh, '**/api/issues');   // the fixture's listing has no moves in it
+  await noToast(fresh);
+  await moveOpened(fresh, 150, 'Needed soon');
+  await until('the write', () => writes.length === 1);
+  await fresh.locator('#queue-search').focus();
+  await writes[0]({ ok: true });
+  await fresh.waitForSelector('[data-group="m:4"] .item[data-issue="150"]', { state: 'attached' });
+  await focusOn(fresh, '#queue-search');
   await fresh.close();
 });
 
@@ -5376,11 +5431,14 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   await fresh.waitForFunction((sel) => document.querySelector(sel)?.textContent.startsWith('moving to Needed soon…'), chipOf(30));
   assert.equal(await chip.isDisabled(), true);
   assert.deepEqual(moves, [{ number: 30, milestone: 'Needed soon' }]);
-  // The listing in this page still has it on none; one that has it on Needed
-  // soon puts it in that group, which was folded, and the keyboard follows.
+  // Then it goes to its new group, which stays folded, and the keyboard is on
+  // the line of the one it left, which held nothing else.
   await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => (p.number === 30 ? { ...p, milestone: 4 } : p)) } }); });
   release();
-  await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="p:4"][open] .item[data-pull="30"] .pull-ms'));
+  await fresh.waitForSelector('[data-group="p:4"]:not([open]) .item[data-pull="30"]', { state: 'attached' });
+  await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="p:none"] > summary'));
+  await until('the listing to be asked for', () => asked.length > before);
+  await fresh.locator('[data-group="p:4"] summary .count').click();
   assert.equal(await chip.locator('.picker-value').textContent(), 'Needed soon', 'an undated milestone\'s chip is its title');
   assert.equal(await chip.isDisabled(), false);
   assert.deepEqual(asked.slice(before), [true], 'read fresh once GitHub has it');
@@ -5391,7 +5449,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   await pickChip(fresh, 30, '3');
   await fresh.waitForFunction(() => document.getElementById('toast').textContent.startsWith('PR #30 not moved: "x" is not an open milestone'));
   await again;
-  await fresh.waitForFunction((sel) => document.activeElement?.matches?.(sel), chipOf(30));
+  await fresh.waitForFunction((sel) => document.querySelector(sel)?.disabled === false, chipOf(30));
   assert.equal(await chip.locator('.picker-value').textContent(), 'Needed soon');
   assert.equal(asked.length, before + 2);
   // A closed milestone is listed only on the row that is on it, and cannot be picked.
@@ -5458,6 +5516,85 @@ test('a pull request moves group once GitHub has the move, without waiting for t
   await until('the second write', () => writes.length === 2);
   await writes[1]({ ok: true });
   await until('the toast', async () => await toastText(fresh) === 'PR #12 taken off its milestone');
+  await fresh.close();
+});
+
+// #30 on no milestone, with enough others beside it that the list scrolls.
+const untriaged = (n) => pullOf({ number: n, title: `Untriaged ${n}`, url: `${REPO}/pull/${n}`, headRefName: `u${n}`, createdAt: '2026-10-01T00:00:00Z', updatedAt: '2026-10-02T00:00:00Z',
+  additions: n, deletions: 0, changedFiles: 1, lines: n, merge: 'ready', milestone: null });
+const PULL_TRIAGE = { ...PULLS, pulls: [...PULLS.pulls, ...[41, 42, 43, 44, 45, 46].map(untriaged)] };
+
+test('moving pull request after pull request stays in the group they are moved from, with the focus on the next', { skip }, async () => {
+  const { fresh } = await pullsPage(PULL_TRIAGE);
+  const writes = await holdRoute(fresh, '**/api/pull/milestone');
+  const reads = await holdRoute(fresh, '**/api/pulls');
+  await noToast(fresh);
+  const list = fresh.locator('#queue-list');
+  await fresh.locator(chipOf(43)).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const top = await list.evaluate((el) => el.scrollTop);
+  assert.ok(top > 0, 'the list is scrolled');
+  const count = (group) => fresh.locator(`[data-group="${group}"] summary .count`).first().textContent();
+  assert.deepEqual([await count('p:none'), await count('p:4')], ['7', '0']);
+  await pickChip(fresh, 43, '4');
+  // Smallest first, so #44 is under #43; at once, with the write still out.
+  await focusOn(fresh, chipOf(44));
+  await until('the first write', () => writes.length === 1);
+  await writes[0]({ ok: true });
+  await fresh.waitForSelector('[data-group="p:4"]:not([open]) .item[data-pull="43"]', { state: 'attached' });
+  assert.deepEqual([await count('p:none'), await count('p:4')], ['6', '1']);
+  await focusOn(fresh, chipOf(44));
+  assert.ok(Math.abs(await list.evaluate((el) => el.scrollTop) - top) < 1, 'the list has not moved');
+  // From the keyboard alone, ↓ opens the next one's list.
+  await fresh.keyboard.press('ArrowDown');
+  await fresh.waitForSelector(`${PULL_POP}:popover-open`);
+  await fresh.locator(`${PULL_POP} .picker-search`).fill('not urgent');
+  await fresh.keyboard.press('Enter');
+  await focusOn(fresh, chipOf(45));
+  await until('the second write', () => writes.length === 2);
+  await writes[1]({ ok: true });
+  await fresh.waitForSelector('[data-group="p:3"]:not([open]) .item[data-pull="44"]', { state: 'attached' });
+  // The last row has none below it, so the focus goes to the one above.
+  await noToast(fresh);
+  await pickChip(fresh, 30, '1');
+  await focusOn(fresh, chipOf(46));
+  // A refusal leaves the row, and the focus where it has got to.
+  await until('the third write', () => writes.length === 3);
+  await writes[2]({ error: 'no push access' }, 500);
+  await until('the toast', async () => await toastText(fresh) === 'PR #30 not moved: no push access');
+  assert.equal(await fresh.locator(`[data-group="p:none"] ${chipOf(30)}`).isDisabled(), false);
+  await focusOn(fresh, chipOf(46));
+  // Nor does the listing landing behind them take it.
+  await reads[0]({ ...PULL_TRIAGE, read: NOW });
+  await until('the read after the last move', () => reads.length === 2);
+  await reads[1]({ ...PULL_TRIAGE, read: NOW, pulls: PULL_TRIAGE.pulls.map((p) => ({ ...p, title: `${p.title}!`, milestone: { 43: 4, 44: 3 }[p.number] ?? p.milestone })) });
+  await fresh.waitForFunction(() => document.querySelector('.item[data-pull="46"] .text').textContent.endsWith('!'));
+  await focusOn(fresh, chipOf(46));
+  await fresh.close();
+});
+
+test('a pull request moved from one list keeps the focus, since it goes nowhere', { skip }, async () => {
+  const { fresh } = await pullsPage(PULL_TRIAGE);
+  await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ json: { ok: true } }));
+  await holdRoute(fresh, '**/api/pulls');
+  await fresh.locator('.pull-controls .pull-group').selectOption('none');
+  await noToast(fresh);
+  await pickChip(fresh, 42, '4');
+  await fresh.waitForFunction((s) => document.querySelector(s)?.textContent.startsWith('Needed soon'), chipOf(42));
+  await focusOn(fresh, chipOf(42));
+  await fresh.close();
+});
+
+test('moving the only pull request a search has left in a group puts the focus on the search', { skip }, async () => {
+  const { fresh } = await pullsPage(PULL_TRIAGE);
+  await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ json: { ok: true } }));
+  await holdRoute(fresh, '**/api/pulls');
+  await noToast(fresh);
+  await fresh.locator('#queue-pull-search').fill('Untriaged 42');
+  await fresh.waitForFunction(() => document.querySelectorAll('#queue-body .item[data-pull]').length === 1);
+  await pickChip(fresh, 42, '4');
+  await fresh.waitForSelector('[data-group="p:4"] .item[data-pull="42"]');
+  assert.equal(await fresh.locator('[data-group="p:none"]').count(), 0);
+  await focusOn(fresh, '#queue-pull-search');
   await fresh.close();
 });
 
