@@ -1052,8 +1052,11 @@ function pickWorktree(where) {
     notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it.`, { kind: 'worktree' });
   } else {
     const command = `cd ${shellWord(w.path)} && prcoder`;
+    // The refusal says the command, not just that it was refused: a notice's
+    // button takes its line away before the browser answers, and a browser
+    // that refuses every copy leaves selecting it by hand as the only way.
     notice(`No prcoder is running in ${w.name}${on}. To start one, in a terminal: ${command}`,
-      { kind: 'worktree', action: { label: 'Copy', run: () => copyOrOffer(command, 'The browser refused to copy the command') } });
+      { kind: 'worktree', action: { label: 'Copy', run: () => copyOrOffer(command, `The browser refused to copy \`${command}\``) } });
   }
 }
 // The milestone viewer (milestoneView in milestone.js), which the head's

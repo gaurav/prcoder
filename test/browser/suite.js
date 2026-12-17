@@ -1040,11 +1040,12 @@ test('the worktree line is under the milestone, and a pick says where that worki
   assert.equal(await p.locator(line).count(), 1);
   assert.match(await p.locator(`${line} .text`).textContent(), /^No prcoder is running in pr-7\. To start one, in a terminal: cd \/w\/pr-7 && prcoder$/);
   // Its Copy puts the command on the clipboard, and takes the line away; one
-  // the browser refuses is offered again, with no word of a drag.
+  // the browser refuses is offered again, with no word of a drag, and says the
+  // command, since the line that held it is gone.
   await p.evaluate(() => { window.refuseClipboard = true; });
   await p.locator(`${line} button.act`).click();
   const refusal = p.locator('#notices > li[data-kind="clipboard"]');
-  assert.equal(await refusal.locator('.text').textContent(), 'The browser refused to copy the command.');
+  assert.equal(await refusal.locator('.text').textContent(), 'The browser refused to copy `cd /w/pr-7 && prcoder`.');
   assert.equal(await p.locator(line).count(), 0);
   await p.evaluate(() => { window.refuseClipboard = false; });
   await refusal.locator('button.act').click();
