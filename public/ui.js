@@ -196,6 +196,11 @@ export const setPref = (key, value) => {
  * owes in `over`, which runs in the task after the release, so after its click.
  * `watch` takes the list's element, and `end` is for a press that became a
  * drag, since not every browser sends its pointercancel.
+ *
+ * That task mostly comes before the toggle event of a fold the click opened or
+ * shut, which is what records it (fold), and the list would be drawn with the
+ * fold as it was. So the folds are recorded first, as they are on the page
+ * (settle), rather than by waiting for an event the browser sends when it likes.
  */
 export function presses(over) {
   let down = false;
@@ -206,13 +211,16 @@ export function presses(over) {
       el.addEventListener('pointerdown', () => {
         down = true;
         const done = new AbortController();
-        const end = () => { done.abort(); down = false; setTimeout(over); };
+        const end = () => { done.abort(); down = false; setTimeout(() => { settle(el); over(); }); };
         for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, end, { capture: true, signal: done.signal });
       });
       return el;
     },
   };
 }
+
+/** Has every fold under `el` record whether it is open, ahead of its own toggle event. */
+const settle = (el) => { for (const d of el.querySelectorAll('details.fold')) d.dispatchEvent(new Event('toggle')); };
 
 /**
  * A row's ways out, at its end and on hover: every row of the queue pane
@@ -314,7 +322,8 @@ export const kept = (set, key, holds) => ({
 /**
  * A <details> fold with a heading and an optional progress pie, the shape both
  * the file groups and the description's sections take. `onToggle` fires for a
- * click and for the initial `open`, so it has to be idempotent.
+ * click, for the initial `open`, and as a press in a watched list ends
+ * (presses), so it has to be idempotent.
  */
 export function fold({ className, dataset, title, progress, open, onToggle }, children) {
   const d = h('details', { className: `fold ${className}`, open, dataset },

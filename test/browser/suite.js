@@ -4617,6 +4617,36 @@ test('a click that ends the hold on a repaint of the issues is not lost to it', 
   await fresh.close();
 });
 
+// A fold is recorded by its toggle event, which comes after the click and, mostly,
+// after the redraw the release lets through. Once for each folded group, since
+// which comes first is the browser's to choose.
+test('a click on a group\'s line that ends the hold on a repaint opens the group', { skip }, async () => {
+  const { fresh } = await issuesPage();
+  await noToast(fresh);
+  await fresh.locator('[data-group="m:none"] .item .disclose').click();
+  const reads = await holdRoute(fresh, '**/api/issues');
+  for (const [n, group] of ['m:2', 'm:1', 'm:4', 'm:3'].entries()) {
+    await fresh.locator('#queue-body .issue-reload').click();
+    await until('the read', () => reads.length === n + 1);
+    await fresh.locator('select.milestone[data-move="149"]').focus();
+    const landed = fresh.waitForResponse('**/api/issues');
+    await reads[n]({ ...ISSUES, issues: ISSUES.issues.map((i) => ({ ...i, title: `${i.title} ${n}` })) });
+    await landed;
+    await fresh.waitForTimeout(100);
+    const line = fresh.locator(`[data-group="${group}"] summary .count`).first();
+    await line.scrollIntoViewIfNeeded();   // or the press lands outside the window
+    const box = await line.boundingBox();
+    await fresh.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await fresh.mouse.down();
+    await fresh.waitForTimeout(50);
+    await fresh.mouse.up();
+    await fresh.waitForFunction((t) => document.querySelector('[data-group="m:none"] .item .text').textContent.endsWith(t), ` ${n}`, { timeout: 5000 });
+    await fresh.waitForTimeout(50);   // for the new <details>' own toggle event
+    assert.equal(await fresh.locator(`[data-group="${group}"]`).evaluate((d) => d.open), true, group);
+  }
+  await fresh.close();
+});
+
 // A press on the title selects it, which a draggable row would have made a drag.
 test('an issue row\'s title can be selected with the mouse', { skip }, async () => {
   const { fresh } = await issuesPage();
