@@ -202,6 +202,49 @@ export const setPref = (key, value) => {
 };
 
 /**
+ * A press under way in a list whose rows a poll or a read replaces. A button
+ * replaced between the press and the release gets no click, so it looks dead
+ * the first time: the list holds its redraw while `held()`, and draws what it
+ * owes in `over`, which runs in the task after the release, so after its click.
+ * `watch` takes the list's element, and `end` is for a press that became a
+ * drag, since not every browser sends its pointercancel.
+ *
+ * A native menu can take the release, and a press that never ended would hold
+ * the list until the next one. So the right button is no press, which loses
+ * nothing, as it clicks nothing; a context menu ends one, for Ctrl+click on a
+ * Mac; and so does the pointer moving with no button down, for a menu this
+ * does not know of, such as a select's. The middle button is a press: it opens
+ * a row's link in a new tab, and a link replaced under it opens nothing.
+ *
+ * That task mostly comes before the toggle event of a fold the click opened or
+ * shut, which is what records it (fold), and the list would be drawn with the
+ * fold as it was. So the folds are recorded first, as they are on the page
+ * (settle), rather than by waiting for an event the browser sends when it likes.
+ */
+export function presses(over) {
+  let down = false;
+  return {
+    held: () => down,
+    end: () => { down = false; },
+    watch(el) {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) return;
+        down = true;
+        const done = new AbortController();
+        const end = () => { done.abort(); down = false; setTimeout(() => { settle(el); over(); }); };
+        const on = (type, fn) => window.addEventListener(type, fn, { capture: true, signal: done.signal });
+        for (const type of ['pointerup', 'pointercancel', 'contextmenu']) on(type, end);
+        on('pointermove', (m) => { if (!m.buttons) end(); });
+      });
+      return el;
+    },
+  };
+}
+
+/** Has every fold under `el` record whether it is open, ahead of its own toggle event. */
+const settle = (el) => { for (const d of el.querySelectorAll('details.fold')) d.dispatchEvent(new Event('toggle')); };
+
+/**
  * A row's ways out, at its end and on hover: every row of the queue pane
  * builds its cluster from this, in one order -- ▶ (type into the coding
  * agent), ↓ (copy into Local), ⧉ (copy to the clipboard), then whatever is
@@ -301,7 +344,8 @@ export const kept = (set, key, holds) => ({
 /**
  * A <details> fold with a heading and an optional progress pie, the shape both
  * the file groups and the description's sections take. `onToggle` fires for a
- * click and for the initial `open`, so it has to be idempotent.
+ * click, for the initial `open`, and as a press in a watched list ends
+ * (presses), so it has to be idempotent.
  */
 export function fold({ className, dataset, title, progress, open, onToggle }, children) {
   const d = h('details', { className: `fold ${className}`, open, dataset },

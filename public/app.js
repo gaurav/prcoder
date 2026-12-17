@@ -64,7 +64,7 @@ term.open(document.getElementById('term-host'));
 // letters there (F E V S B T H) are avoided where there is a choice, and so
 // are the Option+letter dead keys of a US Mac keyboard (E I N U `), which
 // would leave a composition pending, and the keys Claude Code binds in its
-// prompt (Alt+B D F O P T W Y, Alt+Enter, and Alt+Up/Down in its /diff panel;
+// prompt (Alt+B D F O P T W Y, W taken all the same, Alt+Enter, and Alt+Up/Down in its /diff panel;
 // docs/Keys.md has the whole map, and test/keys.test.js holds the table to it).
 // W for wrap: the owner chose it over VS Code's Alt+Z, before Claude Code
 // bound Alt+W to its workflow keyword, which the agent now loses while a file
@@ -77,12 +77,20 @@ term.open(document.getElementById('term-host'));
 // browser and in Claude Code, no dead key, and "cross it off". J and K step
 // through the files as vim does, rather than Alt+Up and Alt+Down, which
 // Claude Code's /diff panel scrolls with and which open a focused <select> in
-// Firefox. G folds the coding agent pane. It fires from the terminal while
-// the pane can fold at all, which is always, so the agent never gets it, and
-// the letter is chosen for what Option+letter types on a Mac: G and R give ©
+// Firefox. G goes to the coding agent (goTo). It fires from the terminal
+// always, so the agent never gets it, and the letter is chosen for what Option+letter types on a Mac: G and R give ©
 // and ®, which nobody types into a prompt, where every other free letter
 // types one somebody does -- C ç, A å and Polish ą, Q œ, L ¬ and German @, Z
-// Ω and Polish ż. G over R for "go to the agent", which unfolding does. R
+// Ω and Polish ż. G over R for "go to the agent". = (the key + is on, as in a
+// diff's added line) goes to the diff the same way. Not the diff's own
+// letters: D is Claude Code's delete-next-word and the address bar on Linux
+// and Windows, which a keydown's preventDefault is not expected to hold back,
+// so the key would take the focus out of the page from there; F is Claude
+// Code's word forward and Chrome's menu; I is a dead key. Alt+= is free in
+// every browser and in Claude Code, and a US Mac types ≠ with it. Its cost is
+// the Mac layouts where Option and that key start an accent (German, Swiss,
+// Czech, Slovak, Italian and six others, from tools/option-layer.swift), as
+// G's is on Dvorak and the Sámi layouts. R
 // types the pull request's URL and copies it: the owner asked for P, Claude
 // Code's model switch, then U, a dead key, and took R, whose ® nobody types
 // into a prompt either. Period opens the switcher with the caret in its
@@ -116,7 +124,8 @@ term.open(document.getElementById('term-host'));
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. `at` is the
-// control it presses, which shows the key while Alt is held (keys.js). The
+// control it presses, or for = and G the ▼ of the pane it goes to, which shows
+// the key while Alt is held (keys.js). The
 // order here is the sheet's order: the review loop first, then the rest.
 const switcher = document.getElementById('pr-switch');
 const KEYS = {
@@ -132,7 +141,8 @@ const KEYS = {
   'Alt+BracketRight': { fn: () => showQueueTab('pulls'), terminal: () => true, at: '#queue-body .tab[data-tab="pulls"]', label: 'switch the queue to the PRs tab' },
   'Alt+Backslash': { fn: () => showQueueTab('issues'), terminal: () => true, at: '#queue-body .tab[data-tab="issues"]', label: 'switch the queue to the Issues tab' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, at: '#pr-switch', label: 'find a pull request by number or title, and switch to it' },
-  'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), at: '#term-fold', label: 'fold or unfold the coding agent pane' },
+  'Alt+Equal': { fn: () => goTo('diff'), terminal: canGoToDiff, at: '#diff-fold', label: 'go to the open diff; pressed there, fold the coding agent or bring it back' },
+  'Alt+KeyG': { fn: () => goTo('term'), terminal: () => true, at: '#term-fold', label: 'go to the coding agent; pressed there, fold the diff or bring it back' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
 };
 bindKeys(KEYS, term);
@@ -166,6 +176,41 @@ function showQueueTab(name) {
 function bigQueue() {
   if (selectedPath() && canFold('diff')) foldAndStore('diff', true);
   if (canFold('term')) foldAndStore('term', true);
+}
+
+/**
+ * Alt+G and Alt+=: go to `pane`, the coding agent or the diff, unfolding it and
+ * putting the focus in it. Pressed with the focus there already, it folds the
+ * other pane to give this one the room, or brings the other back. It never folds the pane it names: a key pressed to
+ * reach a pane must not be the one that hides it, as a toggle of the pane's own
+ * fold would whenever the pane was open.
+ *
+ * The same key again within AGAIN_MS never brings the other pane back, so two
+ * quick presses end with this pane enlarged wherever they started, as a queue
+ * tab's do for the queue. Without that, two from inside the pane would fold
+ * the other and unfold it again.
+ */
+const PANE_BODY = { term: '#term-host', diff: '#diff-main' };
+function canGoToDiff() { return selectedPath() != null && canFold('diff'); }
+let lastGo = { pane: null, at: -Infinity };
+function goTo(pane) {
+  if (pane === 'diff' && !canGoToDiff()) return;
+  const other = pane === 'diff' ? 'term' : 'diff';
+  const at = performance.now();
+  const again = lastGo.pane === pane && at - lastGo.at < AGAIN_MS;
+  lastGo = { pane, at };
+  const there = !folded(pane) && document.querySelector(PANE_BODY[pane]).contains(document.activeElement);
+  if (!there) {
+    if (folded(pane)) setFold(pane, false);
+    if (pane === 'term') term.focus();
+    else document.getElementById('diff-body').focus();   // what scrolls, so the arrows do
+    return;
+  }
+  if (!(other === 'diff' ? canGoToDiff() : canFold('term'))) return;   // nothing to take the room from
+  // foldAndStore and not setFold, which would send the focus to the terminal
+  // it brings back. Neither of settleFolds's rules can apply: this pane is open.
+  if (!folded(other)) foldAndStore(other, true);
+  else if (!again) foldAndStore(other, false);
 }
 
 const PTY_SEEN = 'prcoder:pty';
@@ -1249,9 +1294,16 @@ async function writeViewed(path, viewed) {
 const openFile = (f) => { fold('diff', false); return openDiff(f, markViewed); };
 // Closing unfolds the diff (closeDiff says why), and can leave the terminal and
 // the queue folded with nothing between them; settleFolds brings one back.
+// A close with the focus in the diff -- its ✕, or a poll that finds the file
+// gone while it is being read after Alt+= -- would drop the focus on <body>, so
+// it goes to the terminal, unfolded if Alt+= had folded it for the diff's room.
 function closeFile() {
+  const reading = document.getElementById('diff').contains(document.activeElement);
   closeDiff();
   settleFolds(null);
+  if (!reading) return;
+  if (folded('term')) foldAndStore('term', false);
+  term.focus();
 }
 document.getElementById('diff-close').onclick = closeFile;
 const fileHandlers = {
@@ -1304,10 +1356,6 @@ async function tickAndNext() {
   } finally {
     ticking = false;
   }
-}
-/** Alt+G: the coding agent pane's ▼. Unfolding puts the focus in the terminal, as a click does (setFold). */
-function toggleTerm() {
-  if (canFold('term')) setFold('term', !folded('term'));
 }
 
 // What the pull request pane was last drawn from. A poll that finds nothing new

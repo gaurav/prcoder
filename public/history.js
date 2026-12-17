@@ -12,7 +12,7 @@
 // Imported by queue.js, which test/queue-pane.test.js loads in Node, so
 // nothing at module scope touches the DOM (public/CLAUDE.md).
 
-import { h, btn, api, toast, notice, kept, fold, actions, pref, setPref } from './ui.js';
+import { h, presses, btn, api, toast, notice, kept, fold, actions, pref, setPref } from './ui.js';
 import { byDay, dayLabel, timeLabel, commandOf, hasPaste, historyMatches, age, historyStage, shortAge } from './items.js';
 
 // How often the file is read again while the column is open and the page is
@@ -197,6 +197,10 @@ const seen = new Set();
 // Rows opened past the three-line clamp.
 const opened = new Set();
 
+// A press on a row holds the redraw a read brings until it is let go.
+let owed = false;
+const press = presses(() => { if (owed) { owed = false; paintHistory(); } });
+
 const now = () => Date.now();
 const keyOf = (p) => `${p.session}:${p.at}`;
 
@@ -243,7 +247,7 @@ export function loadHistory(force = false) {
     if (!listing) toast(`Could not read the prompt history: ${e.message}`, true);
   }).finally(() => {
     loading = null;
-    if (same) paintRead(); else paintHistory();
+    if (same) paintRead(); else if (press.held()) owed = true; else paintHistory();
     if (!again) return;
     again = false;
     loadHistory(true);
@@ -312,7 +316,7 @@ export function historyList() {
   const reload = btn('⟳', () => loadHistory(true), { className: 'history-reload', title: 'read the prompt history again', ariaLabel: 'read the prompt history again' });
   return h('div', { className: 'history-pane' },
     h('div', { className: 'pull-controls' }, search, reload),
-    h('div', { className: 'history-groups' }, ...historyGroups()));
+    press.watch(h('div', { className: 'history-groups' }, ...historyGroups())));
 }
 
 function historyGroups() {
