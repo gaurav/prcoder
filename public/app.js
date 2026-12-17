@@ -732,7 +732,9 @@ term.parser.registerOscHandler(52, (data) => {
     agentCopies = 0;
     const start = text.replace(/\s+/g, ' ').trim();
     const shown = start.length > 60 ? `${start.slice(0, 60)}…` : start;
-    const refused = 'The browser refused the coding agent\'s copy';
+    // With what it says, as this notice has: the button takes this line away
+    // before the browser answers, and nothing else on the page says it.
+    const refused = `The browser refused the coding agent's copy: “${shown}”`;
     notice(`The coding agent's copy came ${(since / 1000).toFixed(1)}s after the drag, too late to take on its own: “${shown}”`,
       { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } });
     return true;
