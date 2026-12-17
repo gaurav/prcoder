@@ -5572,6 +5572,41 @@ test('moving pull request after pull request stays in the group they are moved f
   await fresh.close();
 });
 
+test('a pull request dropped on a second milestone while its first move is out goes on to the second', { skip }, async () => {
+  const { fresh } = await pullsPage(PULL_TRIAGE);
+  const writes = await holdRoute(fresh, '**/api/pull/milestone');
+  await holdRoute(fresh, '**/api/pulls');
+  assert.equal(await dropRow(fresh, '[data-group="p:4"] summary', PULL_DRAG, 42), true);
+  await until('the first write', () => writes.length === 1);
+  // Dropped where it is already going, it is not sent again.
+  await dropRow(fresh, '[data-group="p:4"] summary', PULL_DRAG, 42);
+  await dropRow(fresh, '[data-group="p:3"] summary', PULL_DRAG, 42);
+  await until('the second write', () => writes.length === 2);
+  await writes[0]({ ok: true });
+  await fresh.waitForSelector('[data-group="p:4"] .item[data-pull="42"]', { state: 'attached' });
+  assert.equal(await fresh.locator(`${chipOf(42)} .picker-value`).textContent(), 'moving to Not urgent…', 'the first landing does not end the second');
+  await writes[1]({ ok: true });
+  await fresh.waitForSelector('[data-group="p:3"] .item[data-pull="42"]', { state: 'attached' });
+  assert.equal(await fresh.locator(chipOf(42)).isDisabled(), false);
+  assert.equal(writes.length, 2);
+  await fresh.close();
+});
+
+test('a group\'s line keeps the focus when a listing lands after the last row under it has moved', { skip }, async () => {
+  const { fresh } = await pullsPage();
+  await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ json: { ok: true } }));
+  const reads = await holdRoute(fresh, '**/api/pulls');
+  await noToast(fresh);
+  await pickChip(fresh, 30, '4');
+  await focusOn(fresh, '[data-group="p:none"] > summary');
+  await until('the listing to be asked for', () => reads.length === 1);
+  const landed = pullsWith({ 30: 4 });
+  await reads[0]({ ...landed, pulls: landed.pulls.map((p) => ({ ...p, title: `${p.title}!` })) });
+  await fresh.waitForFunction(() => document.querySelector('.item[data-pull="30"] .text').textContent.endsWith('!'));
+  await focusOn(fresh, '[data-group="p:none"] > summary');
+  await fresh.close();
+});
+
 test('a pull request moved from one list keeps the focus, since it goes nowhere', { skip }, async () => {
   const { fresh } = await pullsPage(PULL_TRIAGE);
   await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ json: { ok: true } }));
