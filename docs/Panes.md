@@ -784,7 +784,7 @@ landed in, which is opened for it. A closed milestone
 has a group only for the issues still on it, so it can be moved off but not onto: its line takes no
 drop, and it is in the select only of an issue already on it, marked closed. Either way the tab
 reads the listing again once GitHub has it, so the row moves group then and not before. A listing
-that lands during a drag, or with focus in the select or Move, is drawn when that ends. A refusal
+that lands during a drag or a press, or with focus in the select or Move, is drawn when that ends. A refusal
 is a toast, and the tab reads the listing again then too, with the row left where GitHub has it. Only the grip drags, so a row's title can still be selected and its #N link
 dragged as a link. Milestones themselves are not made, renamed or closed from prcoder.
 

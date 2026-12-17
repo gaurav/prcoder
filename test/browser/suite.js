@@ -4417,6 +4417,37 @@ test('a milestone picked in an opened row is written by Move, and the keyboard f
 // A toast sits over the pane's foot, and takes a mouse aimed at a row under it.
 const noToast = (p) => p.evaluate(() => { document.getElementById('toast').hidden = true; });
 
+// The repaint a focused select holds back is paid as the focus leaves it, which
+// a press elsewhere is what does: paid there and then, it replaced the button
+// under the pointer before the release, and the click never came.
+test('a click that ends the hold on a repaint of the issues is not lost to it', { skip }, async () => {
+  const { fresh } = await issuesPage();
+  await noToast(fresh);
+  await fresh.locator('[data-group="m:none"] .item .disclose').click();
+  let answer;
+  const answered = new Promise((r) => { answer = r; });
+  await fresh.route('**/api/issues', async (r) => {
+    await answered;
+    return r.fulfill({ json: { ...ISSUES, issues: ISSUES.issues.map((i) => (i.number === 149 ? { ...i, title: 'Renamed' } : i)) } });
+  });
+  const read = fresh.waitForResponse('**/api/issues');
+  await fresh.locator('#queue-body .issue-reload').click();
+  await fresh.locator('select.milestone[data-move="149"]').focus();
+  answer();
+  await read;
+  const title = fresh.locator('[data-group="m:none"] .item .text');
+  await fresh.waitForTimeout(100);
+  assert.equal(await title.textContent(), 'Add a PRs pane', 'held while the select has the focus');
+  const box = await fresh.locator('[data-group="m:none"] .item .disclose').boundingBox();
+  await fresh.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await fresh.mouse.down();
+  await fresh.waitForTimeout(100);   // as long as a hand takes
+  await fresh.mouse.up();
+  await fresh.waitForFunction(() => document.querySelector('[data-group="m:none"] .item .text').textContent === 'Renamed', null, { timeout: 5000 });
+  assert.equal(await fresh.locator('[data-group="m:none"] .item .disclose').getAttribute('aria-expanded'), 'false', 'the click shut the row');
+  await fresh.close();
+});
+
 // A press on the title selects it, which a draggable row would have made a drag.
 test('an issue row\'s title can be selected with the mouse', { skip }, async () => {
   const { fresh } = await issuesPage();
