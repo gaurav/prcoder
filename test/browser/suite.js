@@ -4433,14 +4433,14 @@ test('a milestone picked in an opened row is written by Move, and the keyboard s
   assert.equal(moves.length, 3);
   // A listed row has a grip to drag it by.
   assert.equal(await fresh.locator('[data-group="m:3"] .item[data-issue="58"] .grip').getAttribute('draggable'), 'true');
-  // A refusal is a toast, the select goes back to where the issue still is, and
+  // A refusal is a notice, the select goes back to where the issue still is, and
   // the listing is read again, in case that is what the server and page differ on.
   await fresh.route('**/api/issue/milestone', (r) => r.fulfill({ status: 500, json: { error: '"x" is not an open milestone the Issues tab listed' } }));
   await fresh.locator('[data-group="m:3"] summary .count').click();
   await opened('m:3').selectOption('Needed soon');
   const again = fresh.waitForResponse('**/api/issues');
   await moveBtn('m:3').click();
-  await fresh.waitForFunction(() => document.getElementById('toast').textContent.startsWith('#58 not moved: "x" is not an open milestone'));
+  await fresh.waitForFunction(() => document.querySelector('#notices > li.bad .text')?.textContent.startsWith('#58 not moved: "x" is not an open milestone'));
   await again;
   await fresh.waitForFunction(() => document.querySelector('[data-group="m:3"] select.milestone[data-move="58"]')?.value === 'Not urgent');
   assert.equal(await opened('m:3').isDisabled(), false);
@@ -4598,6 +4598,36 @@ test('every control on an issue\'s row keeps the focus when a listing lands', { 
     await fresh.waitForFunction(([s, t]) => document.querySelector(s).textContent.endsWith(` ${t}`), [`${row} .text`, before + 1]);
     assert.equal(await fresh.evaluate((s) => document.activeElement === document.querySelector(s), `${row} ${control}`), true, control);
   }
+  await fresh.close();
+});
+
+// The next move is made while the last is out, so its toast would replace a
+// refusal shown as one before it was read.
+test('a refused move stays said until it is dismissed or made again, whatever the moves after it do', { skip }, async () => {
+  const { fresh } = await issuesPage(TRIAGE);
+  const writes = await holdRoute(fresh, '**/api/issue/milestone');
+  await holdRoute(fresh, '**/api/issues');
+  await noToast(fresh);
+  const said = () => fresh.locator('#notices > li.bad .text').allTextContents();
+  for (const n of [149, 150, 151]) await moveOpened(fresh, n, 'Needed soon');
+  await until('the writes', () => writes.length === 3);
+  await writes[0]({ error: 'no push access' }, 500);
+  await writes[1]({ error: 'no answer' }, 500);
+  await writes[2]({ ok: true });
+  await until('the toast', async () => await toastText(fresh) === '#151 moved to Needed soon');
+  assert.deepEqual((await said()).sort(), ['#149 not moved: no push access', '#150 not moved: no answer']);
+  // Refused again, it is said once; moved, it is no longer true.
+  await noToast(fresh);
+  await moveOpened(fresh, 149, 'Not urgent');
+  await until('the fourth write', () => writes.length === 4);
+  await writes[3]({ error: 'still none' }, 500);
+  await until('the second refusal', async () => (await said()).includes('#149 not moved: still none'));
+  assert.equal((await said()).length, 2);
+  await moveOpened(fresh, 149, 'Not urgent');
+  await until('the fifth write', () => writes.length === 5);
+  await writes[4]({ ok: true });
+  await until('its notice to go', async () => (await said()).length === 1);
+  assert.deepEqual(await said(), ['#150 not moved: no answer']);
   await fresh.close();
 });
 
@@ -5624,12 +5654,12 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   assert.equal(await chip.locator('.picker-value').textContent(), 'Needed soon', 'an undated milestone\'s chip is its title');
   assert.equal(await chip.isDisabled(), false);
   assert.deepEqual(asked.slice(before), [true], 'read fresh once GitHub has it');
-  // A refusal is a toast, the chip goes back to where the row still is, and the
+  // A refusal is a notice, the chip goes back to where the row still is, and the
   // listing is read again, in case that is what the server and page differ on.
   await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ status: 500, json: { error: '"x" is not an open milestone the PRs tab listed' } }));
   const again = fresh.waitForResponse('**/api/pulls');
   await pickChip(fresh, 30, '3');
-  await fresh.waitForFunction(() => document.getElementById('toast').textContent.startsWith('PR #30 not moved: "x" is not an open milestone'));
+  await fresh.waitForFunction(() => document.querySelector('#notices > li.bad .text')?.textContent.startsWith('PR #30 not moved: "x" is not an open milestone'));
   await again;
   await fresh.waitForFunction((sel) => document.querySelector(sel)?.disabled === false, chipOf(30));
   assert.equal(await chip.locator('.picker-value').textContent(), 'Needed soon');
@@ -5742,7 +5772,7 @@ test('moving pull request after pull request stays in the group they are moved f
   // A refusal leaves the row, and the focus where it has got to.
   await until('the third write', () => writes.length === 3);
   await writes[2]({ error: 'no push access' }, 500);
-  await until('the toast', async () => await toastText(fresh) === 'PR #30 not moved: no push access');
+  await until('the notice', async () => (await fresh.locator('#notices > li.bad .text').allTextContents()).includes('PR #30 not moved: no push access'));
   assert.equal(await fresh.locator(`[data-group="p:none"] ${chipOf(30)}`).isDisabled(), false);
   await focusOn(fresh, chipOf(46));
   // Nor does the listing landing behind them take it.

@@ -1,4 +1,4 @@
-import { h, presses, btn, ext, api, toast, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
+import { h, presses, btn, ext, api, toast, notice, dismissNotice, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
 import { TABS, refLabel, refClass, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
@@ -1244,10 +1244,15 @@ function movesSince(kind) {
  * and whatever else has moved; nothing waits for that, since it is seconds
  * long on a large repository and triage is one move after another.
  *
- * After a refusal too. The listing the server holds the move to can differ from
- * the one drawn -- it starts empty after a restart, and a milestone can be
- * renamed on GitHub -- and left alone every move stays refused until the tab is
- * left and come back to. The repaint is for the row's select or chip, which is
+ * A refusal is a notice and not a toast, since the next move is often out by
+ * then, and its toast would take the refusal's place before it was read, with
+ * the focus gone on and the row looking like any other. It is one for each row,
+ * and goes when the row does move.
+ *
+ * The listing is read after a refusal too. The one the server holds the move to
+ * can differ from the one drawn -- it starts empty after a restart, and a
+ * milestone can be renamed on GitHub -- and left alone every move stays refused
+ * until the tab is left and come back to. The repaint is for the row's select or chip, which is
  * still showing what was refused, and which the listing may take seconds to put back.
  */
 async function moveRow(name, number, milestone) {
@@ -1268,11 +1273,12 @@ async function moveRow(name, number, milestone) {
   kind.paint();
   // Its own entry only: a second move of the row may have been made meanwhile.
   const over = () => { if (kind.moving.get(number) === out) kind.moving.delete(number); };
+  const refused = `not-moved-${name}-${number}`;
   try {
     await api(kind.route, { number, milestone });
   } catch (e) {
     over();
-    toast(`${kind.name(number)} not moved: ${e.message}`, true);
+    notice(`${kind.name(number)} not moved: ${e.message}`, { bad: true, kind: refused });
     kind.paint();
     kind.read();
     return;
@@ -1283,6 +1289,7 @@ async function moveRow(name, number, milestone) {
     kind.written.set(number, { milestone: target });
     place(kind, number, target);
   }
+  dismissNotice(refused);
   toast(`${kind.name(number)} ${milestone === null ? 'taken off its milestone' : `moved to ${milestone}`}`);
   kind.paint();
   // The milestone viewer and the line's pie count what is on each milestone too.
