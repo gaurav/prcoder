@@ -4850,6 +4850,24 @@ test('a mention the description gains while the PR #N tab is open is looked up',
   await fresh.close();
 });
 
+// By number alone the two rows are one, and Enter on the wrong one's ▶ types the
+// wrong issue into the coding agent.
+test('a listing landing on the PR #N tab leaves the focus on its row when another repository\'s issue has the same number', { skip }, async () => {
+  const { fresh } = await issuesPage(ISSUES, [
+    { number: 3, url: `${REPO}/issues/3`, closes: false, title: 'Ours' },
+    { number: 3, url: 'https://github.com/other/repo/issues/3', closes: true, title: 'Theirs' },
+  ]);
+  const reads = await holdRoute(fresh, '**/api/issues');
+  await fresh.locator('#queue-body .issue-reload').click();
+  await until('the read', () => reads.length === 1);
+  await fresh.locator('#queue-body .tab[data-tab="pr"]').click();
+  await fresh.locator('[data-group="closes"] .item .actions button').first().focus();
+  await reads[0]({ ...ISSUES, mentions: [{ number: 3, title: 'Ours, as read', state: 'OPEN', kind: 'issue', url: `${REPO}/issues/3`, updatedAt: '2026-10-02T00:00:00Z' }] });
+  await fresh.waitForFunction(() => document.querySelector('[data-group="mentioned"] .item .text')?.textContent === 'Ours, as read', null, { timeout: 5000 });
+  assert.equal(await fresh.evaluate(() => document.activeElement.closest('[data-group]')?.dataset.group), 'closes');
+  await fresh.close();
+});
+
 // A switch to another pull request reads the listing once, for the one
 // switched to. Until 2026-11-17 the read was recorded as asked about the one
 // just left, so the next poll read all five pages again.

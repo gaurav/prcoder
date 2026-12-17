@@ -767,8 +767,11 @@ function keepingFocus(draw) {
   draw();
   if (!focusLost()) return;
   if (find) {
-    const [kind, number] = row.dataset.pull ? ['pull', row.dataset.pull] : ['issue', row.dataset.issue];
-    const now = document.querySelector(`#queue-body .item[data-${kind}="${number}"]`);
+    // An issue by its repository and number (issueRow's key): the PR #N tab can
+    // list another repository's #3 beside this one's, and ▶ on the wrong row
+    // types the wrong issue.
+    const [kind, id] = row.dataset.pull ? ['pull', row.dataset.pull] : ['key', row.dataset.key];
+    const now = document.querySelector(`#queue-body .item[data-${kind}="${id}"]`);
     if (now) find(now)?.focus({ preventScroll: true });
   } else if (group) {
     (document.querySelector(`#queue-body [data-group="${group}"] > summary`)
@@ -1097,7 +1100,7 @@ function issueRow(i, { repo = null, kind = 'issue', closed = false, closes = fal
   // not listed cannot, since the move is held to the listing, and gets an empty
   // grip so the rows still line up.
   const grip = can && drag ? dragGrip() : h('span', { className: 'grip' });
-  const row = h('li', { className: `item source${closed ? ' closed' : ''}${closes ? ' closes' : ''}`, dataset: { issue: String(i.number) } },
+  const row = h('li', { className: `item source${closed ? ' closed' : ''}${closes ? ' closes' : ''}`, dataset: { issue: String(i.number), key } },
     grip,
     disclose,
     // With the repo when it is another's, as the item ↓ makes is tagged: the
