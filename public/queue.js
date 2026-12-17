@@ -751,8 +751,8 @@ const drawGroups = () => {
 };
 /**
  * `draw`, which replaces a tab's groups, with the focus handed on to what was
- * drawn in place of the control that had it: a row's ▸ or milestone chip, or a
- * group's line. Without it a poll or a listing landing drops the focus on
+ * drawn in place of the control that had it: a control on a row (sameControl),
+ * or a group's line. Without it a poll or a listing landing drops the focus on
  * <body>, seconds after a move put it on the next row (focusNext). The list is
  * not scrolled to it: nobody asked for this redraw, and they may have scrolled
  * on. A line that has gone was a group a search no longer finds anything in,
@@ -760,16 +760,36 @@ const drawGroups = () => {
  * own focus on (picker in picker.js), and a select in use holds the redraw.
  */
 function keepingFocus(draw) {
-  const was = document.activeElement?.closest?.('#queue-body [data-group] > summary, #queue-body .item :is(.disclose, .pull-ms)');
-  const here = was === document.activeElement ? was : null;
-  const row = here?.closest('.item');
-  const data = row?.dataset.pull ? `pull="${row.dataset.pull}"` : `issue="${row?.dataset.issue}"`;
-  const part = here?.matches('.disclose') ? '.disclose' : '.pull-ms:not(:disabled)';
-  const again = row ? `.item[data-${data}] ${part}` : `[data-group="${here?.parentElement.dataset.group}"] > summary`;
+  const was = document.activeElement;
+  const row = was?.closest?.('#queue-body .item');
+  const group = was?.matches?.('#queue-body [data-group] > summary') ? was.parentElement.dataset.group : null;
+  const find = row && sameControl(was);
   draw();
-  if (!here || !focusLost()) return;
-  const to = document.querySelector(`#queue-body ${again}`) ?? (row ? null : document.querySelector('#queue-body .pull-controls input[type=search]'));
-  to?.focus({ preventScroll: true });
+  if (!focusLost()) return;
+  if (find) {
+    const [kind, number] = row.dataset.pull ? ['pull', row.dataset.pull] : ['issue', row.dataset.issue];
+    const now = document.querySelector(`#queue-body .item[data-${kind}="${number}"]`);
+    if (now) find(now)?.focus({ preventScroll: true });
+  } else if (group) {
+    (document.querySelector(`#queue-body [data-group="${group}"] > summary`)
+      ?? document.querySelector('#queue-body .pull-controls input[type=search]'))?.focus({ preventScroll: true });
+  }
+}
+/**
+ * How to find a row's control again on the row drawn in its place: a link by
+ * where it goes, ▶ and ↓ by their order, and the rest by name. By what it is
+ * and not where it comes in the row, which gains and loses links as a stack or
+ * an issue to close does. Nothing for Switch on a row that has become `here`,
+ * or a chip that is disabled while its move is out.
+ */
+function sameControl(el) {
+  if (el.matches('a[href]')) return (row) => [...row.querySelectorAll('a[href]')].find((a) => a.href === el.href);
+  if (el.matches('.actions button')) {
+    const at = [...el.parentElement.children].indexOf(el);
+    return (row) => row.querySelector('.actions')?.children[at];
+  }
+  const name = ['.disclose', '.pull-ms', '.pr-go'].find((c) => el.matches(c));
+  return name ? (row) => row.querySelector(`${name}:not(:disabled)`) : null;
 }
 /** Whether the focus is on nothing, as it is once a redraw has replaced what had it. */
 const focusLost = () => !document.activeElement || document.activeElement === document.body;

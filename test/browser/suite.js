@@ -4507,6 +4507,20 @@ test('moving issue after issue stays in the group they are moved from, with the 
   await fresh.close();
 });
 
+test('every control on an issue\'s row keeps the focus when a listing lands', { skip }, async () => {
+  const { fresh } = await issuesPage();
+  const row = '.item[data-issue="149"]';
+  let n = 0;
+  await fresh.route('**/api/issues', (r) => { n += 1; return r.fulfill({ json: { ...ISSUES, issues: ISSUES.issues.map((i) => ({ ...i, title: `${i.title} ${n}` })) } }); });
+  for (const control of ['.disclose', '.tag.issue', '.actions button:nth-child(1)', '.actions button:nth-child(2)']) {
+    const before = n;
+    await fresh.evaluate(([s]) => { document.querySelector('#queue-body .issue-reload').click(); document.querySelector(s).focus(); }, [`${row} ${control}`]);
+    await fresh.waitForFunction(([s, t]) => document.querySelector(s).textContent.endsWith(` ${t}`), [`${row} .text`, before + 1]);
+    assert.equal(await fresh.evaluate((s) => document.activeElement === document.querySelector(s), `${row} ${control}`), true, control);
+  }
+  await fresh.close();
+});
+
 test('focus put elsewhere while an issue\'s move is out is left there', { skip }, async () => {
   const { fresh } = await issuesPage(TRIAGE);
   const writes = await holdRoute(fresh, '**/api/issue/milestone');
@@ -5589,6 +5603,22 @@ test('a pull request dropped on a second milestone while its first move is out g
   await fresh.waitForSelector('[data-group="p:3"] .item[data-pull="42"]', { state: 'attached' });
   assert.equal(await fresh.locator(chipOf(42)).isDisabled(), false);
   assert.equal(writes.length, 2);
+  await fresh.close();
+});
+
+test('every control on a pull request\'s row keeps the focus when a listing lands', { skip }, async () => {
+  const { fresh } = await pullsPage();
+  await noToast(fresh);
+  const row = '.item[data-pull="30"]';
+  let n = 0;
+  await fresh.route('**/api/pulls', (r) => { n += 1; return r.fulfill({ json: { ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${n}` })) } }); });
+  for (const control of ['.tag.pull', '.pr-go', '.pull-ms', '.actions button:nth-child(1)', '.actions button:nth-child(2)', '.pull-closes a']) {
+    const before = n;
+    // A press on ⟳ would take the focus, so it is clicked from the page.
+    await fresh.evaluate(([s]) => { document.querySelector('#queue-body .pull-reload').click(); document.querySelector(s).focus(); }, [`${row} ${control}`]);
+    await fresh.waitForFunction(([s, t]) => document.querySelector(s).textContent.endsWith(` ${t}`), [`${row} .text`, before + 1]);
+    assert.equal(await fresh.evaluate((s) => document.activeElement === document.querySelector(s), `${row} ${control}`), true, control);
+  }
   await fresh.close();
 });
 

@@ -875,7 +875,8 @@ nowhere, the focus comes back to its own chip. A toast says where it went, and t
 on the Issues tab. A refusal is a toast, puts the chip back and reads the listing again.
 The list is one picker for every row, on whichever row's chip was pressed last, and a listing
 landing while it is open is drawn under it without shutting it. A chip with the focus keeps it
-when the tab is drawn again, so ↓ still opens it after a listing lands.
+when the tab is drawn again, so ↓ still opens it after a listing lands, and so does every other
+control on a row of this tab or the Issues tab.
 
 A row dragged by its grip (⠿) onto a milestone's line does the same, through the same call as an
 issue's and with the same hold: the number and the title both come from the listing the tab was
