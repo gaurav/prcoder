@@ -782,10 +782,14 @@ beside it. Choosing writes nothing until Move, since an arrow key on a closed se
 change event in some browsers, and after it focus goes back to the select, in the group the row
 landed in, which is opened for it. A closed milestone
 has a group only for the issues still on it, so it can be moved off but not onto: its line takes no
-drop, and it is in the select only of an issue already on it, marked closed. Either way the tab
-reads the listing again once GitHub has it, so the row moves group then and not before. A listing
+drop, and it is in the select only of an issue already on it, marked closed. Either way the row
+moves group once GitHub has the move and not before -- **Move** says *Moving…* until then -- and a
+toast says where it went. The tab then reads the listing again behind it, which takes seconds on a
+large repository and holds nothing up; a listing asked for before the move and landing after it
+does not put the row back. A listing
 that lands during a drag or a press, or with focus in the select or Move, is drawn when that ends. A refusal
-is a toast, and the tab reads the listing again then too, with the row left where GitHub has it. Only the grip drags, so a row's title can still be selected and its #N link
+is a toast naming the issue, and the tab reads the listing again then too, with the row left where
+GitHub has it. Only the grip drags, so a row's title can still be selected and its #N link
 dragged as a link. Milestones themselves are not made, renamed or closed from prcoder.
 
 **PRs** is always there too: the repository's open pull requests, for picking the next
@@ -861,9 +865,10 @@ row that is on it, and cannot be picked. When the pull request closes an issue t
 milestone, that milestone is the first row, under `where #5 is`, since a pull request usually
 belongs where its issue is. A pick sets the milestone on GitHub at once, with no second step: the
 closed chip only opens, and arrows and letters only move through the open list, so nothing is
-picked but by Enter or a click on a row. Until the listing read after the write has it, the chip
+picked but by Enter or a click on a row. Until GitHub has the move, the chip
 says `moving to v1.2…`; then the row is in its new group, which is opened if it was folded, and
-the focus is on its chip. A refusal is a toast, puts the chip back and reads the listing again.
+the focus is on its chip. A toast says where it went, and the listing is read again behind it, as
+on the Issues tab. A refusal is a toast, puts the chip back and reads the listing again.
 The list is one picker for every row, on whichever row's chip was pressed last, and a listing
 landing while it is open is drawn under it without shutting it. A chip with the focus keeps it
 when the tab is drawn again, so ↓ still opens it after a listing lands.

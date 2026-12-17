@@ -4392,25 +4392,94 @@ test('a milestone picked in an opened row is written by Move, and the keyboard f
   // Dropped onto a group's line, the row moves there; a pull request's row is
   // not taken, since it is not an issue (until 2026-10-21 any drop threw).
   // A timeout, so a drop that never reaches the move fails here rather than hanging.
-  let again = fresh.waitForResponse('**/api/issues', { timeout: 5000 });
+  await moved(3);
   assert.equal(await dropRow(fresh, '[data-group="m:3"] summary', ISSUE_DRAG, 58), true);
-  await again;
+  await until('the drop\'s write', () => moves.length === 3);
   assert.deepEqual(moves.at(-1), { number: 58, milestone: 'Not urgent' });
-  assert.equal(moves.length, 3);
   assert.equal(await dropRow(fresh, '[data-group="m:3"] summary', PULL_DRAG, 12), false, 'a pull request is not dropped here');
   assert.equal(moves.length, 3);
   // A listed row has a grip to drag it by.
-  assert.equal(await fresh.locator('[data-group="m:none"] .item[data-issue="58"] .grip').getAttribute('draggable'), 'true');
+  assert.equal(await fresh.locator('[data-group="m:3"] .item[data-issue="58"] .grip').getAttribute('draggable'), 'true');
   // A refusal is a toast, the select goes back to where the issue still is, and
   // the listing is read again, in case that is what the server and page differ on.
   await fresh.route('**/api/issue/milestone', (r) => r.fulfill({ status: 500, json: { error: '"x" is not an open milestone the Issues tab listed' } }));
-  again = fresh.waitForResponse('**/api/issues');
-  await opened('m:none').selectOption('Not urgent');
-  await moveBtn('m:none').click();
-  await fresh.waitForFunction(() => document.getElementById('toast').textContent.includes('not an open milestone'));
+  await fresh.locator('[data-group="m:3"] summary .count').click();
+  await opened('m:3').selectOption('Needed soon');
+  const again = fresh.waitForResponse('**/api/issues');
+  await moveBtn('m:3').click();
+  await fresh.waitForFunction(() => document.getElementById('toast').textContent.startsWith('#58 not moved: "x" is not an open milestone'));
   await again;
-  await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="m:none"] select.milestone[data-move="58"]'));
-  assert.equal(await opened('m:none').inputValue(), '');
+  await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="m:3"] select.milestone[data-move="58"]'));
+  assert.equal(await opened('m:3').inputValue(), 'Not urgent');
+  await fresh.close();
+});
+
+/**
+ * `path` answered by hand: each request waits in `held` until a test answers
+ * it, so a read can be left out, or landed after a write it was sent before.
+ */
+async function holdRoute(p, path) {
+  const held = [];
+  await p.route(path, (r) => new Promise((done) => {
+    held.push(async (json, status = 200) => { await r.fulfill({ status, json }); done(); });
+  }));
+  return held;
+}
+const until = async (what, ok) => {
+  for (let n = 0; n < 100; n++) {
+    if (await ok()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+};
+const toastText = (p) => p.locator('#toast').textContent();
+/** `ISSUES` with #`number` on `milestone`, as GitHub lists it after a move. */
+const issuesWith = (number, milestone) => ({ ...ISSUES, issues: ISSUES.issues.map((i) => (i.number === number ? { ...i, milestone } : i)) });
+/** #58's opened row, in v1.0's group, and its Move pressed for `to`. */
+async function moveOpened(p, number, to) {
+  const row = p.locator(`.item[data-issue="${number}"]`);
+  if (await row.locator('.disclose').getAttribute('aria-expanded') !== 'true') await row.locator('.disclose').click();
+  await p.locator(`select.milestone[data-move="${number}"]`).selectOption(to);
+  await p.locator(`.move-to:has(select[data-move="${number}"]) button`).click();
+}
+
+// The listing after a move takes seconds on a large repository, and triage is
+// one move after another: the row goes on GitHub's answer to the write.
+test('an issue moves group once GitHub has the move, without waiting for the listing to be read again', { skip }, async () => {
+  const { fresh } = await issuesPage();
+  const writes = await holdRoute(fresh, '**/api/issue/milestone');
+  const reads = await holdRoute(fresh, '**/api/issues');
+  await fresh.locator('[data-group="m:1"] summary .count').click();
+  await moveOpened(fresh, 58, 'Needed soon');
+  // While the write is out the row is where it was, and says it is moving.
+  const go = fresh.locator('[data-group="m:1"] .move-to button');
+  await until('Moving…', async () => await go.textContent() === 'Moving…');
+  assert.equal(await go.isDisabled(), true);
+  assert.equal(await fresh.locator('[data-group="m:1"] select.milestone').isDisabled(), true);
+  assert.equal(await fresh.locator('[data-group="m:1"] select.milestone').inputValue(), 'Needed soon');
+  await until('the write', () => writes.length === 1);
+  await writes[0]({ ok: true });
+  await fresh.waitForSelector('[data-group="m:4"] .item[data-issue="58"]', { state: 'attached', timeout: 5000 });
+  assert.equal(await toastText(fresh), '#58 moved to Needed soon');
+  assert.equal(await fresh.locator('[data-group="m:1"] .item').count(), 0);
+  await until('the listing to be asked for', () => reads.length === 1);
+  await fresh.close();
+});
+
+test('a listing of the issues asked for before a move does not put the row back when it lands after', { skip }, async () => {
+  const { fresh } = await issuesPage();
+  await fresh.route('**/api/issue/milestone', (r) => r.fulfill({ json: { ok: true } }));
+  const reads = await holdRoute(fresh, '**/api/issues');
+  await fresh.locator('#queue-body .issue-reload').click();
+  await until('the first read', () => reads.length === 1);
+  assert.equal(await dropRow(fresh, '[data-group="m:4"] summary', ISSUE_DRAG, 58), true);
+  await fresh.waitForSelector('[data-group="m:4"] .item[data-issue="58"]', { state: 'attached', timeout: 5000 });
+  await reads[0](ISSUES);
+  await until('the read asked for after the move', () => reads.length === 2);
+  assert.equal(await fresh.locator('[data-group="m:4"] .item[data-issue="58"]').count(), 1, 'the older read has it on v1.0');
+  // The read asked for after the move is GitHub's word, whatever it says.
+  await reads[1](issuesWith(58, 3));
+  await fresh.waitForSelector('[data-group="m:3"] .item[data-issue="58"]', { state: 'attached', timeout: 5000 });
   await fresh.close();
 });
 
@@ -5320,7 +5389,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ status: 500, json: { error: '"x" is not an open milestone the PRs tab listed' } }));
   const again = fresh.waitForResponse('**/api/pulls');
   await pickChip(fresh, 30, '3');
-  await fresh.waitForFunction(() => document.getElementById('toast').textContent.includes('not an open milestone'));
+  await fresh.waitForFunction(() => document.getElementById('toast').textContent.startsWith('PR #30 not moved: "x" is not an open milestone'));
   await again;
   await fresh.waitForFunction((sel) => document.activeElement?.matches?.(sel), chipOf(30));
   assert.equal(await chip.locator('.picker-value').textContent(), 'Needed soon');
@@ -5365,6 +5434,46 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   // From the poll alone, with no tab change to redraw the rows.
   await fresh.waitForFunction(() => document.querySelector('.item[data-pull="30"] .pr-go')?.disabled, null, { timeout: 5000 });
   assert.equal(await fresh.locator('.item[data-pull="30"] .pr-go').getAttribute('title'), 'Commit or stash your changes first');
+  await fresh.close();
+});
+
+const pullsWith = (moved) => ({ ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => (p.number in moved ? { ...p, milestone: moved[p.number] } : p)) });
+
+// As on the Issues tab: the listing is seconds long, and the row does not wait for it.
+test('a pull request moves group once GitHub has the move, without waiting for the listing to be read again', { skip }, async () => {
+  const { fresh } = await pullsPage();
+  await noToast(fresh);
+  const writes = await holdRoute(fresh, '**/api/pull/milestone');
+  const reads = await holdRoute(fresh, '**/api/pulls');
+  await pickChip(fresh, 30, '4');
+  await until('the write', () => writes.length === 1);
+  assert.equal(await fresh.locator('[data-group="p:none"] .item[data-pull="30"] .pull-ms .picker-value').textContent(), 'moving to Needed soon…');
+  await writes[0]({ ok: true });
+  await fresh.waitForSelector('[data-group="p:4"] .item[data-pull="30"]', { state: 'attached', timeout: 5000 });
+  assert.equal(await toastText(fresh), 'PR #30 moved to Needed soon');
+  assert.equal(await fresh.locator(chipOf(30)).isDisabled(), false);
+  await until('the listing to be asked for', () => reads.length === 1);
+  // Off a milestone is said as that.
+  assert.equal(await dropRow(fresh, '[data-group="p:none"] summary', PULL_DRAG, 12), true);
+  await until('the second write', () => writes.length === 2);
+  await writes[1]({ ok: true });
+  await until('the toast', async () => await toastText(fresh) === 'PR #12 taken off its milestone');
+  await fresh.close();
+});
+
+test('a listing of the pull requests asked for before a move does not put the row back when it lands after', { skip }, async () => {
+  const { fresh } = await pullsPage();
+  await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ json: { ok: true } }));
+  const reads = await holdRoute(fresh, '**/api/pulls');
+  await fresh.locator('#queue-body .pull-reload').click();
+  await until('the first read', () => reads.length === 1);
+  assert.equal(await dropRow(fresh, '[data-group="p:4"] summary', PULL_DRAG, 30), true);
+  await fresh.waitForSelector('[data-group="p:4"] .item[data-pull="30"]', { state: 'attached', timeout: 5000 });
+  await reads[0]({ ...PULLS, read: NOW });
+  await until('the read asked for after the move', () => reads.length === 2);
+  assert.equal(await fresh.locator('[data-group="p:4"] .item[data-pull="30"]').count(), 1, 'the older read has it on none');
+  await reads[1](pullsWith({ 30: 3 }));
+  await fresh.waitForSelector('[data-group="p:3"] .item[data-pull="30"]', { state: 'attached', timeout: 5000 });
   await fresh.close();
 });
 
