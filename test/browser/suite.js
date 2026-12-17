@@ -3256,6 +3256,9 @@ test('the History column reads again every five seconds while it is open, and ma
   await p.waitForSelector('#queue-history .item.history');
   assert.equal(await p.locator('#queue-history-toggle').getAttribute('aria-pressed'), 'true');
   let n = await settled(1);
+  const first = p.locator('#queue-history .item.history', { hasText: 'prompt 0' });
+  const queueAction = first.getByRole('button', { name: 'copy this prompt into your queue' });
+  await queueAction.focus();
   await p.locator('#queue-history .item.history').evaluate((e) => { e.dataset.kept = 'yes'; });
   await p.clock.fastForward(5000);
   assert.equal(await settled(n + 1), n + 1, 'one read for five seconds');
@@ -3263,10 +3266,23 @@ test('the History column reads again every five seconds while it is open, and ma
   assert.equal(await p.locator('#queue-history .item.history').getAttribute('data-kept'), 'yes', 'an unchanged read rebuilds nothing');
   assert.equal(await p.locator('#queue-history .item.history.new').count(), 0);
   n += 1;
+  // How focus is put back, not only where: a plain focus() would scroll the
+  // column to the row. Two rows never overflow it, so this checks the option.
+  await p.evaluate(() => {
+    const focus = HTMLElement.prototype.focus;
+    window.historyFocusScrolls = [];
+    HTMLElement.prototype.focus = function (options) {
+      if (this.closest('#queue-history')) window.historyFocusScrolls.push(!options?.preventScroll);
+      return focus.call(this, options);
+    };
+  });
   more(1);
   await p.clock.fastForward(5000);
   await p.waitForSelector('#queue-history .item.history.new');
   assert.deepEqual(await p.locator('#queue-history .item.history.new .text').allInnerTexts(), ['prompt 1'], 'only the one that arrived');
+  assert.equal(await queueAction.evaluate((button) => button === document.activeElement), true,
+    'a changed read keeps focus on the same prompt action');
+  assert.deepEqual(await p.evaluate(() => window.historyFocusScrolls), [false], 'without scrolling the column to it');
   // A second prompt a second later, through the read after an Enter, adds to
   // what is tinted: the first keeps the rest of its three seconds.
   more(2);
@@ -3322,6 +3338,36 @@ test('the History column reads again every five seconds while it is open, and ma
   assert.equal(await settled(n), n, 'no reads while the page is hidden');
   await view('visible');
   assert.equal(await settled(n + 1), n + 1, 'and one on coming back');
+  await p.close();
+});
+
+// A read can take away the row the focus is on: the focus stays in the
+// column, on that prompt's day while the day is still listed, else on ⟳.
+test('a History read that takes away the focused row leaves the focus in the column', { skip }, async () => {
+  const at = Date.now() - 60_000;
+  const prompt = (n, when = at + n) => ({ at: when, text: `prompt ${n}`, session: null, where: '' });
+  let listing = { prompts: [prompt(1), prompt(0)], sessions: {}, read: at, skipped: 0, version: 'v0' };
+  const p = await newPage({ clock: true, history: (r) => {
+    const body = r.request().postDataJSON();
+    return r.fulfill({ json: body?.have === listing.version
+      ? { enabled: true, unchanged: true, version: listing.version, read: at }
+      : { enabled: true, ...listing } });
+  } });
+  const rowOf = (n) => p.locator('#queue-history .item.history', { hasText: `prompt ${n}` });
+  const focusedIs = (selector) => p.evaluate((s) => document.activeElement.matches(s), selector);
+  await rowOf(0).waitFor();
+  await rowOf(0).getByRole('button', { name: 'copy this prompt into your queue' }).focus();
+  listing = { ...listing, prompts: [prompt(1)], version: 'v1' };
+  await p.clock.fastForward(5000);
+  await rowOf(0).waitFor({ state: 'detached' });
+  assert.equal(await focusedIs('#queue-history details.day > summary'), true, 'on the day the prompt was in');
+  // Three days back, so today's fold goes with the row.
+  await rowOf(1).getByRole('button', { name: 'copy this prompt into your queue' }).focus();
+  listing = { ...listing, prompts: [prompt(2, at - 3 * 24 * 60 * 60 * 1000)], version: 'v2' };
+  await p.clock.fastForward(5000);
+  await rowOf(1).waitFor({ state: 'detached' });
+  assert.equal(await rowOf(2).count(), 1);
+  assert.equal(await focusedIs('#queue-history .history-reload'), true, 'on ⟳ once the day is gone too');
   await p.close();
 });
 

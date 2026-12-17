@@ -940,4 +940,7 @@ finds nothing new changes only the line under the days, which says when the file
 the PRs tab's does; one that brings a prompt draws its row tinted for a few seconds, and with the
 column minimised flashes the ↺ instead, as the Local tab flashes -- for a prompt from the working
 copy itself only, since a worktree's would leave the label just as it was. ⟳ reads it again by hand. A read that
-fails says so, with a way to try again, and leaves the list as it was.
+fails says so, with a way to try again, and leaves the list as it was. A read that redraws the
+rows keeps the focus that was in them: on the same button of the same prompt, or, if that prompt
+has gone, on its day's fold, else on ⟳. Putting it back doesn't scroll the column, since a click
+leaves the focus on its button and the column may have been scrolled away from it since.
