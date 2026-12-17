@@ -3676,6 +3676,30 @@ test('only the tags on screen are asked about, and the rest as they are scrolled
   await fresh.close();
 });
 
+// A switch made while a scroll's tags wait out the settle: those tags are the
+// old tab's, so the new tab asks only about its own, and the old tab's are
+// asked about on its next visit.
+test('a tab switched to before a scroll settles asks about its own tags, not the ones scrolled to', { skip }, async () => {
+  const queue = [...Array.from({ length: 60 }, (_, i) => about(i + 1, 'pull')), about(61, 'pull', { done: true, doneAt: 1000 })];
+  const { fresh } = await refPage(() => ({ json: { ref: null } }), queue, { clock: true, states: {} });
+  await asksAre(fresh, ['local']);
+  // Stopped, so the settle cannot run out under the switch.
+  await fresh.clock.pauseAt(await fresh.evaluate(() => Date.now() + 100));
+  await fresh.locator('#queue-list').evaluate((l) => { l.scrollTop = l.scrollHeight; });
+  // The observer runs on the page's frames, not its timers: let it see the scroll.
+  await new Promise((r) => setTimeout(r, 300));
+  await fresh.locator('#queue-body .tab', { hasText: 'Completed' }).click();
+  await fresh.waitForSelector('#queue-body .item .tag[data-issue="61"]');
+  await fresh.clock.runFor(1000);
+  await asksAre(fresh, ['local', 'done']);
+  assert.deepEqual(fresh.statesAsks[1].keys, [there(61)]);
+  await fresh.locator('#queue-body .tab', { hasText: 'Local' }).click();
+  await fresh.clock.runFor(1000);
+  await asksAre(fresh, ['local', 'done', 'local']);
+  assert.ok(fresh.statesAsks[2].keys.includes(there(60)), fresh.statesAsks[2].keys.join(' '));
+  await fresh.close();
+});
+
 // The page already reads the PR on the PR pane, and this repository's open
 // pull requests and issues: a tag about one of those needs no read of its own.
 test('a tag about the pull request on the PR pane takes its state from the pane, and asks nothing', { skip }, async () => {

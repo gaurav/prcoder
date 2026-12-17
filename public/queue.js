@@ -553,7 +553,6 @@ function render() {
   // checked out -- and PR #N only with a pull request on screen (sourcesFor).
   const { strip, tab: active } = stripFor(items, tab, sourcesFor(pr));
   tab = active;
-  loadStates();
   // A source's count is what it still holds open; the list's own are its tabs.
   const count = (name) => (name === 'pr' ? prCount()
     : name === 'issues' ? issueCount()
@@ -582,6 +581,11 @@ function render() {
           : h('ul', { className: 'items' }, ...shown.map((i, n) => row(i, shown[n - 1], shown[n + 1]))),
   );
   placeScroll(list, scrolled[tab] ?? 0);
+  // After the rows are replaced, not before: `tab` is already the new tab, and
+  // until the old rows leave the page tagsInView still holds their tags, which
+  // would be asked about under the new tab's name -- and, being on another
+  // tab, answered with nothing and held back as asked.
+  loadStates();
   sizes?.disconnect();
   sizes?.observe(list.firstElementChild);
   staleBreakdown();
