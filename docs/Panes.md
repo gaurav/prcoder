@@ -541,18 +541,29 @@ a file until its diff has loaded and said it was not deleted. Nor does a path wi
 control character in it, which the `@` form has no way to write yet (#124). With no agent connected it types
 nothing, says so, and leaves the focus where it was.
 
-A diff with more than one hunk gets an outline down its right edge, one row per hunk, named by the
-context git puts after the `@@` (the enclosing function, a heading); a click scrolls to it. It opens
+A diff with more than one hunk has an outline, one row per hunk, named by the
+context git puts after the `@@` (the enclosing function, a heading), followed by the line it starts
+at and the lines it adds and removes, which tell two hunks in one function apart; a click scrolls to it.
+A screen reader hears a row in words, `first (line 1, +1, −1)`, and not the run-together
+`first1+1−1` its text would give. It is
+closed until *Outline* in the header is pressed, so the pane's width goes to the diff, and the small
+number beside *Outline* is how many hunks it holds, heard as `Outline (2 hunks)`; pressed, it
+runs down the pane's right edge for every file until its ✕ hides it again. It opens
 371px wide for every file, whatever its labels say, or half the pane when that is narrower, and
-cuts a label too long for that short with an ellipsis; drag its left edge to change that. Its ✕
-hides it for every file until *Outline* in the header brings it back.
+cuts a label too long for that short with an ellipsis; drag its left edge to change that.
+
+In such a diff each hunk's `@@` line stays at the top of the pane while its hunk scrolls under it,
+so the function being read is still named a screen into it. It stays put when the diff is scrolled
+sideways too, and is always one line, *Wrap* or not: one too long for the pane is cut short with an
+ellipsis, and its tooltip has the whole of it. It is a band tinted blue, with no line above or below
+it, so that a grey line across the column is always the edge of a pane.
 
 A line longer than the pane runs off its right edge and scrolls sideways, until *Wrap* in the header
-is pressed (it fills in while pressed): then every line folds at the pane's edge, and the folded part is indented two characters
+is pressed (it fills in while pressed): then every line but those pinned `@@` ones folds at the pane's edge, and the folded part is indented two characters
 so the left column still reads as the start of each line. It is off for every file until pressed,
 Markdown and plain text included -- prcoder could guess from the extension, but a setting that
 turned itself on and off by file would read as the pane changing its mind, and it is one press.
-Pressed once, it stays pressed for every file, like the outline, until pressed again.
+Pressed once, it stays pressed for every file, as the outline stays open, until pressed again.
 
 Four links go out to GitHub, for anything the plain rendering can't do -- comments, binary and
 oversized files, highlighting of a changed file. *Diff* comes first because it is what the pane

@@ -2,8 +2,9 @@
 // iframed, so the pane draws the raw patch itself and keeps a link out for
 // the fancy view.
 
-import { h, btn, ext, api, writeThrough, pref, setPref } from './ui.js';
+import { h, ext, api, writeThrough, pref, setPref } from './ui.js';
 import { fold } from './folds.js';
+import { nums } from './filelist.js';
 
 // Lives outside the render because the 60s poll rebuilds #pr-body from
 // scratch; #diff itself is never repainted by the poll (queue.js does the
@@ -93,19 +94,29 @@ export function diffRows(patch, from) {
 }
 
 /**
- * Pure: the rows -> [{at, text}], one per hunk header, for the outline beside
- * the body. `at` is the row's index, which is what the click scrolls to.
+ * Pure: the rows -> [{at, text, line, additions, deletions}], one per hunk
+ * header, for the outline beside the body. `at` is the row's index, which is
+ * what the click scrolls to; `line` is where the hunk starts on the new side,
+ * which tells two hunks in one function apart, and the counts are its own
+ * added and removed lines, in the names nums() in filelist.js reads.
  *
  * The text is what git put after the second @@ -- the enclosing function, a
  * Markdown heading, whatever the funcname rule found -- so for a modified
  * source file this is a table of contents with no parsing at all (#63). A hunk
  * with no context is named by its new-side start line instead. Fewer than two
  * hunks is no outline: one entry names the only place there is to be.
+ *
+ * Only a `hunk` row is read as a header. A whole file's rows have lost their
+ * `+` or `-` (diffRows), so a `.patch` file the PR adds has `@@` lines of its
+ * own at column 0, and those are its text, not places in this diff.
  */
 export function outline(rows) {
-  const hunks = rows.flatMap(({ text }, at) => {
-    const m = text.match(/^@@ -\S+ \+(\d+)[^@]*@@ ?(.*)$/);
-    return m ? [{ at, text: m[2] || `line ${m[1]}` }] : [];
+  const hunks = [];
+  rows.forEach(({ cls, text }, at) => {
+    const m = cls === 'hunk' && text.match(/^@@ -\S+ \+(\d+)[^@]*@@ ?(.*)$/);
+    if (m) hunks.push({ at, text: m[2] || `line ${m[1]}`, line: Number(m[1]), additions: 0, deletions: 0 });
+    else if (hunks.length && cls === 'add') hunks.at(-1).additions++;
+    else if (hunks.length && cls === 'del') hunks.at(-1).deletions++;
   });
   return hunks.length > 1 ? hunks : [];
 }
@@ -206,19 +217,49 @@ async function grammar(lang) {
 
 const el = (id) => document.getElementById(id);
 
-// Hiding the outline is a preference about the pane, not about one file, so it
-// is browser-wide and outlives a reload. Like Wrap's below, the choice lives
-// here and storage only seeds it, so a refused write still holds from one file
-// to the next.
+// The outline is closed until *Outline* in the header asks for it: the pane's
+// width goes to the diff, and the button says this file has one. Only a stored
+// 'on' opens it, so a browser that has never chosen gets it closed. Showing it
+// is a preference about the pane, not about one file, so it is browser-wide
+// and outlives a reload. Like Wrap's below, the choice lives here and storage
+// only seeds it, so a refused write still holds from one file to the next.
 const OUTLINE_KEY = 'prcoder:outline';
 let outlineHidden;
-const outlineOff = () => (outlineHidden ??= pref(OUTLINE_KEY) === 'off');
+const outlineOff = () => (outlineHidden ??= pref(OUTLINE_KEY) !== 'on');
 function showOutline(on) {
   outlineHidden = !on;
   el('diff').classList.toggle('outline-off', !on);
   setPref(OUTLINE_KEY, on ? 'on' : 'off');
   // The clicked control has just vanished; keep focus on the one that undoes it.
   el(on ? 'diff-outline-hide' : 'diff-outline-show').focus();
+}
+
+// The open diff's hunk headers, as the rows they are, in order: what a row of
+// the outline scrolls to. Empty where outline() gives none.
+let heads = [];
+// A hunk's header is pinned to the top of the body while its hunk is under it
+// (style.css), and every header above the scroll position is pinned there
+// with it, under the current one. So a header's own box says where it is
+// stuck, not where its hunk starts, and scrollIntoView on one already stuck
+// does nothing. The row after it is never pinned -- a hunk has at least one
+// line -- so that row's top, less the header's height, is where the hunk starts.
+const hunkTop = (head) => head.nextElementSibling.getBoundingClientRect().top - head.offsetHeight;
+function jumpTo(head) {
+  const body = el('diff-body');
+  body.scrollTop += hunkTop(head) - body.getBoundingClientRect().top;
+}
+
+// *Outline* carries the number of hunks the closed outline holds, so a file
+// says how much there is to jump between before anyone opens it. The title
+// says it in words for the mouse; a screen reader needs a label as well,
+// because a button is named by its content, which reads as "Outline2", and the
+// title only becomes its description.
+function countHunks(n) {
+  const show = el('diff-outline-show');
+  el('diff-outline-n').textContent = n ? String(n) : '';
+  show.title = n ? `show the hunk outline (${n} hunks)` : 'show the hunk outline';
+  if (n) show.setAttribute('aria-label', `Outline (${n} hunks)`);
+  else show.removeAttribute('aria-label');
 }
 
 // Wrapping long lines is the same kind of preference: about the pane, not one
@@ -349,6 +390,8 @@ export async function openDiff(f, onViewed = setViewed) {
   // Emptied here, with the body: a file with no patch returns before the
   // outline is rebuilt, and kept the last file's hunks to jump to.
   el('diff-outline').replaceChildren();
+  countHunks(0);
+  heads = [];
   setTitle(null);
   let patch, from, deleted;
   try {
@@ -398,12 +441,34 @@ export async function openDiff(f, onViewed = setViewed) {
     return h('div', { className: `dl ${cls}` }, ...(segs?.length ? segs.map(seg) : [text]));
   });
   body.replaceChildren(...rows);
-  el('diff-outline').replaceChildren(...outline(parsed).map(({ at, text }) =>
-    btn(text, () => rows[at].scrollIntoView({ block: 'start' }), { title: text })));
+  const hunks = outline(parsed);
+  // A row is the hunk's name, then where it starts and how much it changes:
+  // the line is left off a hunk already named by it. The same words are its
+  // title and its label: its content alone would name it "first1+1−1".
+  el('diff-outline').replaceChildren(...hunks.map((k) => {
+    const size = nums(k);
+    const words = [`line ${k.line}`, ...size.map(([, n]) => n)].join(', ');
+    const said = k.text === `line ${k.line}` ? words : `${k.text} (${words})`;
+    const b = h('button', { title: said },
+      h('span', { className: 'name' }, k.text),
+      h('span', { className: 'nums' },
+        k.text === `line ${k.line}` ? null : h('span', { className: 'at' }, String(k.line)),
+        ...size.map(([cls, n]) => h('span', { className: cls }, n))));
+    b.setAttribute('aria-label', said);
+    b.onclick = () => jumpTo(rows[k.at]);
+    return b;
+  }));
+  // Only where there is an outline: one hunk's header says nothing the bar
+  // does not, and a whole file has none.
+  heads = hunks.map((k) => rows[k.at]);
+  // style.css cuts a header at the pane's edge, so its title has the whole of it.
+  heads.forEach((head) => { head.classList.add('head'); head.title = head.textContent; });
+  countHunks(hunks.length);
 }
 
 export function closeDiff() {
   openPath = null;
+  heads = [];
   mentionable = false;
   el('diff').hidden = true;
   document.querySelector('main').classList.remove('diff-open');

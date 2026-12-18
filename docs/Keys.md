@@ -31,6 +31,12 @@ ASCII letter or digit, which many non-Latin Macs type with Option (`typesSymbol`
 `public/keys.js` says why). `swift tools/option-layer.swift` prints, for every layout the Mac has,
 what each key types with and without Option.
 
+The dead-key rule is a US Mac's, because no key escapes it everywhere: every key prcoder binds is a
+dead key with Option on some layout macOS ships, from Alt+/ on Croatian alone to Alt+J on 32
+layouts, and Alt+[ and Alt+= on a German Mac. On those layouts the accent risk above is a cost
+already accepted. Weigh it when choosing between keys, by counting the `DEAD` lines the script
+prints for each.
+
 Claude Code's column was read from 2.1.341's default key bindings (`/keybindings`, or
 [the docs](https://code.claude.com/docs/en/keybindings)), plus the word-editing keys its prompt
 has had all along, which that list leaves out.
