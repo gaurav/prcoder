@@ -1153,6 +1153,9 @@ test('the milestone picker colours each due date by how near it is', { skip }, a
   assert.deepEqual(dates.map(([text, cls]) => [text, cls]), [
     ['due 3 days ago', 'picker-detail due overdue'], ['due in 2 days', 'picker-detail due soon'],
     ['due in 9 days', 'picker-detail due coming'], ['due in 15 days', 'picker-detail due far']]);
+  // A row is named by its content, which would run the title and the date
+  // together ("Pastdue 3 days ago"), so it carries a name with a comma between.
+  assert.equal(await p.locator(popOf('milestone')).getByRole('option', { name: 'Past, due 3 days ago', exact: true }).count(), 1);
   const colours = [];
   for (const name of ['--fail', '--soon', '--warn', '--add']) colours.push(await colourOf(p, await token(p, name)));
   assert.deepEqual(dates.map(([, , colour]) => colour), colours);
