@@ -4,6 +4,7 @@
 
 import { h, ext, api, writeThrough, pref, setPref } from './ui.js';
 import { fold } from './folds.js';
+import { picker, openPicker } from './picker.js';
 import { nums } from './filelist.js';
 
 // Lives outside the render because the 60s poll rebuilds #pr-body from
@@ -95,7 +96,7 @@ export function diffRows(patch, from) {
 
 /**
  * Pure: the rows -> [{at, text, line, additions, deletions}], one per hunk
- * header, for the outline beside the body. `at` is the row's index, which is
+ * header, for the list *Outline* opens. `at` is the row's index, which is
  * what the click scrolls to; `line` is where the hunk starts on the new side,
  * which tells two hunks in one function apart, and the counts are its own
  * added and removed lines, in the names nums() in filelist.js reads.
@@ -217,21 +218,40 @@ async function grammar(lang) {
 
 const el = (id) => document.getElementById(id);
 
-// The outline is closed until *Outline* in the header asks for it: the pane's
-// width goes to the diff, and the button says this file has one. Only a stored
-// 'on' opens it, so a browser that has never chosen gets it closed. Showing it
-// is a preference about the pane, not about one file, so it is browser-wide
-// and outlives a reload. Like Wrap's below, the choice lives here and storage
-// only seeds it, so a refused write still holds from one file to the next.
-const OUTLINE_KEY = 'prcoder:outline';
-let outlineHidden;
-const outlineOff = () => (outlineHidden ??= pref(OUTLINE_KEY) !== 'on');
-function showOutline(on) {
-  outlineHidden = !on;
-  el('diff').classList.toggle('outline-off', !on);
-  setPref(OUTLINE_KEY, on ? 'on' : 'off');
-  // The clicked control has just vanished; keep focus on the one that undoes it.
-  el(on ? 'diff-outline-hide' : 'diff-outline-show').focus();
+// The outline is a list *Outline* in the header drops over the diff, not a
+// column beside it: a column took a third of the pane for as long as it was
+// out, for something used a moment at a time, and a list takes the width only
+// while a hunk is being chosen. It is a picker (picker.js), so what is typed
+// narrows it to the hunks whose names have those words, and Enter or a click
+// scrolls to one and shuts it. The button carries the number of hunks, so a
+// file says how much there is to jump between before the list is opened, and
+// is hidden where outline() gives none. `scope` is the file: an open list
+// shuts when another file takes the pane. A row ends with the line its hunk
+// starts at and how much it changes, which tell two hunks of one function
+// apart, and is found by that line as well as by its name; the line is left
+// off a hunk already named by it. A screen reader hears that line as a line,
+// `first (line 1, +1, −1)`, where the bare numbers would leave it guessing.
+function paintOutline(scope, hunks = [], jump = () => {}) {
+  const b = picker('outline', {
+    button: el('diff-outline-show'), text: 'Outline', label: 'jump to a hunk', scope,
+    title: `jump to one of this diff's ${hunks.length} hunks`, placeholder: 'find a hunk',
+    rows: hunks.map((k) => {
+      const named = k.text !== `line ${k.line}`;
+      const size = nums(k).map(([, n]) => n);
+      const detail = [named ? String(k.line) : null, ...size].filter(Boolean).join(' ');
+      const words = [`line ${k.line}`, ...size].join(', ');
+      return {
+        key: String(k.at), text: k.text, title: k.text, search: `${k.text} ${k.line}`,
+        label: named ? `${k.text} (${words})` : words, ...(detail ? { detail: { text: detail } } : {}),
+      };
+    }),
+    onPick: ({ key }) => jump(Number(key)),
+  });
+  b.hidden = !hunks.length;
+  b.querySelector('.picker-value').append(h('span', { id: 'diff-outline-n' }, String(hunks.length)));
+  // picker() names the button from its text alone, and the count is drawn
+  // after that, so the name is written again with the count in words.
+  b.setAttribute('aria-label', `jump to a hunk: Outline, ${hunks.length} hunks`);
 }
 
 // The open diff's hunk headers, as the rows they are, in order: what a row of
@@ -248,22 +268,12 @@ function jumpTo(head) {
   const body = el('diff-body');
   body.scrollTop += hunkTop(head) - body.getBoundingClientRect().top;
 }
+/** Alt+,: open *Outline*'s list with the caret in its search field, while the button is there to open. */
+export const canFindHunk = () => el('diff-outline-show').checkVisibility();
+export const findHunk = () => openPicker('outline');
 
-// *Outline* carries the number of hunks the closed outline holds, so a file
-// says how much there is to jump between before anyone opens it. The title
-// says it in words for the mouse; a screen reader needs a label as well,
-// because a button is named by its content, which reads as "Outline2", and the
-// title only becomes its description.
-function countHunks(n) {
-  const show = el('diff-outline-show');
-  el('diff-outline-n').textContent = n ? String(n) : '';
-  show.title = n ? `show the hunk outline (${n} hunks)` : 'show the hunk outline';
-  if (n) show.setAttribute('aria-label', `Outline (${n} hunks)`);
-  else show.removeAttribute('aria-label');
-}
-
-// Wrapping long lines is the same kind of preference: about the pane, not one
-// file, remembered browser-wide. It is a class on the pane and a CSS rule on
+// Wrapping long lines is a preference about the pane, not one file,
+// remembered browser-wide. It is a class on the pane and a CSS rule on
 // the rows (style.css), not anything written into the rows, so a line-number
 // gutter (#8) or a rendered view can be added beside it without touching how a
 // line folds. Off for every file until pressed, Markdown and plain text
@@ -379,9 +389,6 @@ export async function openDiff(f, onViewed = setViewed) {
   box.checked = f.viewed;
   writeThrough(box, (v) => onViewed(f.path, v));
 
-  el('diff').classList.toggle('outline-off', outlineOff());
-  el('diff-outline-hide').onclick = () => showOutline(false);
-  el('diff-outline-show').onclick = () => showOutline(true);
   paintWrap(wrapOn());
   el('diff-wrap').onclick = () => setWrap(!wrapOn());
 
@@ -389,8 +396,7 @@ export async function openDiff(f, onViewed = setViewed) {
   body.replaceChildren(h('div', { className: 'empty' }, 'Loading…'));
   // Emptied here, with the body: a file with no patch returns before the
   // outline is rebuilt, and kept the last file's hunks to jump to.
-  el('diff-outline').replaceChildren();
-  countHunks(0);
+  paintOutline(f.path);
   heads = [];
   setTitle(null);
   let patch, from, deleted;
@@ -442,28 +448,12 @@ export async function openDiff(f, onViewed = setViewed) {
   });
   body.replaceChildren(...rows);
   const hunks = outline(parsed);
-  // A row is the hunk's name, then where it starts and how much it changes:
-  // the line is left off a hunk already named by it. The same words are its
-  // title and its label: its content alone would name it "first1+1−1".
-  el('diff-outline').replaceChildren(...hunks.map((k) => {
-    const size = nums(k);
-    const words = [`line ${k.line}`, ...size.map(([, n]) => n)].join(', ');
-    const said = k.text === `line ${k.line}` ? words : `${k.text} (${words})`;
-    const b = h('button', { title: said },
-      h('span', { className: 'name' }, k.text),
-      h('span', { className: 'nums' },
-        k.text === `line ${k.line}` ? null : h('span', { className: 'at' }, String(k.line)),
-        ...size.map(([cls, n]) => h('span', { className: cls }, n))));
-    b.setAttribute('aria-label', said);
-    b.onclick = () => jumpTo(rows[k.at]);
-    return b;
-  }));
   // Only where there is an outline: one hunk's header says nothing the bar
   // does not, and a whole file has none.
   heads = hunks.map((k) => rows[k.at]);
   // style.css cuts a header at the pane's edge, so its title has the whole of it.
   heads.forEach((head) => { head.classList.add('head'); head.title = head.textContent; });
-  countHunks(hunks.length);
+  paintOutline(f.path, hunks, (at) => jumpTo(rows[at]));
 }
 
 export function closeDiff() {
@@ -471,9 +461,10 @@ export function closeDiff() {
   heads = [];
   mentionable = false;
   el('diff').hidden = true;
+  paintOutline('');
   document.querySelector('main').classList.remove('diff-open');
   // A closed pane forgets its fold, so the next file opens unfolded. The fold
-  // is not stored either, unlike the terminal's, the outline and Wrap: nothing
+  // is not stored either, unlike the terminal's and Wrap: nothing
   // is open after a reload, and a click on a file unfolds it anyway, so a
   // stored value would never be read.
   fold('diff', false);

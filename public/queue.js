@@ -151,8 +151,8 @@ const ISSUES_AFTER_POLL = 3000;
 // must not forget to do next -- so the end is the user's to choose, and the
 // arrow on the button says which one is live without being clicked.
 //
-// Stored like the pane sizes, the terminal fold and the diff's outline and
-// Wrap, and best-effort like all of them: reading storage throws outright
+// Stored like the pane sizes, the terminal fold and the diff's Wrap,
+// and best-effort like all of them: reading storage throws outright
 // where it is disabled, and the origin is a port -- so a repo whose port
 // moves, or one opened through PRCODER_PORT, is a different origin and starts
 // again from the default. Losing it costs a click.

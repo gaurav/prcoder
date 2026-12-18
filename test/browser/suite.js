@@ -1153,6 +1153,9 @@ test('the milestone picker colours each due date by how near it is', { skip }, a
   assert.deepEqual(dates.map(([text, cls]) => [text, cls]), [
     ['due 3 days ago', 'picker-detail due overdue'], ['due in 2 days', 'picker-detail due soon'],
     ['due in 9 days', 'picker-detail due coming'], ['due in 15 days', 'picker-detail due far']]);
+  // A row is named by its content, which would run the title and the date
+  // together ("Pastdue 3 days ago"), so it carries a name with a comma between.
+  assert.equal(await p.locator(popOf('milestone')).getByRole('option', { name: 'Past, due 3 days ago', exact: true }).count(), 1);
   const colours = [];
   for (const name of ['--fail', '--soon', '--warn', '--add']) colours.push(await colourOf(p, await token(p, name)));
   assert.deepEqual(dates.map(([, , colour]) => colour), colours);
@@ -2228,19 +2231,12 @@ test('Wrap folds a long line inside the pane, and stays pressed across a reload'
 });
 
 // Safari's private mode throws on every write, and setPref says a refused
-// write holds for the session -- so Wrap has to toggle both ways, and Wrap and
-// the outline stay as set from one file to the next, shown or hidden, without
-// storage ever taking the choice.
-test('Wrap and the outline hold across files when storage refuses writes', { skip }, async () => {
+// write holds for the session -- so Wrap has to toggle both ways, and stay as
+// set from one file to the next, without storage ever taking the choice.
+test('Wrap holds across files when storage refuses writes', { skip }, async () => {
   const fresh = await newPage({ st: withLong(status) });
   await fresh.addInitScript(() => {
     Storage.prototype.setItem = () => { throw new DOMException('refused', 'QuotaExceededError'); };
-  });
-  // Two hunks, so evil.js has an outline to hide.
-  await fresh.route('**/api/diff', (r) => {
-    const { path } = r.request().postDataJSON();
-    if (path !== 'evil.js') return r.fallback();
-    return r.fulfill({ json: { path, patch: '@@ -1,1 +1,1 @@ first\n-a\n+b\n@@ -9,1 +9,1 @@ second\n-c\n+d' } });
   });
   await fresh.reload();
   await fresh.waitForSelector('#pr-head .pr-title');
@@ -2260,21 +2256,6 @@ test('Wrap and the outline hold across files when storage refuses writes', { ski
   assert.equal(await pressed(), 'false', 'and unpressed by a second click');
   await fresh.keyboard.press('Alt+KeyW');
   assert.equal(await pressed(), 'true', 'and Alt+W flips it too');
-
-  // The outline is stored the same way: shown, it must stay shown, and hidden
-  // again it must stay hidden.
-  const hidden = () => fresh.$eval('#diff', (el) => el.classList.contains('outline-off'));
-  assert.equal(await hidden(), true, 'closed until asked for');
-  await fresh.click('#diff-outline-show');
-  await fresh.waitForSelector('#diff-outline button');
-  await open('long.txt');
-  await open('evil.js');
-  assert.equal(await hidden(), false, 'shown, it stays shown on the next file');
-  await fresh.click('#diff-outline-hide');
-  assert.equal(await hidden(), true, 'the outline hides');
-  await open('long.txt');
-  await open('evil.js');
-  assert.equal(await hidden(), true, 'and stays hidden on the next file');
   await fresh.close();
 });
 
@@ -3182,7 +3163,7 @@ test('the History column lists what was sent by day and session', { skip }, asyn
   await p.locator('#queue-history-search').fill('milestone');
   await p.waitForFunction(() => document.querySelectorAll('#queue-body .item.history').length === 1);
   assert.equal(await p.locator('#queue-body .fold.day').count(), 1, 'a day without a match is left out');
-  // Its width is a gutter's, as the diff outline's is: a key moves it.
+  // Its width is a gutter's: a key moves it.
   const width = () => p.locator('#queue-history').evaluate((e) => e.getBoundingClientRect().width);
   const was = await width();
   await p.locator('#gut-history').press('ArrowLeft');
@@ -5991,54 +5972,70 @@ test('◎ files one issue however quickly it is clicked twice', { skip }, async 
   await fresh.close();
 });
 
-// A diff opens with its outline closed, so the tests about the outline itself
-// start from a browser that has asked for it.
-const outlineShown = () => localStorage.setItem('prcoder:outline', 'on');
-
-// The outline takes a third of the pane from the diff, so it waits to be asked
-// for: *Outline* in the header is all a file with hunks shows of it. Asked for,
-// it stays for the next file and the next load.
-test('a diff opens with its outline closed, until Outline is pressed', { skip }, async () => {
+// The outline is a list *Outline* drops over the diff, so it takes none of the
+// pane's width: the button says how many hunks there are, what is typed
+// narrows the list, and a pick scrolls the body to the hunk and shuts it.
+test('Outline lists a diff\'s hunks, and a pick scrolls to one', { skip }, async () => {
   const fresh = await newPage();
+  const filler = Array.from({ length: 80 }, (_, i) => ` line ${i}`).join('\n');
   await fresh.route('**/api/diff', (r) => {
     const { path } = r.request().postDataJSON();
-    return r.fulfill({ json: { path, patch: '@@ -1,1 +1,1 @@ first\n-a\n+b\n@@ -9,1 +9,1 @@ second\n-c\n+d' } });
+    return r.fulfill({ json: { path, patch: `@@ -1,1 +1,1 @@ function first() {\n-a\n+b\n${filler}\n@@ -99,1 +99,1 @@ function second() {\n-c\n+d\n${filler}\n@@ -300,1 +300,1 @@\n-e\n+f\n${filler}` } });
   });
-  const open = async () => {
-    await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
-    await fresh.locator('.file[data-path="evil.js"] .path').click();
-    await fresh.waitForSelector('#diff-body .dl');
-  };
-  const shown = () => fresh.evaluate(() => ({
-    off: document.getElementById('diff').classList.contains('outline-off'),
-    side: getComputedStyle(document.getElementById('diff-side')).display !== 'none',
-    button: getComputedStyle(document.getElementById('diff-outline-show')).display !== 'none',
-    focus: document.activeElement?.id,
+  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
+  await fresh.locator('.file[data-path="evil.js"] .path').click();
+  await fresh.waitForSelector('#diff-body .dl');
+  assert.equal(await fresh.textContent('#diff-outline-show .picker-value'), 'Outline3', 'the number of hunks beside the word');
+  assert.match(await fresh.getAttribute('#diff-outline-show', 'title'), /3 hunks/);
+  // The count is in the button's name too: the picker writes that name, and
+  // a screen reader hears it and not the title.
+  assert.equal(await fresh.getByRole('button', { name: 'jump to a hunk: Outline, 3 hunks', exact: true }).count(), 1);
+  // The whole pane is the body's: nothing stands beside it.
+  const { body, main } = await fresh.evaluate(() => ({
+    body: document.getElementById('diff-body').getBoundingClientRect().width,
+    main: document.getElementById('diff-main').getBoundingClientRect().width,
   }));
-  await open();
-  const closed = await shown();
-  assert.deepEqual([closed.off, closed.side, closed.button], [true, false, true], 'closed, with Outline in the header');
-  assert.equal(await fresh.textContent('#diff-outline-show'), 'Outline2', 'and the number of hunks beside it');
-  assert.match(await fresh.getAttribute('#diff-outline-show', 'title'), /2 hunks/);
-  // A button is named by its content, not its title, so without a label of
-  // its own a screen reader would say "Outline2".
-  assert.equal(await fresh.getByRole('button', { name: 'Outline (2 hunks)', exact: true }).count(), 1);
-  await fresh.click('#diff-outline-show');
-  assert.deepEqual(await shown(), { off: false, side: true, button: false, focus: 'diff-outline-hide' });
-  assert.equal(await fresh.locator('#diff-outline button').count(), 2);
-  // Each row: the hunk's name, then the line it starts at and what it changes.
-  assert.deepEqual(await fresh.$$eval('#diff-outline button', (bs) => bs.map((b) =>
-    [b.querySelector('.name').textContent, ...[...b.querySelectorAll('.nums span')].map((s) => s.textContent)])),
-  [['first', '1', '+1', '−1'], ['second', '9', '+1', '−1']]);
-  // Named in words, not "first1+1−1" run together.
-  for (const name of ['first (line 1, +1, −1)', 'second (line 9, +1, −1)']) {
-    assert.equal(await fresh.locator('#diff-outline').getByRole('button', { name, exact: true }).count(), 1, name);
-  }
+  assert.equal(body, main);
 
-  await fresh.reload();
-  await fresh.waitForSelector('#pr-head .pr-title');
-  await open();
-  assert.equal((await shown()).side, true, 'still shown after a reload');
+  assert.deepEqual(await pickerRows(fresh, 'outline'), ['function first() {', 'function second() {', 'line 300']);
+  // After each name, the line it starts at and what it changes; a hunk named
+  // by its line does not say the line twice. And a line finds its hunk.
+  assert.deepEqual(await fresh.locator(`${popOf('outline')} .picker-detail`).allTextContents(), ['1 +1 −1', '99 +1 −1', '+1 −1']);
+  // Heard in words, and not as "function first() {1 +1 −1".
+  for (const name of ['function first() { (line 1, +1, −1)', 'function second() { (line 99, +1, −1)', 'line 300, +1, −1']) {
+    assert.equal(await fresh.locator(popOf('outline')).getByRole('option', { name, exact: true }).count(), 1, name);
+  }
+  await fresh.locator(`${popOf('outline')} .picker-search`).fill('99');
+  assert.deepEqual(await pickerRows(fresh, 'outline'), ['function second() {'], 'found by its line');
+  await fresh.locator(`${popOf('outline')} .picker-search`).fill('SECOND');
+  assert.deepEqual(await pickerRows(fresh, 'outline'), ['function second() {'], 'narrowed by what is typed');
+  await fresh.keyboard.press('Enter');
+  await fresh.waitForSelector(`${popOf('outline')}:not(:popover-open)`, { state: 'attached' });
+  // The second hunk starts at the top of the body. Read off the row after its
+  // header: every header above the scroll position is pinned at the top.
+  const top = await fresh.evaluate(() => {
+    const at = document.getElementById('diff-body').getBoundingClientRect().top;
+    const head = [...document.querySelectorAll('#diff-body .dl.head')][1];
+    return Math.abs(head.nextElementSibling.getBoundingClientRect().top - head.offsetHeight - at);
+  });
+  assert.ok(top < 2, `the hunk is at the top of the body, not ${top}px from it`);
+
+  // Escape shuts it and moves nothing; folded, the bar has no Outline.
+  const scrolled = () => fresh.$eval('#diff-body', (el) => el.scrollTop);
+  const before = await scrolled();
+  await openPicker(fresh, 'outline');
+  await fresh.keyboard.press('Escape');
+  assert.equal(await scrolled(), before);
+  // Alt+, opens it with the caret in its search field, so a hunk is the key,
+  // a word and Enter away.
+  await fresh.keyboard.press('Alt+Comma');
+  await fresh.waitForSelector(`${popOf('outline')}:popover-open`);
+  await fresh.keyboard.type('first');
+  await fresh.keyboard.press('Enter');
+  assert.ok(await scrolled() < 10, 'back at the first hunk');
+  await fresh.click('#diff > header h1');
+  await fresh.waitForSelector('main.diff-off');
+  assert.equal(await fresh.locator('#diff-outline-show').isVisible(), false);
   await fresh.close();
 });
 
@@ -6075,16 +6072,16 @@ test('a hunk\'s header stays at the top of its hunk, and an outline row scrolls 
   assert.deepEqual([now.pinned, now.gap], ['first', 0]);
   assert.ok(now.starts[0] < -500, `the first hunk starts well above: ${now.starts[0]}`);
 
-  const row = async (n) => {
-    await fresh.locator('#diff-outline button').nth(n).click();
+  const row = async (name) => {
+    await openPicker(fresh, 'outline');
+    await fresh.locator(`${popOf('outline')} [role=option]`, { hasText: name }).click();
     return at();
   };
-  await fresh.click('#diff-outline-show');
-  now = await row(2);
-  assert.deepEqual([now.pinned, now.starts[2]], ['third', 0], 'a row forward is its hunk, at the top');
-  now = await row(1);
+  now = await row('third');
+  assert.deepEqual([now.pinned, now.starts[2]], ['third', 0], 'a pick forward is its hunk, at the top');
+  now = await row('second');
   assert.deepEqual([now.pinned, now.starts[1]], ['second', 0], 'and one back');
-  now = await row(0);
+  now = await row('first');
   assert.deepEqual([now.pinned, now.starts[0]], ['first', 0]);
   await fresh.close();
 });
@@ -6162,7 +6159,7 @@ test('a pinned header covers the pane\'s width and the headers before it', { ski
 // A file with no patch returns before the outline is rebuilt, so opening one
 // after a file with several hunks left that file's hunks there to jump to.
 test('a file with no diff does not keep the last file\'s outline', { skip }, async () => {
-  const fresh = await newPage({ init: outlineShown });
+  const fresh = await newPage();
   await fresh.route('**/api/diff', (r) => {
     const { path } = r.request().postDataJSON();
     return r.fulfill({ json: path === 'evil.js'
@@ -6171,68 +6168,14 @@ test('a file with no diff does not keep the last file\'s outline', { skip }, asy
   });
   await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
   await fresh.locator('.file[data-path="evil.js"] .path').click();
-  await fresh.waitForSelector('#diff-outline button');
-  assert.equal(await fresh.locator('#diff-outline button').count(), 2);
-  await fresh.locator('.file[data-path="app.tsx"] .path').click();
+  await fresh.waitForSelector('#diff-outline-show');
+  // Left open, to be shut by the next file: a pick from it would scroll to a
+  // row that is no longer there.
+  assert.deepEqual(await pickerRows(fresh, 'outline'), ['first', 'second']);
+  await fresh.evaluate(() => document.querySelector('.file[data-path="app.tsx"] .path').click());
   await fresh.waitForSelector('#diff-body .empty >> text=No diff to show');
-  assert.equal(await fresh.locator('#diff-outline button').count(), 0);
-  assert.equal(await fresh.textContent('#diff-outline-show'), 'Outline', 'nor its count of them');
-  assert.equal(await fresh.getAttribute('#diff-outline-show', 'aria-label'), null, 'in its label either');
-  await fresh.close();
-});
-
-// Until it is dragged, the outline is one width for every file: it used to be
-// as wide as its longest label, so the diff beside it changed width from one
-// file to the next.
-test('the outline opens at the same width whatever its labels', { skip }, async () => {
-  const fresh = await newPage({ init: outlineShown });
-  const long = 'function aNameLongEnoughToHaveSetTheOutlineWidthOnItsOwn(withSomeArguments, andMore)';
-  await fresh.route('**/api/diff', (r) => {
-    const { path } = r.request().postDataJSON();
-    const [one, two] = path === 'evil.js' ? ['a', 'b'] : [long, long];
-    return r.fulfill({ json: { path, patch: `@@ -1,1 +1,1 @@ ${one}\n-a\n+b\n@@ -9,1 +9,1 @@ ${two}\n-c\n+d` } });
-  });
-  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
-  const width = async (path, label) => {
-    await fresh.locator('.file[data-path="' + path + '"] .path').click();
-    await fresh.waitForSelector(`#diff-outline button >> text=${label}`);
-    return fresh.evaluate(() => ({
-      side: document.getElementById('diff-side').getBoundingClientRect().width,
-      main: document.getElementById('diff-main').getBoundingClientRect().width,
-      em: parseFloat(getComputedStyle(document.getElementById('diff-side')).fontSize),
-    }));
-  };
-  const short = await width('evil.js', 'a');
-  const wide = await width('app.tsx', long.slice(0, 20));
-  assert.equal(short.side, wide.side, 'the same width for short labels and long ones');
-  // Which side of the min() is in force, first: past it, both files would
-  // measure half the pane and pass without the 26.5em in the stylesheet.
-  // 26.5 * 14 is a whole pixel, so the comparison after it can be exact.
-  assert.ok(26.5 * short.em < 0.5 * short.main, `a pane wide enough for 26.5em: ${short.main}px`);
-  assert.equal(short.side, 26.5 * short.em, 'the default in the stylesheet');
-  await fresh.close();
-});
-
-// In a pane too narrow for it, 26.5em would leave the diff 40% of the pane
-// even for one-letter labels, so the outline opens at half the pane instead.
-test('the outline opens at half a narrow pane', { skip }, async () => {
-  const fresh = await newPage({ init: outlineShown });
-  await fresh.setViewportSize({ width: 900, height: 720 });
-  await fresh.route('**/api/diff', (r) => {
-    const { path } = r.request().postDataJSON();
-    return r.fulfill({ json: { path, patch: '@@ -1,1 +1,1 @@ a\n-a\n+b\n@@ -9,1 +9,1 @@ b\n-c\n+d' } });
-  });
-  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
-  await fresh.locator('.file[data-path="evil.js"] .path').click();
-  await fresh.waitForSelector('#diff-outline button >> text=a');
-  const { side, main, em } = await fresh.evaluate(() => ({
-    side: document.getElementById('diff-side').getBoundingClientRect().width,
-    main: document.getElementById('diff-main').getBoundingClientRect().width,
-    em: parseFloat(getComputedStyle(document.getElementById('diff-side')).fontSize),
-  }));
-  assert.ok(0.5 * main < 26.5 * em, `a pane too narrow for 26.5em: ${main}px`);
-  // Layout rounds widths to a fraction of a pixel, which half of one need not be.
-  assert.ok(Math.abs(side - 0.5 * main) < 0.1, `half of ${main}px, not ${side}px`);
+  assert.equal(await fresh.locator('#diff-outline-show').isVisible(), false, 'no Outline for a file with no hunks');
+  assert.equal(await fresh.locator(`${popOf('outline')}:popover-open`).count(), 0, 'and the open list shut');
   await fresh.close();
 });
 

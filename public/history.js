@@ -30,7 +30,7 @@ const NEW_FOR = 3000;
 // already held: nothing is read, so this runs minimised too.
 const LABEL_EVERY = 30_000;
 
-// Open or minimised, kept as the diff's outline is (OUTLINE_KEY in diff.js).
+// Open or minimised, kept browser-wide as the diff's Wrap is (WRAP_KEY in diff.js).
 const SHOWN_KEY = 'prcoder:history';
 let shown = true;
 // Whether there is a history to read at all: /api/whoami's `history`, which

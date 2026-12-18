@@ -327,7 +327,7 @@ turned out to be less a thing to visit after a break than the running account of
 round -- write, `/clear`, review, fix, wrap -- since it is the session seen as only what was typed,
 which the terminal's own scrollback buries. That is read together with Local, what is next, so it
 sits beside the tabs rather than among them, where showing one hid the other; on the right, where a
-list of short rows leaves the pane empty, as the diff's outline sits beside the diff. A column
+list of short rows leaves the pane empty. A column
 across the whole page, opposite the pull request pane, would have taken width from the terminal
 for a list this narrow. The header's ↺ minimises it, and that one control is also the answer to
 "is this wanted now?": open, in a page in view, the file is read every five seconds; minimised,

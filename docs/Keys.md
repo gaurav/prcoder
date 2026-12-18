@@ -92,7 +92,7 @@ cost already accepted.
 | Alt+\ | the queue's Issues tab          |                                |                                   | «                  |
 | Alt+; |                                 |                                |                                   | …                  |
 | Alt+' |                                 |                                |                                   | æ                  |
-| Alt+, |                                 |                                |                                   | ≤                  |
+| Alt+, | the list of the diff's hunks    |                                |                                   | ≤                  |
 | Alt+. | the pull request switcher       |                                |                                   | ≥                  |
 | Alt+/ | this list of shortcuts          |                                |                                   | ÷                  |
 | Alt+↩ |                                 | a new line                     |                                   |                    |

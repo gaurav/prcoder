@@ -41,8 +41,8 @@ pane to get a button.
 ## A choice that acts at once is a `picker`, not a `<select>`
 
 `picker()` in `picker.js` is the PR pane's switcher, its worktree line, the
-milestone viewer's choice of milestone and the PRs tab's milestone chips: a
-button that opens a searchable list, where only Enter or a click in the open
+milestone viewer's choice of milestone, the PRs tab's milestone chips and the
+diff's *Outline*: a button that opens a searchable list, where only Enter or a click in the open
 list picks. A native `<select>` acts on `change`, and a closed one changes on
 a bare arrow (Linux and Windows) or a letter (everywhere), so one whose change
 is a checkout or a write to GitHub does that for a key on its way to the

@@ -71,6 +71,11 @@ function draw(p) {
       h('span', { className: 'picker-text' }, `${r.depth ? '└ ' : ''}${r.text}`),
       r.detail ? h('span', { className: `picker-detail${r.detail.cls ? ` ${r.detail.cls}` : ''}`, ...(r.detail.title ? { title: r.detail.title } : {}) }, r.detail.text) : null);
     el.setAttribute('role', 'option');
+    // An option is named by its content, which runs the text and the detail
+    // together ("Pastdue 3 days ago"): a comma between them, as the button's
+    // name has, unless the row says itself in other words.
+    const name = r.label ?? (r.detail ? `${r.text}, ${r.detail.text}` : null);
+    if (name) el.setAttribute('aria-label', name);
     el.setAttribute('aria-selected', String(r.key === p.at));
     if (r.disabled) el.setAttribute('aria-disabled', 'true');
     if (r.key === opts.current) el.setAttribute('aria-current', 'true');
@@ -235,10 +240,12 @@ export function pickerFace(b, { text, title = null, label, lead = null, leadLabe
  * redraw: the picker itself is kept by `id`, so its open list stays open, and
  * is brought up to `rows` where it is.
  *
- *   rows     `[{ key, text, depth, group, disabled, title, cls, detail, search }]`.
+ *   rows     `[{ key, text, depth, group, disabled, title, cls, detail, search, label }]`.
  *            `key` is a string, and what `current` and a pick go by. `detail`
  *            is `{ text, cls, title }`, said after the text; `search` is
- *            what a row is found by when that is more than its text.
+ *            what a row is found by when that is more than its text; `label`
+ *            what a screen reader hears, when the text and the detail with a
+ *            comma between would not say it.
  *   current  the key of the value the button shows, marked in the list.
  *   scope    what the picker is about -- the pull request, say. A redraw with
  *            another shuts an open list, since a pick there would be about
