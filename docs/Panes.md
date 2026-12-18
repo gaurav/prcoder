@@ -546,7 +546,8 @@ A diff with more than one hunk has an outline: *Outline* in the header, with the
 raised beside it, opens a list of them over the diff, one row per hunk, named by the context git
 puts after the `@@` (the enclosing function, a heading) or by its line where git gave none, and
 followed by the line it starts at and the lines it adds and removes, which tell two hunks in one
-function apart. Type to narrow the list to the hunks whose names have those words, or to the one
+function apart; a screen reader hears the button as `jump to a hunk: Outline, 2 hunks` and a row in words, as
+`first (line 1, +1, −1)`. Type to narrow the list to the hunks whose names have those words, or to the one
 that starts at a line; Enter or a click scrolls the diff to the
 hunk and shuts the list, and Escape shuts it and changes nothing. Alt+, opens it from anywhere, the
 terminal included, and a pick or Escape puts the focus back where it was. It is a list and not a column

@@ -5987,6 +5987,9 @@ test('Outline lists a diff\'s hunks, and a pick scrolls to one', { skip }, async
   await fresh.waitForSelector('#diff-body .dl');
   assert.equal(await fresh.textContent('#diff-outline-show .picker-value'), 'Outline3', 'the number of hunks beside the word');
   assert.match(await fresh.getAttribute('#diff-outline-show', 'title'), /3 hunks/);
+  // The count is in the button's name too: the picker writes that name, and
+  // a screen reader hears it and not the title.
+  assert.equal(await fresh.getByRole('button', { name: 'jump to a hunk: Outline, 3 hunks', exact: true }).count(), 1);
   // The whole pane is the body's: nothing stands beside it.
   const { body, main } = await fresh.evaluate(() => ({
     body: document.getElementById('diff-body').getBoundingClientRect().width,
@@ -5998,6 +6001,10 @@ test('Outline lists a diff\'s hunks, and a pick scrolls to one', { skip }, async
   // After each name, the line it starts at and what it changes; a hunk named
   // by its line does not say the line twice. And a line finds its hunk.
   assert.deepEqual(await fresh.locator(`${popOf('outline')} .picker-detail`).allTextContents(), ['1 +1 −1', '99 +1 −1', '+1 −1']);
+  // Heard in words, and not as "function first() {1 +1 −1".
+  for (const name of ['function first() { (line 1, +1, −1)', 'function second() { (line 99, +1, −1)', 'line 300, +1, −1']) {
+    assert.equal(await fresh.locator(popOf('outline')).getByRole('option', { name, exact: true }).count(), 1, name);
+  }
   await fresh.locator(`${popOf('outline')} .picker-search`).fill('99');
   assert.deepEqual(await pickerRows(fresh, 'outline'), ['function second() {'], 'found by its line');
   await fresh.locator(`${popOf('outline')} .picker-search`).fill('SECOND');

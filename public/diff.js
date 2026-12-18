@@ -229,20 +229,29 @@ const el = (id) => document.getElementById(id);
 // shuts when another file takes the pane. A row ends with the line its hunk
 // starts at and how much it changes, which tell two hunks of one function
 // apart, and is found by that line as well as by its name; the line is left
-// off a hunk already named by it.
+// off a hunk already named by it. A screen reader hears that line as a line,
+// `first (line 1, +1, −1)`, where the bare numbers would leave it guessing.
 function paintOutline(scope, hunks = [], jump = () => {}) {
   const b = picker('outline', {
     button: el('diff-outline-show'), text: 'Outline', label: 'jump to a hunk', scope,
     title: `jump to one of this diff's ${hunks.length} hunks`, placeholder: 'find a hunk',
     rows: hunks.map((k) => {
       const named = k.text !== `line ${k.line}`;
-      const detail = [named ? String(k.line) : null, ...nums(k).map(([, n]) => n)].filter(Boolean).join(' ');
-      return { key: String(k.at), text: k.text, title: k.text, search: `${k.text} ${k.line}`, ...(detail ? { detail: { text: detail } } : {}) };
+      const size = nums(k).map(([, n]) => n);
+      const detail = [named ? String(k.line) : null, ...size].filter(Boolean).join(' ');
+      const words = [`line ${k.line}`, ...size].join(', ');
+      return {
+        key: String(k.at), text: k.text, title: k.text, search: `${k.text} ${k.line}`,
+        label: named ? `${k.text} (${words})` : words, ...(detail ? { detail: { text: detail } } : {}),
+      };
     }),
     onPick: ({ key }) => jump(Number(key)),
   });
   b.hidden = !hunks.length;
   b.querySelector('.picker-value').append(h('span', { id: 'diff-outline-n' }, String(hunks.length)));
+  // picker() names the button from its text alone, and the count is drawn
+  // after that, so the name is written again with the count in words.
+  b.setAttribute('aria-label', `jump to a hunk: Outline, ${hunks.length} hunks`);
 }
 
 // The open diff's hunk headers, as the rows they are, in order: what a row of
