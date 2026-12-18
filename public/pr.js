@@ -903,7 +903,7 @@ const milestoneLine = (pr, { milestones = null, onMilestoneReach } = {}, open, t
 };
 
 // The server serves only public/, so the docs are linked where they live.
-export const WORKTREES_DOC = 'https://github.com/gaurav/prcoder/blob/main/docs/Worktrees.md';
+const WORKTREES_DOC = 'https://github.com/gaurav/prcoder/blob/main/docs/Worktrees.md';
 
 /**
  * The worktree picker's rows, one for each of the repository's working copies

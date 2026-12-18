@@ -246,7 +246,7 @@ function paintOutline(scope, hunks = [], jump = () => {}) {
 }
 
 // The open diff's hunk headers, as the rows they are, in order: what a row of
-// the outline and the hunk keys scroll to. Empty where outline() gives none.
+// the outline scrolls to. Empty where outline() gives none.
 let heads = [];
 // A hunk's header is pinned to the top of the body while its hunk is under it
 // (style.css), and every header above the scroll position is pinned there
@@ -262,24 +262,6 @@ function jumpTo(head) {
 /** Alt+,: open *Outline*'s list with the caret in its search field, while the button is there to open. */
 export const canFindHunk = () => el('diff-outline-show').checkVisibility();
 export const findHunk = () => openPicker('outline');
-/** Whether Alt+= and Alt+- have hunks to step through: a diff with an outline, not folded away. */
-export const canStepHunk = () => heads.length > 0 && el('diff-body').checkVisibility();
-/**
- * Alt+= and Alt+-: scroll to the next hunk, or back to the start of this one
- * and then the one before, stopping at the ends as Alt+J and Alt+K do.
- */
-export function stepHunk(step) {
-  if (!canStepHunk()) return;
-  const top = el('diff-body').getBoundingClientRect().top;
-  // The hunk the top of the body is in: the last that starts at or above it.
-  const here = heads.findLastIndex((head) => hunkTop(head) <= top + 1);
-  const inside = here >= 0 && hunkTop(heads[here]) < top - 1;
-  // Above the first hunk is only the body's padding and a rename's old name, so
-  // a diff just opened is already showing that hunk and forward is the second:
-  // scrolling those few pixels to the first would look like a dead key.
-  const to = heads[step > 0 ? Math.max(here, 0) + 1 : inside ? here : here - 1];
-  if (to) jumpTo(to);
-}
 
 // Wrapping long lines is a preference about the pane, not one file,
 // remembered browser-wide. It is a class on the pane and a CSS rule on

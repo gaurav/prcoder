@@ -553,8 +553,7 @@ const routes = {
    * copy, read from Claude Code's own history file (readHistory) -- never
    * written, and nothing of the pastes. `limit` is how many of the newest,
    * for a caller that wants only those; the page reads the whole listing on
-   * opening, and draws both the column and the Claude pane's last-prompt
-   * notice from it.
+   * opening, and draws the column and its ↺ from it.
    * `have` is the `version` of the listing the caller already holds: when it
    * is still the one, the answer is `unchanged` and carries no prompts, which
    * is what lets the page ask every few seconds while the column is open.

@@ -950,6 +950,8 @@ a { color: var(--accent); }
 .dl { white-space: pre; padding: 0 10px; width: max-content; min-width: 100%; min-height: 1lh; }
 #diff-main { display: flex; flex: 1; min-height: 0; }
 #diff-body { flex: 1; min-width: 0; }
+/* Inside the edge: outside it, the pane would clip it. */
+#diff-body:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 /* Outline is a picker, drawn as one but for three things. It is as wide as its
    word, where the pull request pane's switcher takes its header's spare width;
    it has no vertical padding, which with the border would make the header

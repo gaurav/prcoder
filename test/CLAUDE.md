@@ -14,6 +14,15 @@ in two round trips, the pane and the milestone viewer build new elements on
 every render, and a render between the two reads `''` off a detached element.
 It passes locally and fails in CI.
 
+A move in the queue is followed by a read of the listing, and the page believes
+what it says. So a test of one has to answer that read with the row moved, or
+hold it (`holdRoute`): the fixture's own listing puts the row back, in some runs
+before the assertion and in others after.
+
+Playwright's `selectOption` does not focus the select. Where the focus is what
+the test is about -- a focused select holds back a redraw -- call `focus()`
+first, as a user's click would.
+
 `node:test` is a preference, not a constraint. If it ever gets in the way --
 maintainability, a matcher you keep hand-rolling, watch mode, anything -- the
 owner is fine with switching to a real test framework (stated 2026-09-05).
