@@ -119,8 +119,8 @@ term.open(document.getElementById('term-host'));
 // keys fire from the terminal always -- and the agent never gets ESC [, which
 // a terminal reads as the start of a control sequence -- except on a Mac
 // whose layout types an ASCII symbol with them, as an Italian or Spanish one types [
-// and ], which bindKeys leaves to the agent.
-// docs/Keys.md has every Alt key and what holds it.
+// and ], which bindKeys leaves to the agent. docs/Keys.md has every
+// Alt key and what holds it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. `at` is the
