@@ -85,8 +85,8 @@ cost already accepted.
 | Alt+9 |                                 |                                |                                   | ª                  |
 | Alt+0 |                                 |                                |                                   | º                  |
 | Alt+` |                                 |                                | GNOME: the app's next window      | dead key: `        |
-| Alt+- | previous hunk                   |                                |                                   | –                  |
-| Alt+= | next hunk                       |                                |                                   | ≠                  |
+| Alt+- |                                 |                                |                                   | –                  |
+| Alt+= |                                 |                                |                                   | ≠                  |
 | Alt+[ | the queue's Local tab           |                                |                                   | “                  |
 | Alt+] | the queue's PRs tab             |                                |                                   | ‘                  |
 | Alt+\ | the queue's Issues tab          |                                |                                   | «                  |

@@ -69,8 +69,6 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+X | ticks the open file viewed and opens the next unviewed file, going round to the top past the end; with no file open, opens the first unviewed | a file is open or any file is unviewed |
 | Alt+J | opens the next file in the Files tab's order, or the first with none open        | the pull request has files                       |
 | Alt+K | opens the previous file, or the last with none open                              | the pull request has files                       |
-| Alt+= | scrolls the diff to the next hunk                                                | the open file has more than one hunk and the pane is not folded |
-| Alt+- | scrolls the diff to the start of the hunk it is in, or from there to the previous hunk | the open file has more than one hunk and the pane is not folded |
 | Alt+M | presses **@** in the diff pane                                                   | a file that has one is open                      |
 | Alt+W | presses *Wrap* in the diff pane                                                  | a file is open and the pane is not folded        |
 | Alt+R | types the pull request's URL into the coding agent's prompt, unsent; copies it   | the branch has a pull request                    |
@@ -544,9 +542,7 @@ In such a diff each hunk's `@@` line stays at the top of the pane while its hunk
 so the function being read is still named a screen into it. It stays put when the diff is scrolled
 sideways too, and is always one line, *Wrap* or not: one too long for the pane is cut short with an
 ellipsis, and its tooltip has the whole of it. It is a band tinted blue, with no line above or below
-it, so that a grey line across the column is always the edge of a pane. Alt+= scrolls to the next hunk, and
-Alt+- to the start of the one being read and then to the one before; both stop at the ends, and
-neither needs the outline open.
+it, so that a grey line across the column is always the edge of a pane.
 
 A line longer than the pane runs off its right edge and scrolls sideways, until *Wrap* in the header
 is pressed (it fills in while pressed): then every line but those pinned `@@` ones folds at the pane's edge, and the folded part is indented two characters

@@ -5458,10 +5458,11 @@ test('a diff opens with its outline closed, until Outline is pressed', { skip },
 });
 
 // A screen into a long hunk, its @@ line is still at the top of the pane to
-// say which function this is; and Alt+= and Alt+- step through the hunks with
-// the outline closed, stopping at the ends. Where each hunk starts is read
-// off the row after its header: the header itself is wherever it is pinned.
-test('a hunk\'s header stays at the top of its hunk, and Alt+= and Alt+- step through hunks', { skip }, async () => {
+// say which function this is; and an outline row scrolls to the start of its
+// hunk, back past headers pinned under the current one too. Where each hunk
+// starts is read off the row after its header: the header itself is wherever
+// it is pinned.
+test('a hunk\'s header stays at the top of its hunk, and an outline row scrolls to its start', { skip }, async () => {
   const fresh = await newPage();
   const filler = Array.from({ length: 80 }, (_, i) => ` line ${i}`).join('\n');
   const patch = ['first', 'second', 'third'].map((name, i) => `@@ -${i * 100 + 1},81 +${i * 100 + 1},81 @@ ${name}\n-a\n+b\n${filler}`).join('\n');
@@ -5482,10 +5483,6 @@ test('a hunk\'s header stays at the top of its hunk, and Alt+= and Alt+- step th
       starts: heads.map((h) => Math.round(h.nextElementSibling.getBoundingClientRect().top - h.offsetHeight - body.top)),
     };
   });
-  const press = async (key) => {
-    await fresh.keyboard.press(key);
-    return at();
-  };
 
   // Scrolled a screen into the first hunk, its header is what the top shows.
   await fresh.$eval('#diff-body', (el) => { el.scrollTop = 600; });
@@ -5493,30 +5490,16 @@ test('a hunk\'s header stays at the top of its hunk, and Alt+= and Alt+- step th
   assert.deepEqual([now.pinned, now.gap], ['first', 0]);
   assert.ok(now.starts[0] < -500, `the first hunk starts well above: ${now.starts[0]}`);
 
-  now = await press('Alt+Equal');
-  assert.deepEqual([now.pinned, now.starts[1]], ['second', 0], 'Alt+= is the next hunk, at the top');
-  now = await press('Alt+Equal');
-  assert.deepEqual([now.pinned, now.starts[2]], ['third', 0]);
-  const last = await press('Alt+Equal');
-  assert.deepEqual(last, now, 'and stops on the last');
-
-  // Back: first to the start of the hunk being read, then to the one before.
-  await fresh.$eval('#diff-body', (el) => { el.scrollTop += 300; });
-  now = await press('Alt+Minus');
-  assert.deepEqual([now.pinned, now.starts[2]], ['third', 0], 'Alt+- from inside a hunk is its start');
-  now = await press('Alt+Minus');
-  assert.deepEqual([now.pinned, now.starts[1]], ['second', 0]);
-  now = await press('Alt+Minus');
-  now = await press('Alt+Minus');
-  assert.deepEqual([now.pinned, now.starts[0]], ['first', 0], 'and stops on the first');
-
-  // An outline row jumps the same way, from a later hunk back to an earlier
-  // one whose header is pinned under the current one.
-  await fresh.keyboard.press('Alt+Equal');
-  await fresh.keyboard.press('Alt+Equal');
+  const row = async (n) => {
+    await fresh.locator('#diff-outline button').nth(n).click();
+    return at();
+  };
   await fresh.click('#diff-outline-show');
-  await fresh.locator('#diff-outline button').first().click();
-  now = await at();
+  now = await row(2);
+  assert.deepEqual([now.pinned, now.starts[2]], ['third', 0], 'a row forward is its hunk, at the top');
+  now = await row(1);
+  assert.deepEqual([now.pinned, now.starts[1]], ['second', 0], 'and one back');
+  now = await row(0);
   assert.deepEqual([now.pinned, now.starts[0]], ['first', 0]);
   await fresh.close();
 });
@@ -5548,6 +5531,12 @@ test('a pinned header covers the pane\'s width and the headers before it', { ski
     return [at(4, 8), at(body.clientWidth - 4, 8), at(4, heads[1].offsetHeight + 6)];
   });
   const heights = () => fresh.$$eval('#diff-body .dl.head', (els) => els.map((el) => el.offsetHeight));
+  // Scroll the second hunk's start to the body's top, as its outline row does,
+  // without opening the outline, which would narrow the pane.
+  const toSecond = () => fresh.$eval('#diff-body', (body) => {
+    const head = body.querySelectorAll('.dl.head')[1];
+    body.scrollTop += head.nextElementSibling.getBoundingClientRect().top - head.offsetHeight - body.getBoundingClientRect().top;
+  });
 
   // Unwrapped, at both ends of a sideways scroll longer than the pane.
   for (const end of [false, true]) {
@@ -5558,7 +5547,7 @@ test('a pinned header covers the pane\'s width and the headers before it', { ski
     }, end);
     assert.equal(moved, end, 'scrolled further than the pane is wide');
     assert.deepEqual((await drawn()).slice(0, 2), [0, 0], `the first header is across the pane, ${end ? 'scrolled' : 'not scrolled'} sideways`);
-    await fresh.keyboard.press('Alt+Equal');
+    await toSecond();
     assert.deepEqual(await drawn(), [1, 1, '-a'], 'and the second covers it');
   }
 
@@ -5566,7 +5555,7 @@ test('a pinned header covers the pane\'s width and the headers before it', { ski
   const [first, second] = await heights();
   assert.equal(first, second, 'wrapped, a long header is still one line');
   await fresh.$eval('#diff-body', (el) => { el.scrollTop = 600; });
-  await fresh.keyboard.press('Alt+Equal');
+  await toSecond();
   assert.deepEqual(await drawn(), [1, 1, '-a'], 'and is covered by the second');
   assert.ok((await fresh.getAttribute('#diff-body .dl.head', 'title')).endsWith(long), 'its title has all of it');
 
@@ -5582,32 +5571,6 @@ test('a pinned header covers the pane\'s width and the headers before it', { ski
     return { alpha: ctx.getImageData(0, 0, 1, 1).data[3], boxShadow, borderBottomWidth };
   });
   assert.deepEqual(paint, { alpha: 255, boxShadow: 'none', borderBottomWidth: '0px' });
-  await fresh.close();
-});
-
-// A diff just opened shows its first hunk a few pixels down, under the body's
-// padding and, in a renamed file, the old name. The first Alt+= has to leave
-// that hunk, not scroll those pixels to it.
-test('the first Alt+= in a diff goes to its second hunk', { skip }, async () => {
-  const fresh = await newPage();
-  const filler = Array.from({ length: 80 }, (_, i) => ` line ${i}`).join('\n');
-  const patch = ['first', 'second'].map((name, i) => `@@ -${i * 100 + 1},81 +${i * 100 + 1},81 @@ ${name}\n-a\n+b\n${filler}`).join('\n');
-  await fresh.route('**/api/diff', (r) => {
-    const { path } = r.request().postDataJSON();
-    return r.fulfill({ json: { path, patch, from: path === 'app.tsx' ? 'old.tsx' : undefined } });
-  });
-  await fresh.locator('#pr-head .tab', { hasText: 'Files' }).click();
-  for (const [path, rows] of [['evil.js', 166], ['app.tsx', 167]]) {
-    await fresh.locator(`.file[data-path="${path}"] .path`).click();
-    await fresh.waitForFunction((n) => document.querySelectorAll('#diff-body .dl').length === n, rows);
-    assert.equal(await fresh.$eval('#diff-body', (el) => el.scrollTop), 0, `${path} opens at its top`);
-    await fresh.keyboard.press('Alt+Equal');
-    assert.equal(await fresh.evaluate(() => {
-      const head = document.querySelectorAll('#diff-body .dl.head')[1];
-      const top = document.getElementById('diff-body').getBoundingClientRect().top;
-      return Math.round(head.nextElementSibling.getBoundingClientRect().top - head.offsetHeight - top);
-    }), 0, `${path}: the second hunk is at the top`);
-  }
   await fresh.close();
 });
 

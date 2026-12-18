@@ -6,7 +6,7 @@ import { openPicker } from './picker.js';
 import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
-import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention, canStepHunk, stepHunk } from './diff.js';
+import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
 import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
 import { age, dayLabel, timeLabel } from './items.js';
@@ -112,14 +112,7 @@ term.open(document.getElementById('term-host'));
 // keys fire from the terminal always -- and the agent never gets ESC [, which
 // a terminal reads as the start of a control sequence -- except on a Mac
 // whose layout types an ASCII symbol with them, as an Italian or Spanish one types [
-// and ], which bindKeys leaves to the agent. = and - step through the open
-// diff's hunks, forward and back: = is the right of the pair, as the next hunk
-// is further on. No pair of letters is left, and N and P, the usual pair, are
-// a dead key and Claude Code's model switch; the brackets, which point the
-// way, are the queue's tabs. Option+= and Option+- type ≠ and – on a US Mac,
-// which a prompt can spare, and each is a dead key on fewer layouts than
-// either bracket (Czech and Slovak on both, German and Italian on =). No
-// browser takes Alt with either (zoom is Ctrl), and Claude Code binds neither.
+// and ], which bindKeys leaves to the agent.
 // docs/Keys.md has every Alt key and what holds it.
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
@@ -132,8 +125,6 @@ const KEYS = {
   'Alt+KeyX': { fn: tickAndNext, terminal: () => selectedPath() != null || nextUnviewed(last?.pr?.files, null) != null, label: 'mark the open file viewed and open the next unviewed one' },
   'Alt+KeyJ': { fn: () => stepFile(1), terminal: anyFiles, label: 'open the next file' },
   'Alt+KeyK': { fn: () => stepFile(-1), terminal: anyFiles, label: 'open the previous file' },
-  'Alt+Equal': { fn: () => stepHunk(1), terminal: canStepHunk, label: 'scroll the diff to the next hunk' },
-  'Alt+Minus': { fn: () => stepHunk(-1), terminal: canStepHunk, label: 'scroll the diff to the start of this hunk, then the previous one' },
   'Alt+KeyM': { fn: mentionOpenFile, terminal: () => openMention('') != null, at: '#diff-mention', label: 'mention the open file to the coding agent' },
   'Alt+KeyW': { fn: toggleWrap, terminal: canWrap, at: '#diff-wrap', label: 'wrap long lines in the diff' },
   'Alt+KeyR': { fn: mentionPr, terminal: () => last?.pr?.url != null, label: 'type the pull request\'s URL into the coding agent and copy it' },
