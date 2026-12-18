@@ -99,11 +99,13 @@ export function toast(msg, bad = false) {
 /**
  * A line in the list over the right-hand panes, for something that stays true
  * until you have dealt with it. It stays until it is dismissed, and any number
- * can be up at once.
+ * can be up at once, the newest at the top, where the list is scrolled to: the
+ * list is capped at about four lines, and one added under those was out of
+ * sight until it was scrolled for. So `msg` is about a line, what is true and
+ * then what to do about it; the reasons go in the docs.
  *
- * The box on the left and the ✕ on the right both take the line away. #180
- * asks whether "done, noted" and "go away" are two things; nothing here yet
- * does anything different for one than the other, so they are one.
+ * The box on the left and the ✕ on the right both take the line away, on
+ * purpose: it can be closed from whichever end is nearer.
  *
  * `link` is `{ href, text }` for a link out; the message itself is
  * textContent, since it is often something a server said. `kind` names what
@@ -130,15 +132,25 @@ export function notice(msg, { bad = false, link = null, kind = null, action = nu
   box.onchange = gone;
   line.append(box,
     h('span', { className: 'text' }, msg, link ? ' ' : null, link ? ext(link.href, link.text) : null),
-    action ? btn(action.label, () => { action.run(); gone(); }, { className: 'act' }) : null,
+    // Spread, not a null: append() is the DOM's, not h(), and writes "null".
+    ...(action ? [btn(action.label, () => { action.run(); gone(); }, { className: 'act' })] : []),
     btn('✕', gone, { title: 'dismiss this notice', ariaLabel: 'dismiss this notice' }));
-  document.getElementById('notices').append(line);
+  const list = document.getElementById('notices');
+  list.prepend(line);
+  list.scrollTop = 0;
   if (held) line.querySelector(held).focus();
   return line;
 }
 export const dismissNotice = (kind) => {
   for (const line of document.querySelectorAll('#notices > li')) if (line.dataset.kind === kind) drop(line);
 };
+
+/**
+ * A path as a POSIX shell reads it back: as it stands when it is plain, and
+ * single-quoted otherwise, so a command the page offers to copy runs in a
+ * directory with a space, a quote or a `;` in its name.
+ */
+export const shellWord = (s) => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
 
 /**
  * Takes a notice's line away without taking the keyboard's focus with it. A
@@ -188,6 +200,49 @@ export const pref = (key) => { try { return localStorage.getItem(key); } catch {
 export const setPref = (key, value) => {
   try { localStorage.setItem(key, value); } catch { /* this session only */ }
 };
+
+/**
+ * A press under way in a list whose rows a poll or a read replaces. A button
+ * replaced between the press and the release gets no click, so it looks dead
+ * the first time: the list holds its redraw while `held()`, and draws what it
+ * owes in `over`, which runs in the task after the release, so after its click.
+ * `watch` takes the list's element, and `end` is for a press that became a
+ * drag, since not every browser sends its pointercancel.
+ *
+ * A native menu can take the release, and a press that never ended would hold
+ * the list until the next one. So the right button is no press, which loses
+ * nothing, as it clicks nothing; a context menu ends one, for Ctrl+click on a
+ * Mac; and so does the pointer moving with no button down, for a menu this
+ * does not know of, such as a select's. The middle button is a press: it opens
+ * a row's link in a new tab, and a link replaced under it opens nothing.
+ *
+ * That task mostly comes before the toggle event of a fold the click opened or
+ * shut, which is what records it (fold), and the list would be drawn with the
+ * fold as it was. So the folds are recorded first, as they are on the page
+ * (settle), rather than by waiting for an event the browser sends when it likes.
+ */
+export function presses(over) {
+  let down = false;
+  return {
+    held: () => down,
+    end: () => { down = false; },
+    watch(el) {
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) return;
+        down = true;
+        const done = new AbortController();
+        const end = () => { done.abort(); down = false; setTimeout(() => { settle(el); over(); }); };
+        const on = (type, fn) => window.addEventListener(type, fn, { capture: true, signal: done.signal });
+        for (const type of ['pointerup', 'pointercancel', 'contextmenu']) on(type, end);
+        on('pointermove', (m) => { if (!m.buttons) end(); });
+      });
+      return el;
+    },
+  };
+}
+
+/** Has every fold under `el` record whether it is open, ahead of its own toggle event. */
+const settle = (el) => { for (const d of el.querySelectorAll('details.fold')) d.dispatchEvent(new Event('toggle')); };
 
 /**
  * A row's ways out, at its end and on hover: every row of the queue pane
@@ -289,7 +344,8 @@ export const kept = (set, key, holds) => ({
 /**
  * A <details> fold with a heading and an optional progress pie, the shape both
  * the file groups and the description's sections take. `onToggle` fires for a
- * click and for the initial `open`, so it has to be idempotent.
+ * click, for the initial `open`, and as a press in a watched list ends
+ * (presses), so it has to be idempotent.
  */
 export function fold({ className, dataset, title, progress, open, onToggle }, children) {
   const d = h('details', { className: `fold ${className}`, open, dataset },

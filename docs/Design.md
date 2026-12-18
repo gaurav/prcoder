@@ -126,6 +126,15 @@ the title is the long part and the group has said it; an undated milestone's chi
 in both, since a bare `move` did not say what the chip was. An issue's row keeps its select: it
 opens anyway, to the body, and has room for both.
 
+A move leaves the list where it is, on the next row, and does not go to the row in its new group.
+It went there once, to show the move had worked, but a move is mostly one of a run -- working down
+the pull requests on no milestone, or what will not make a release -- and each one ended in another
+group, to be found again from. A toast says where the row went instead. What that costs is that a
+wrong pick is out of sight, usually in a folded group, which is what an undo would be for
+([#241](https://github.com/gaurav/prcoder/issues/241)). The row goes when GitHub has the write:
+not on the pick, since a refusal would have to bring it back, and not when the listing has been
+read again, which is seconds later and tells the page nothing about the move it does not know.
+
 ## One milestone, in the order to work it
 
 The pull request pane's milestone viewer ([Panes.md](Panes.md#the-milestone-viewer)) is one
@@ -328,7 +337,9 @@ column nobody is looking at. The read can be that frequent because one that find
 back: the page says which listing it holds (`have`) and is
 told `unchanged`. The button itself says the last slash command, its age and the prompts since,
 rather than a count of the day's prompts: the stages of a round are mostly commands, so the last
-one is most of the answer to "where was I?", and it is there with the column minimised.
+one is most of the answer to "where was I?", and it is there with the column minimised. So nothing
+else says the last prompt when the agent connects: a notice with it would repeat the column's top
+row, or the ↺'s hover, and have to be dismissed.
 
 **The pane shows what is checked out.** The pull request pane only ever shows a pull request of
 the branch the working copy is on, and changes when the branch does: the switcher, `prcoder

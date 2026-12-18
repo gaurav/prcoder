@@ -12,7 +12,7 @@
 // Imported by queue.js, which test/queue-pane.test.js loads in Node, so
 // nothing at module scope touches the DOM (public/CLAUDE.md).
 
-import { h, btn, api, toast, notice, kept, fold, actions, pref, setPref } from './ui.js';
+import { h, presses, btn, api, toast, notice, kept, fold, actions, pref, setPref } from './ui.js';
 import { byDay, dayLabel, timeLabel, commandOf, hasPaste, historyMatches, age, historyStage, shortAge } from './items.js';
 
 // How often the file is read again while the column is open and the page is
@@ -197,13 +197,17 @@ const seen = new Set();
 // Rows opened past the three-line clamp.
 const opened = new Set();
 
+// A press on a row holds the redraw a read brings until it is let go.
+let owed = false;
+const press = presses(() => { if (owed) { owed = false; paintHistory(); } });
+
 const now = () => Date.now();
 const keyOf = (p) => `${p.session}:${p.at}`;
 
 const matching = () => (listing?.prompts ?? []).filter((p) => historyMatches(p, query));
 
 /**
- * Read the history: once, unless `force` (the timer, ⟳, lastPrompt). A read
+ * Read the history: once, unless `force` (the timer, ⟳, historyStale). A read
  * already out is shared; the read after an Enter is the one that cannot share
  * it, and asks for another instead (historyStale). The listing held goes back as `have`, and an
  * answer of `unchanged` keeps it, so the rows on screen -- a selection in
@@ -243,7 +247,7 @@ export function loadHistory(force = false) {
     if (!listing) toast(`Could not read the prompt history: ${e.message}`, true);
   }).finally(() => {
     loading = null;
-    if (same) paintRead(); else paintHistory();
+    if (same) paintRead(); else if (press.held()) owed = true; else paintHistory();
     if (!again) return;
     again = false;
     loadHistory(true);
@@ -258,26 +262,6 @@ function flashToggle() {
   t.classList.remove('flash');
   void t.offsetWidth;
   t.classList.add('flash');
-}
-
-// Slash commands that end, leave or wipe a session rather than ask for work:
-// the newest prompt is very often the /exit that ended the session, and
-// "Last prompt: /exit" says nothing about what you were doing.
-const LEAVING = new Set(['/exit', '/quit', '/clear', '/resume']);
-
-/**
- * The prompt for the notice the Claude pane puts up when the agent connects
- * (lastPromptNotice in app.js): the newest sent from the working copy itself,
- * where this pane's agent runs -- not a worktree under data/, whose sessions
- * are another pull request's -- that is not one of the commands above. After
- * a read, forced, since after Start in the exit bar it is the prompt the
- * session died on that is wanted, and loadHistory(true) joins a read already
- * out -- on opening the page, setHistoryOn's. Null with nothing sent, or
- * nothing readable.
- */
-export async function lastPrompt() {
-  await loadHistory(true);
-  return listing?.prompts?.find((p) => p.where === '' && !LEAVING.has(commandOf(p.text))) ?? null;
 }
 
 /**
@@ -306,7 +290,31 @@ export function historyStale() {
  */
 export function paintHistory() {
   paintToggle();
-  document.querySelector('#queue-history .history-groups')?.replaceChildren(...historyGroups());
+  const groups = document.querySelector('#queue-history .history-groups');
+  if (!groups) return;
+  const focused = document.activeElement;
+  const inside = groups.contains(focused);
+  const row = inside && focused.closest('.item.history');
+  const day = inside && focused.closest('details.day');
+  const action = row ? [...row.querySelectorAll('.actions button')].indexOf(focused) : -1;
+  groups.replaceChildren(...historyGroups());
+  if (!inside) return;
+
+  // A refresh rebuilds the rows, but a keyboard user is still on the same prompt and action.
+  // Without preventScroll, each read that brings a prompt would scroll the column back to
+  // the focused row: a click leaves focus on its button, so someone who clicked ↓ and then
+  // scrolled away with the wheel would be pulled back every five seconds.
+  const keep = { preventScroll: true };
+  const nextRow = row && [...groups.querySelectorAll('.item.history')]
+    .find((item) => item.dataset.promptKey === row.dataset.promptKey);
+  const nextDay = day && [...groups.querySelectorAll('details.day')]
+    .find((item) => item.dataset.group === day.dataset.group);
+  if (nextRow && action >= 0) {
+    const button = nextRow.querySelectorAll('.actions button')[action];
+    button?.focus(keep);
+    if (document.activeElement === button) return;
+  }
+  (nextDay?.querySelector('summary') ?? column().querySelector('.history-reload'))?.focus(keep);
 }
 
 // When the file was read, and that a read is out: the line under the days,
@@ -332,7 +340,7 @@ export function historyList() {
   const reload = btn('⟳', () => loadHistory(true), { className: 'history-reload', title: 'read the prompt history again', ariaLabel: 'read the prompt history again' });
   return h('div', { className: 'history-pane' },
     h('div', { className: 'pull-controls' }, search, reload),
-    h('div', { className: 'history-groups' }, ...historyGroups()));
+    press.watch(h('div', { className: 'history-groups' }, ...historyGroups())));
 }
 
 function historyGroups() {
@@ -405,7 +413,7 @@ function row(p) {
     command ? h('span', { className: 'cmd' }, command) : null, rest);
   const until = fresh.get(key) ?? 0;
   const isNew = now() < until;
-  const li = h('li', { className: `item history${command ? ' command' : ''}${opened.has(key) ? ' open' : ''}${isNew ? ' new' : ''}` },
+  const li = h('li', { className: `item history${command ? ' command' : ''}${opened.has(key) ? ' open' : ''}${isNew ? ' new' : ''}`, dataset: { promptKey: key } },
     h('span', { className: 'when', title: new Date(p.at).toLocaleString('en', { dateStyle: 'full', timeStyle: 'short' }) }, timeLabel(p.at)),
     text,
     actions(
@@ -430,8 +438,8 @@ function row(p) {
 // have said: a notice, since it is about the prompt now waiting in the
 // terminal or the queue, until it is dealt with. One line however many rows
 // it is said for.
-const pasteMissing = (done) => notice(`${done}, but that prompt held a paste and the history keeps only its placeholder: `
-  + 'paste the text again in its place before sending.', { kind: 'paste-missing' });
+const pasteMissing = (done) => notice(`${done} without its pasted text: paste it over the placeholder before sending.`,
+  { kind: 'paste-missing' });
 
 // As the diff header's ⧉ (app.js): a ✓ for a moment to say it went, and a
 // toast when the browser refused the clipboard.

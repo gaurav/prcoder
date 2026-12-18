@@ -1,15 +1,14 @@
 import { Terminal } from '/vendor/xterm.mjs';
 import { FitAddon } from '/vendor/addon-fit.mjs';
 import { WebLinksAddon } from '/vendor/addon-web-links.mjs';
-import { renderPr, renderNoPr, renderHeader, pageTitle, prRepo, WORKTREES_DOC } from './pr.js';
+import { renderPr, renderNoPr, renderHeader, pageTitle, prRepo } from './pr.js';
 import { openPicker } from './picker.js';
 import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
-import { h, api, toast, notice, dismissNotice, pref, setPref, debug, QUIT_CODE } from './ui.js';
+import { h, api, toast, notice, dismissNotice, shellWord, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
 import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
-import { historyStale, lastPrompt, setHistoryOn, showHistory, historyThere } from './history.js';
-import { age, dayLabel, timeLabel } from './items.js';
+import { historyStale, setHistoryOn, showHistory, historyThere } from './history.js';
 import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping, mac } from './keys.js';
 import { fold, folded, canFold } from './folds.js';
@@ -65,7 +64,7 @@ term.open(document.getElementById('term-host'));
 // letters there (F E V S B T H) are avoided where there is a choice, and so
 // are the Option+letter dead keys of a US Mac keyboard (E I N U `), which
 // would leave a composition pending, and the keys Claude Code binds in its
-// prompt (Alt+B D F O P T W Y, Alt+Enter, and Alt+Up/Down in its /diff panel;
+// prompt (Alt+B D F O P T W Y, W taken all the same, Alt+Enter, and Alt+Up/Down in its /diff panel;
 // docs/Keys.md has the whole map, and test/keys.test.js holds the table to it).
 // W for wrap: the owner chose it over VS Code's Alt+Z, before Claude Code
 // bound Alt+W to its workflow keyword, which the agent now loses while a file
@@ -78,12 +77,20 @@ term.open(document.getElementById('term-host'));
 // browser and in Claude Code, no dead key, and "cross it off". J and K step
 // through the files as vim does, rather than Alt+Up and Alt+Down, which
 // Claude Code's /diff panel scrolls with and which open a focused <select> in
-// Firefox. G folds the coding agent pane. It fires from the terminal while
-// the pane can fold at all, which is always, so the agent never gets it, and
-// the letter is chosen for what Option+letter types on a Mac: G and R give ©
+// Firefox. G goes to the coding agent (goTo). It fires from the terminal
+// always, so the agent never gets it, and the letter is chosen for what Option+letter types on a Mac: G and R give ©
 // and ®, which nobody types into a prompt, where every other free letter
 // types one somebody does -- C ç, A å and Polish ą, Q œ, L ¬ and German @, Z
-// Ω and Polish ż. G over R for "go to the agent", which unfolding does. R
+// Ω and Polish ż. G over R for "go to the agent". = (the key + is on, as in a
+// diff's added line) goes to the diff the same way. Not the diff's own
+// letters: D is Claude Code's delete-next-word and the address bar on Linux
+// and Windows, which a keydown's preventDefault is not expected to hold back,
+// so the key would take the focus out of the page from there; F is Claude
+// Code's word forward and Chrome's menu; I is a dead key. Alt+= is free in
+// every browser and in Claude Code, and a US Mac types ≠ with it. Its cost is
+// the Mac layouts where Option and that key start an accent (German, Swiss,
+// Czech, Slovak, Italian and six others, from tools/option-layer.swift), as
+// G's is on Dvorak and the Sámi layouts. R
 // types the pull request's URL and copies it: the owner asked for P, Claude
 // Code's model switch, then U, a dead key, and took R, whose ® nobody types
 // into a prompt either. Period opens the switcher with the caret in its
@@ -117,7 +124,8 @@ term.open(document.getElementById('term-host'));
 //
 // Each binding's `label` is its row on the shortcut sheet (Alt+/ below), which
 // is built from this table and so can only list keys the page has. `at` is the
-// control it presses, which shows the key while Alt is held (keys.js). The
+// control it presses, or for = and G the ▼ of the pane it goes to, which shows
+// the key while Alt is held (keys.js). The
 // order here is the sheet's order: the review loop first, then the rest.
 const switcher = document.getElementById('pr-switch');
 const KEYS = {
@@ -133,7 +141,8 @@ const KEYS = {
   'Alt+BracketRight': { fn: () => showQueueTab('pulls'), terminal: () => true, at: '#queue-body .tab[data-tab="pulls"]', label: 'switch the queue to the PRs tab' },
   'Alt+Backslash': { fn: () => showQueueTab('issues'), terminal: () => true, at: '#queue-body .tab[data-tab="issues"]', label: 'switch the queue to the Issues tab' },
   'Alt+Period': { fn: findPr, terminal: () => !switcher.hidden, at: '#pr-switch', label: 'find a pull request by number or title, and switch to it' },
-  'Alt+KeyG': { fn: toggleTerm, terminal: () => canFold('term'), at: '#term-fold', label: 'fold or unfold the coding agent pane' },
+  'Alt+Equal': { fn: () => goTo('diff'), terminal: canGoToDiff, at: '#diff-fold', label: 'go to the open diff; pressed there, fold the coding agent or bring it back' },
+  'Alt+KeyG': { fn: () => goTo('term'), terminal: () => true, at: '#term-fold', label: 'go to the coding agent; pressed there, fold the diff or bring it back' },
   'Alt+Slash': { fn: toggleKeys, terminal: () => true, modal: true, label: 'show these shortcuts' },
 };
 bindKeys(KEYS, term);
@@ -169,15 +178,47 @@ function bigQueue() {
   if (canFold('term')) foldAndStore('term', true);
 }
 
+/**
+ * Alt+G and Alt+=: go to `pane`, the coding agent or the diff, unfolding it and
+ * putting the focus in it. Pressed with the focus there already, it folds the
+ * other pane to give this one the room, or brings the other back. It never folds the pane it names: a key pressed to
+ * reach a pane must not be the one that hides it, as a toggle of the pane's own
+ * fold would whenever the pane was open.
+ *
+ * The same key again within AGAIN_MS never brings the other pane back, so two
+ * quick presses end with this pane enlarged wherever they started, as a queue
+ * tab's do for the queue. Without that, two from inside the pane would fold
+ * the other and unfold it again.
+ */
+const PANE_BODY = { term: '#term-host', diff: '#diff-main' };
+function canGoToDiff() { return selectedPath() != null && canFold('diff'); }
+let lastGo = { pane: null, at: -Infinity };
+function goTo(pane) {
+  if (pane === 'diff' && !canGoToDiff()) return;
+  const other = pane === 'diff' ? 'term' : 'diff';
+  const at = performance.now();
+  const again = lastGo.pane === pane && at - lastGo.at < AGAIN_MS;
+  lastGo = { pane, at };
+  const there = !folded(pane) && document.querySelector(PANE_BODY[pane]).contains(document.activeElement);
+  if (!there) {
+    if (folded(pane)) setFold(pane, false);
+    if (pane === 'term') term.focus();
+    else document.getElementById('diff-body').focus();   // what scrolls, so the arrows do
+    return;
+  }
+  if (!(other === 'diff' ? canGoToDiff() : canFold('term'))) return;   // nothing to take the room from
+  // foldAndStore and not setFold, which would send the focus to the terminal
+  // it brings back. Neither of settleFolds's rules can apply: this pane is open.
+  if (!folded(other)) foldAndStore(other, true);
+  else if (!again) foldAndStore(other, false);
+}
+
 const PTY_SEEN = 'prcoder:pty';
 // The server serves only public/, so the docs are linked where they live.
 const PORTS_DOC = 'https://github.com/gaurav/prcoder/blob/main/docs/Ports.md#finding-it-again';
 // Replaced, not reopened, by the exit panel's "Start coding agent": one
 // socket is one PTY.
 let ws;
-// Lines sent to the agent so far, for the last-prompt notice to tell whether
-// one went while it was reading (lastPromptNotice).
-let sends = 0;
 // `WebSocket.OPEN` is read off the global constructor, so a Playwright init
 // script that wraps `window.WebSocket` without copying its four state statics
 // makes it undefined. Every send then returns false, and the page silently
@@ -187,13 +228,10 @@ const send = (msg) => {
   ws.send(JSON.stringify(msg));
   // A line sent is the start of a turn -- Enter in the terminal, or an item
   // sent from the queue, which appends its own. See the tab icon below. It is
-  // also a prompt the History column does not have yet, and the end of what the
-  // last-prompt notice was for.
+  // also a prompt the History column does not have yet.
   if (msg.type === 'input' && msg.data.endsWith('\r')) {
     turn(true);
     historyStale();
-    sends++;
-    dismissLastPrompt();
   }
   return true;
 };
@@ -324,18 +362,16 @@ function connect(query = '') {
         // a tab you navigated away from and a duplicated tab, which copies
         // sessionStorage (and whose original is still running). Firefox's
         // restore can't be driven to see which type it reports, so none of them
-        // is ruled out: they share a notice that names the other causes rather
-        // than claiming the browser did it.
+        // is ruled out: they share a notice that says it was you or the browser
+        // rather than claiming the browser did it.
         const nav = performance.getEntriesByType('navigation')[0]?.type;
         const unloaders = { href: PORTS_DOC, text: 'Keep tab unloaders off prcoder' };
         if (document.wasDiscarded) {
-          notice('The browser unloaded this tab, and the coding agent\'s session went with it. '
-            + '/resume picks it back up, or start prcoder with -- --continue.', { link: unloaders, kind: 'reloaded' });
+          notice('The browser unloaded this tab, which ended the coding agent\'s session: /resume picks it back up.',
+            { link: unloaders, kind: 'reloaded' });
         } else if (nav && nav !== 'reload') {
-          notice('This page was loaded again, so the coding agent started a new session here. If you '
-            + 'didn\'t come back to it or duplicate it yourself, the browser unloaded the tab. '
-            + '/resume picks the old session back up, or start prcoder with -- --continue.',
-          { link: unloaders, kind: 'reloaded' });
+          notice('This page was loaded again, by you or by the browser, so the coding agent has a new session: '
+            + '/resume picks the old one back up.', { link: unloaders, kind: 'reloaded' });
         } else {
           toast('Claude was restarted — this tab\'s previous session ended when it disconnected. '
             + '/resume picks it back up, or start prcoder with -- --continue.');
@@ -343,7 +379,6 @@ function connect(query = '') {
       }
       sessionStorage.setItem(PTY_SEEN, '1');
     } catch { /* private mode: no memory, so no claim about a previous session */ }
-    lastPromptNotice();
   };
   // 1008 is the server refusing before the spawn (sameOrigin, sessionArgs), so
   // no agent ever ran: say why, since after a start-again with a model it would
@@ -404,10 +439,7 @@ const exitForm = document.getElementById('term-exit');
 // from the bar, and a reply landing late must not take it back. An effort the
 // select has no option for (`--effort extreme`) gets one: setting a select to
 // a value it lacks blanks it, which shows "as started" rather than the value.
-// Kept, not only awaited: the last-prompt notice asks it whether there is a
-// history to read at all.
-const whoami = api('/api/whoami', undefined, 'GET');
-whoami.then(({ started, version, history }) => {
+api('/api/whoami', undefined, 'GET').then(({ started, version, history }) => {
   document.getElementById('menu-version').textContent = version ? `prcoder ${version}` : '';
   setHistoryOn(history);
   const { model, effort } = exitForm.elements;
@@ -423,32 +455,6 @@ exitForm.onsubmit = (e) => {
   connect(new URLSearchParams(new FormData(exitForm)).toString());
 };
 
-// The last prompt sent from this working copy, when the agent connects: on
-// opening the page after a break, what you were doing; after Start in the
-// exit bar, the prompt the session died on. Text only: the History column's
-// rows have ▶ to type one back in, and a button here was the one thing on
-// the page that typed text the user could not see whole. A notice, since it
-// waits to be read; the next Enter in the terminal takes it down
-// (dismissLastPrompt), since by then it has been. From the History column's own
-// listing (lastPrompt), not a read of its own. It goes up beside whatever
-// ws.onopen said about the reconnect -- a reload's toast, or the notice a
-// restored or duplicated tab gets -- which it used to give way to when the two
-// shared the toast's slot. Not after a line has been sent while it read: that
-// Enter came before there was a notice to take down, and the notice would go
-// up over the session you had already moved on with, until the next one.
-async function lastPromptNotice() {
-  const before = sends;
-  let on;
-  try { ({ history: on } = await whoami); } catch { return; }
-  if (!on) return;
-  const p = await lastPrompt();
-  if (!p || sends !== before) return;
-  const text = p.text.replace(/\s+/g, ' ').trim();
-  const cut = text.length > 140 ? `${text.slice(0, 139)}…` : text;
-  const when = `${age(new Date(p.at).toISOString())} (${dayLabel(p.at)} ${timeLabel(p.at)})`;
-  notice(`Last prompt, ${when}: ${cut}`, { kind: 'last-prompt' });
-}
-const dismissLastPrompt = () => dismissNotice('last-prompt');
 // prcoder is gone, and with it everything on the page: the pull request pane,
 // the queue and the terminal all talk to the server, so none of it works and
 // none of it should look as if it might. One modal over the window says so,
@@ -710,7 +716,7 @@ window.addEventListener('mouseup', (e) => {
   press = null;
   if (was === 'agent' && (agentPress.dragged || e.detail >= 2)) agentSelected();
   if (was !== 'xterm' || !term.hasSelection()) return;
-  copyOrOffer(term.getSelection(), 'The browser refused the clipboard, so the selection was not copied.');
+  copyOrOffer(term.getSelection(), 'The browser refused to copy your selection', LONG_DRAG);
 });
 
 // A copy from the pane the browser refuses leaves the clipboard holding
@@ -724,11 +730,15 @@ window.addEventListener('mouseup', (e) => {
 // whether the write is the page's own on mouseup or the agent's OSC 52 just
 // after. `node tools/clipboard-probe.mjs` measures it. A copy that does go
 // takes down a notice an earlier one left, which offers text that is no
-// longer the latest.
-function copyOrOffer(text, refused) {
+// longer the latest. `refused` is the notice without its full stop, and `why`
+// a likely reason to add to it. The long drag is only ever "often": a refusal
+// does not say why, and a double-click, a page out of focus or a denied
+// permission gets the same one. The notice's own Copy button passes no `why`,
+// since its click was no drag.
+const LONG_DRAG = ', often because the drag took more than five seconds';
+function copyOrOffer(text, refused, why = '') {
   navigator.clipboard.writeText(text).then(() => dismissNotice('clipboard'), () => notice(
-    `${refused} Browsers refuse after a drag that took more than five seconds; Copy puts it there now.`,
-    { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } }));
+    `${refused}${why}.`, { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } }));
 }
 
 // OSC 52, the agent asking the terminal to put text on the clipboard: Claude
@@ -767,13 +777,14 @@ term.parser.registerOscHandler(52, (data) => {
     agentCopies = 0;
     const start = text.replace(/\s+/g, ' ').trim();
     const shown = start.length > 60 ? `${start.slice(0, 60)}…` : start;
-    const refused = 'The browser refused the coding agent\'s copy.';
-    notice(`The coding agent's copy came ${(since / 1000).toFixed(1)}s after the drag, too late to take on its own, so it `
-      + `is on the clipboard only if the agent's own machine copied it: “${shown}”`,
-    { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } });
+    // With what it says, as this notice has: the button takes this line away
+    // before the browser answers, and nothing else on the page says it.
+    const refused = `The browser refused the coding agent's copy: “${shown}”`;
+    notice(`The coding agent's copy came ${(since / 1000).toFixed(1)}s after the drag, too late to take on its own: “${shown}”`,
+      { bad: true, kind: 'clipboard', action: { label: 'Copy', run: () => copyOrOffer(text, refused) } });
     return true;
   }
-  copyOrOffer(text, 'The browser refused the coding agent\'s copy, so it is on the clipboard only if the agent\'s own machine copied it.');
+  copyOrOffer(text, 'The browser refused the coding agent\'s copy', LONG_DRAG);
   return true;
 });
 
@@ -1077,22 +1088,22 @@ function pickWorktree(where) {
   const w = worktrees?.find((x) => x.path === where);
   if (!w) return;
   const on = w.branch ? ` (on ${w.branch})` : '';
-  // With its tabs counted (a prcoder from before `whoami` said has none),
-  // the notice can say which: no tab open is the one case where the link is
-  // the way back in rather than a second session.
-  if (w.url && w.tabs === 0) {
-    notice(`${w.name}${on} has a prcoder running with no tab open: this link opens one, `
-      + 'and starts a coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
-  } else if (w.url) {
-    const open = w.tabs ? `, with ${w.tabs} tab${w.tabs > 1 ? 's' : ''} open` : '';
-    notice(`${w.name}${on} has a prcoder running${open}. If a tab is already open on it, use that one: `
-      + 'a second tab starts a second coding agent there.', { link: { href: w.url, text: w.url }, kind: 'worktree' });
+  // Its tabs are said when they were counted (a prcoder from before `whoami`
+  // said has none): no tab open is the one case where the link is the way back
+  // in rather than a second session.
+  if (w.url) {
+    const open = w.tabs == null ? '' : `, with ${w.tabs || 'no'} tab${w.tabs === 1 ? '' : 's'} open`;
+    notice(`${w.name}${on} has a prcoder running${open}. A new tab starts a new coding agent there:`,
+      { link: { href: w.url, text: w.url }, kind: 'worktree' });
   } else if (w.prunable) {
-    notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it, `
-      + 'and its branch can be checked out again.', { kind: 'worktree' });
+    notice(`${w.name}${on} is still listed by git, but its directory is gone: \`git worktree prune\` forgets it.`, { kind: 'worktree' });
   } else {
-    notice(`No prcoder is running in ${w.name}${on}. To start one, in a terminal: cd ${w.path} && prcoder`,
-      { link: { href: WORKTREES_DOC, text: 'About worktrees' }, kind: 'worktree' });
+    const command = `cd ${shellWord(w.path)} && prcoder`;
+    // The refusal says the command, not just that it was refused: a notice's
+    // button takes its line away before the browser answers, and a browser
+    // that refuses every copy leaves selecting it by hand as the only way.
+    notice(`No prcoder is running in ${w.name}${on}. To start one, in a terminal: ${command}`,
+      { kind: 'worktree', action: { label: 'Copy', run: () => copyOrOffer(command, `The browser refused to copy \`${command}\``) } });
   }
 }
 // The milestone viewer (milestoneView in milestone.js), which the head's
@@ -1283,9 +1294,16 @@ async function writeViewed(path, viewed) {
 const openFile = (f) => { fold('diff', false); return openDiff(f, markViewed); };
 // Closing unfolds the diff (closeDiff says why), and can leave the terminal and
 // the queue folded with nothing between them; settleFolds brings one back.
+// A close with the focus in the diff -- its ✕, or a poll that finds the file
+// gone while it is being read after Alt+= -- would drop the focus on <body>, so
+// it goes to the terminal, unfolded if Alt+= had folded it for the diff's room.
 function closeFile() {
+  const reading = document.getElementById('diff').contains(document.activeElement);
   closeDiff();
   settleFolds(null);
+  if (!reading) return;
+  if (folded('term')) foldAndStore('term', false);
+  term.focus();
 }
 document.getElementById('diff-close').onclick = closeFile;
 const fileHandlers = {
@@ -1338,10 +1356,6 @@ async function tickAndNext() {
   } finally {
     ticking = false;
   }
-}
-/** Alt+G: the coding agent pane's ▼. Unfolding puts the focus in the terminal, as a click does (setFold). */
-function toggleTerm() {
-  if (canFold('term')) setFold('term', !folded('term'));
 }
 
 // What the pull request pane was last drawn from. A poll that finds nothing new
@@ -1508,8 +1522,8 @@ async function switchPr(url) {
     // nothing tells it: prcoder has no channel into the session that isn't a
     // typed user turn (issue #21). So this is addressed to you, not to Claude,
     // and it is a notice because it stays true until you have said something.
-    notice(`Switched to ${status.branch}${status.pr ? ` (#${status.pr.number})` : ''}. Claude still has the old`
-      + " branch's files in mind — tell it to re-read anything it had open.", { kind: 'switched' });
+    notice(`Switched to ${status.branch}${status.pr ? ` (#${status.pr.number})` : ''}. Clear the coding agent, `
+      + 'or tell it to re-read any files it had open.', { kind: 'switched' });
   } catch (e) {
     debug('switch failed:', e.message);
     toast(e.message, true);
@@ -1535,7 +1549,7 @@ async function createPr(btn) {
   try {
     const { url, pushed, base } = await api('/api/pr/create');
     if (win) win.location = url;
-    else notice('Popup blocked — the compare page is at', { bad: true, link: { href: url, text: url }, kind: 'popup' });
+    else notice('Popup blocked. The compare page:', { bad: true, link: { href: url, text: url }, kind: 'popup' });
     // The base is said when it is not the default branch, which is what a
     // compare page used to be against and what a reader expects of one.
     const said = [pushed && 'Pushed this branch to origin first.',

@@ -54,7 +54,7 @@ cost already accepted.
 | Alt+D |                                 | delete the next word           | the address bar                   | ∂                  |
 | Alt+E |                                 |                                | Firefox's Edit menu, Chrome's menu | dead key: ´       |
 | Alt+F |                                 | word forward                   | Firefox's File menu, Chrome's menu | ƒ                 |
-| Alt+G | fold the coding agent pane      |                                |                                   | ©                  |
+| Alt+G | go to the coding agent          |                                |                                   | ©                  |
 | Alt+H | the History column              |                                | Firefox's Help menu               | ˙                  |
 | Alt+I |                                 |                                |                                   | dead key: ˆ        |
 | Alt+J | next file                       |                                |                                   | ∆                  |
@@ -86,7 +86,7 @@ cost already accepted.
 | Alt+0 |                                 |                                |                                   | º                  |
 | Alt+` |                                 |                                | GNOME: the app's next window      | dead key: `        |
 | Alt+- |                                 |                                |                                   | –                  |
-| Alt+= |                                 |                                |                                   | ≠                  |
+| Alt+= | go to the open diff             |                                |                                   | ≠                  |
 | Alt+[ | the queue's Local tab           |                                |                                   | “                  |
 | Alt+] | the queue's PRs tab             |                                |                                   | ‘                  |
 | Alt+\ | the queue's Issues tab          |                                |                                   | «                  |

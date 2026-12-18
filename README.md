@@ -97,7 +97,7 @@ are given.
 | --- | --- | --- |
 | `--port <n>` | `PRCODER_PORT` | Use this port for one run, instead of the repo's own ([docs/Ports.md](docs/Ports.md)). |
 | `--no-open` | `PRCODER_NO_OPEN` | Don't open a browser; just print the URL. |
-| `--no-history` | `PRCODER_NO_HISTORY` | Don't read the coding agent's prompt history: no History column, no last-prompt notice. |
+| `--no-history` | `PRCODER_NO_HISTORY` | Don't read the coding agent's prompt history: no History column. |
 | `--queue <file>` | `PRCODER_QUEUE` | Keep the queue in this file instead of `.prcoder/queue.json`; said at startup. |
 | `-w`, `--worktree <branch\|pr>` | | Start in a git worktree on this branch, or this pull request by number or URL, made if there is none ([docs/Worktrees.md](docs/Worktrees.md)). No variable: one left set would start every run in a worktree. |
 | `--base <ref>` | | With `--worktree <branch>`, make a new branch from this branch, tag or commit instead of the default branch ([docs/Worktrees.md](docs/Worktrees.md#what---worktree-does)). |
