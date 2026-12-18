@@ -250,11 +250,16 @@ function jumpTo(head) {
 }
 
 // *Outline* carries the number of hunks the closed outline holds, so a file
-// says how much there is to jump between before anyone opens it. The button's
-// title says it in words, which is also what a screen reader is given.
+// says how much there is to jump between before anyone opens it. The title
+// says it in words for the mouse; a screen reader needs a label as well,
+// because a button is named by its content, which reads as "Outline2", and the
+// title only becomes its description.
 function countHunks(n) {
+  const show = el('diff-outline-show');
   el('diff-outline-n').textContent = n ? String(n) : '';
-  el('diff-outline-show').title = n ? `show the hunk outline (${n} hunks)` : 'show the hunk outline';
+  show.title = n ? `show the hunk outline (${n} hunks)` : 'show the hunk outline';
+  if (n) show.setAttribute('aria-label', `Outline (${n} hunks)`);
+  else show.removeAttribute('aria-label');
 }
 
 // Wrapping long lines is the same kind of preference: about the pane, not one
@@ -438,15 +443,18 @@ export async function openDiff(f, onViewed = setViewed) {
   body.replaceChildren(...rows);
   const hunks = outline(parsed);
   // A row is the hunk's name, then where it starts and how much it changes:
-  // the line is left off a hunk already named by it.
+  // the line is left off a hunk already named by it. The same words are its
+  // title and its label: its content alone would name it "first1+1−1".
   el('diff-outline').replaceChildren(...hunks.map((k) => {
     const size = nums(k);
     const words = [`line ${k.line}`, ...size.map(([, n]) => n)].join(', ');
-    const b = h('button', { title: k.text === `line ${k.line}` ? words : `${k.text} (${words})` },
+    const said = k.text === `line ${k.line}` ? words : `${k.text} (${words})`;
+    const b = h('button', { title: said },
       h('span', { className: 'name' }, k.text),
       h('span', { className: 'nums' },
         k.text === `line ${k.line}` ? null : h('span', { className: 'at' }, String(k.line)),
         ...size.map(([cls, n]) => h('span', { className: cls }, n))));
+    b.setAttribute('aria-label', said);
     b.onclick = () => jumpTo(rows[k.at]);
     return b;
   }));

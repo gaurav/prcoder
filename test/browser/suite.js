@@ -6020,6 +6020,9 @@ test('a diff opens with its outline closed, until Outline is pressed', { skip },
   assert.deepEqual([closed.off, closed.side, closed.button], [true, false, true], 'closed, with Outline in the header');
   assert.equal(await fresh.textContent('#diff-outline-show'), 'Outline2', 'and the number of hunks beside it');
   assert.match(await fresh.getAttribute('#diff-outline-show', 'title'), /2 hunks/);
+  // A button is named by its content, not its title, so without a label of
+  // its own a screen reader would say "Outline2".
+  assert.equal(await fresh.getByRole('button', { name: 'Outline (2 hunks)', exact: true }).count(), 1);
   await fresh.click('#diff-outline-show');
   assert.deepEqual(await shown(), { off: false, side: true, button: false, focus: 'diff-outline-hide' });
   assert.equal(await fresh.locator('#diff-outline button').count(), 2);
@@ -6027,6 +6030,10 @@ test('a diff opens with its outline closed, until Outline is pressed', { skip },
   assert.deepEqual(await fresh.$$eval('#diff-outline button', (bs) => bs.map((b) =>
     [b.querySelector('.name').textContent, ...[...b.querySelectorAll('.nums span')].map((s) => s.textContent)])),
   [['first', '1', '+1', '−1'], ['second', '9', '+1', '−1']]);
+  // Named in words, not "first1+1−1" run together.
+  for (const name of ['first (line 1, +1, −1)', 'second (line 9, +1, −1)']) {
+    assert.equal(await fresh.locator('#diff-outline').getByRole('button', { name, exact: true }).count(), 1, name);
+  }
 
   await fresh.reload();
   await fresh.waitForSelector('#pr-head .pr-title');
@@ -6170,6 +6177,7 @@ test('a file with no diff does not keep the last file\'s outline', { skip }, asy
   await fresh.waitForSelector('#diff-body .empty >> text=No diff to show');
   assert.equal(await fresh.locator('#diff-outline button').count(), 0);
   assert.equal(await fresh.textContent('#diff-outline-show'), 'Outline', 'nor its count of them');
+  assert.equal(await fresh.getAttribute('#diff-outline-show', 'aria-label'), null, 'in its label either');
   await fresh.close();
 });
 
