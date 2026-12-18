@@ -543,9 +543,11 @@ nothing, says so, and leaves the focus where it was.
 
 A diff with more than one hunk has an outline, one row per hunk, named by the
 context git puts after the `@@` (the enclosing function, a heading), followed by the line it starts
-at and the lines it adds and removes, which tell two hunks in one function apart; a click scrolls to it. It is
+at and the lines it adds and removes, which tell two hunks in one function apart; a click scrolls to it.
+A screen reader hears a row in words, `first (line 1, +1, −1)`, and not the run-together
+`first1+1−1` its text would give. It is
 closed until *Outline* in the header is pressed, so the pane's width goes to the diff, and the small
-number beside *Outline* is how many hunks it holds; pressed, it
+number beside *Outline* is how many hunks it holds, heard as `Outline (2 hunks)`; pressed, it
 runs down the pane's right edge for every file until its ✕ hides it again. It opens
 371px wide for every file, whatever its labels say, or half the pane when that is narrower, and
 cuts a label too long for that short with an ellipsis; drag its left edge to change that.
