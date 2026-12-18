@@ -23,6 +23,13 @@ Playwright's `selectOption` does not focus the select. Where the focus is what
 the test is about -- a focused select holds back a redraw -- call `focus()`
 first, as a user's click would.
 
+What a screen reader hears is an element's accessible name, which is neither
+its `title` nor its text: a button or an option is named by its content, run
+together across spans ("Outline2"), unless it has an `aria-label`. Check it
+with `getByRole(role, { name, exact: true })`, which runs the engine's own
+name computation, not by reading an attribute. Role queries skip hidden
+elements, so for one hidden by design check the attribute instead.
+
 `node:test` is a preference, not a constraint. If it ever gets in the way --
 maintainability, a matcher you keep hand-rolling, watch mode, anything -- the
 owner is fine with switching to a real test framework (stated 2026-09-05).
