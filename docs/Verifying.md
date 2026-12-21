@@ -57,6 +57,11 @@ times in both engines, not once. A race passes on the old code some of the time:
 queue's clamped scroll offset failed on the old code in Firefox one run in three, and was
 rewritten to fail every time (2026-11-23).
 
+Read why it failed, too, not only that it did. Old code run from a clone under `data/` needs a
+`node_modules` of its own, a link to this one's included: Node finds the packages in the parent
+directory, but the server serves the page's vendor files from its own root, so without one the page
+never starts and every browser test there fails on a 30 s timeout, whatever the code does.
+
 ## A run that prints nothing
 
 A test run that has printed nothing for a minute is hung, not slow: a whole `npm test` takes a
