@@ -3999,6 +3999,10 @@ test('a tab switched to before a scroll settles asks about its own tags, not the
   await asksAre(fresh, ['local', 'done']);
   assert.deepEqual(fresh.statesAsks[1].keys, [there(61)]);
   await fresh.locator('#queue-body .tab', { hasText: 'Local' }).click();
+  // The frames again: the settle is only set once the observer has seen the
+  // rows, and a clock run on before that has nothing to run out.
+  await fresh.waitForSelector('#queue-body .item .tag[data-issue="60"]');
+  await new Promise((r) => setTimeout(r, 300));
   await fresh.clock.runFor(1000);
   await asksAre(fresh, ['local', 'done', 'local']);
   assert.ok(fresh.statesAsks[2].keys.includes(there(60)), fresh.statesAsks[2].keys.join(' '));
