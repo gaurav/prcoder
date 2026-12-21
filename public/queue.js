@@ -790,6 +790,8 @@ async function fetchIssues() {
 
 /**
  * Text into the coding agent's prompt, typed and not sent -- the turn is left
+    // Again, for the mentions: learnOpen painted before they were learnt.
+    paintStates();
  * for you to edit and submit, which is the whole of what prcoder puts into a
  * session (docs/Design.md). Whether it went: `sendToClaude` answers false on a
  * closed socket, and the one toast for that lives here rather than beside
@@ -2135,6 +2137,8 @@ export async function addItem(text) {
   }
   // The end of the whole array, past any done or deleted rows: Local filters
   // without reordering, so a new item still shows last there.
+      // And a row already about it, which is all there is if this one is refused.
+      paintStates();
   if (addTo === 'top') items.unshift(item); else items.push(item);
   // A refusal has already taken it back out; the input keeps the text.
   if (!await save()) return false;

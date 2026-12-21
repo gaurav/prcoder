@@ -4103,6 +4103,46 @@ test('a tag held open that a newer PRs listing leaves out is asked about again',
   await fresh.close();
 });
 
+// The list landing repaints the last status, whose word on the branch's own
+// pull requests is older than the list: it must not make the tag fresh again.
+test('a tag the switcher\'s list leaves out is asked about, though the last status still says open', { skip }, async () => {
+  const url = 'https://github.com/gaurav/prcoder/pull/41';
+  const row = { number: 41, title: 'forty-one', url, isDraft: false, headRefName: 'topic', baseRefName: 'main' };
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')], { states: {} });
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: 'gaurav/prcoder', queue: [about(41, 'pull')],
+    branchPrs: [...status.branchPrs, { ...row, state: 'OPEN' }] } }));
+  let prs = [{ ...row, isCrossRepository: false }];
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prs }));
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  fresh.statesAsks = [];
+  fresh.states = { read: 0, unchecked: null, states: { [there(41)]: { ...OPEN, state: 'MERGED' } } };
+  // Merged since. Opening the Stack tab reads the list again.
+  prs = [];
+  await fresh.locator('#pr-head .tab', { hasText: 'Stack' }).click();
+  await asksAre(fresh, ['local']);
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #41 · merged');
+  await fresh.close();
+});
+
+// The clock is stopped once the listing is asked for, so that no poll repaints
+// the tags for it.
+test('a tag about a mention in the description is drawn in its state as the Issues listing lands', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(60, 'pull')], { clock: true, states: {} });
+  const reads = await holdRoute(fresh, '**/api/issues');
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.pull');
+  await fresh.clock.fastForward(20_000);
+  await until('the issues to be asked for', () => reads.length);
+  await fresh.clock.pauseAt(await fresh.evaluate(() => Date.now() + 100));
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #60');
+  await reads[0]({ ...EMPTY_ISSUES, mentions: [{ number: 60, url: 'https://github.com/gaurav/prcoder/pull/60', title: 'sixty',
+    kind: 'pull', state: 'MERGED', updatedAt: '2026-09-01T00:00:00Z' }] });
+  await until('the tag to say merged', async () => (await rows().locator('.tag').textContent()) === 'PR #60 · merged');
+  await fresh.close();
+});
+
 test('a read GitHub did not answer leaves the tags as they were, and says nothing', { skip }, async () => {
   const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')],
     { clock: true, states: { [there(1)]: OPEN } });
@@ -4181,6 +4221,18 @@ test('an item just added is drawn in the state its lookup read, without waiting 
   // The state is the pane's to remember, not the item's to store.
   const saved = await fresh.evaluate(() => fetch('/api/queue').then((r) => r.json()));
   assert.deepEqual(Object.keys(saved[0]).filter((k) => /state|draft/i.test(k)), []);
+  await fresh.close();
+});
+
+test('a reference refused as already in the queue still draws the row there in the state its lookup read', { skip }, async () => {
+  const { fresh, add, rows } = await refPage(() => ({ json: { ref: {
+    whole: true, issue: 91, repo: null, kind: 'pull', title: 'Make the queue read references',
+    state: 'MERGED', isDraft: false, stateReason: null } } }), [about(91, 'pull')], { clock: true, states: { [there(91)]: OPEN } });
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  await fresh.clock.pauseAt(await fresh.evaluate(() => Date.now() + 100));
+  await add('#91');
+  await until('the refusal', async () => (await toastText(fresh)).includes('already in your queue'));
+  assert.deepEqual(await rows().locator('.tag').allTextContents(), ['PR #91 · merged']);
   await fresh.close();
 });
 
