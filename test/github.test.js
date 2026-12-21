@@ -446,6 +446,10 @@ test('references are asked about a repository at a time, up to a ceiling', { ski
   // 80 in, REF_STATES_MOST asked about, the first of them.
   const many = await ghCalls("echo '{}'", () => refStates(os.tmpdir(), Array.from({ length: 80 }, (_, i) => ref('o/r', i + 1))));
   assert.deepEqual(many.calls.flatMap(numbersOf).sort((a, b) => a - b), Array.from({ length: REF_STATES_MOST }, (_, i) => i + 1));
+  // Repeats, however cased, are one reference and take one place under it.
+  const repeated = await ghCalls("echo '{}'", () => refStates(os.tmpdir(),
+    [...Array.from({ length: REF_STATES_MOST }, (_, i) => ref(i % 2 ? 'O/R' : 'o/r', 7)), ref('o/r', 8)]));
+  assert.deepEqual(repeated.calls.map(numbersOf), [[7, 8]]);
   // Nothing worth asking is no call: no repo, a repo that is not owner/name, no real number.
   const nothing = await ghCalls("echo '{}'", () => refStates(os.tmpdir(),
     [ref(null, 1), ref('just-a-name', 1), ref('o/r/x', 1), ref('o/r', 0), ref('o/r', 1e21), ref('o/r', 1.5), null]));

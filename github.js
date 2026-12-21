@@ -1471,7 +1471,7 @@ export async function lookupRef(cwd, owner, repo, number) {
  * One call per repository per fifty numbers: fifty aliases is what a query
  * has been seen to carry here (withLinks). Two ceilings keep it cheap, since
  * the tags are a convenience and the GraphQL budget they spend is the one the
- * PR pane's polls need: REF_STATES_MOST references, and REF_STATES_CALLS
+ * PR pane's polls need: REF_STATES_MOST different references, and REF_STATES_CALLS
  * calls, which are all that run at once. One call costs a point of the
  * 5,000 an hour whether it asks about one number or fifty (2026-12-14: add
  * `rateLimit { cost }` to the query and run it with `gh api graphql` to see it
@@ -1485,15 +1485,16 @@ export async function lookupRef(cwd, owner, repo, number) {
  * safe positive integer (repoLinks says why), is not asked about.
  */
 export async function refStates(cwd, refs) {
-  const asked = refs
-    .filter((r) => Number.isSafeInteger(r?.number) && r.number > 0 && /^[^/\s]+\/[^/\s]+$/.test(r.repo ?? ''))
-    .slice(0, REF_STATES_MOST);
+  const valid = refs.filter((r) => Number.isSafeInteger(r?.number) && r.number > 0 && /^[^/\s]+\/[^/\s]+$/.test(r.repo ?? ''));
+  // Repeats go before the ceiling is applied: a queue may hold fifty items
+  // about one pull request, and they are one reference to ask about.
+  const asked = [...new Map(valid.map((r) => [refKey({ repo: r.repo, issue: r.number }), r])).values()].slice(0, REF_STATES_MOST);
   const states = {};
   const reasons = [];
   const calls = [];
   for (const [where, list] of Map.groupBy(asked, (r) => r.repo.toLowerCase())) {
     const [owner, name] = where.split('/');
-    const numbers = [...new Set(list.map((r) => r.number))];
+    const numbers = list.map((r) => r.number);
     for (let at = 0; at < numbers.length; at += 50) calls.push({ where, owner, name, numbers: numbers.slice(at, at + 50) });
   }
   const skipped = calls.slice(REF_STATES_CALLS).flatMap(({ where, numbers }) => numbers.map((issue) => refKey({ repo: where, issue })));
