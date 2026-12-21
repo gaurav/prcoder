@@ -1,5 +1,5 @@
 import { h, presses, btn, ext, api, toast, notice, dismissNotice, debug, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
-import { TABS, refLabel, refClass, refKey, refState, dueKeys, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
+import { TABS, refLabel, refClass, refKey, refState, dueKeys, REF_STATES_MOST, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
 import { tally, pieButton, staleBreakdown, several, milestoneChoices } from './milestone.js';
@@ -77,8 +77,11 @@ function watchTag(tag) {
  * to the browser tab both reach -- so nothing is asked with the page hidden,
  * on any other tab, or about a tag scrolled out of sight.
  *
- * One read at a time. What the server skipped for its call ceiling is asked
- * about straight after, if still on screen: the screen is the bound.
+ * One read at a time, of at most REF_STATES_MOST tags: the server drops any
+ * past that without a word, so one sent and marked as asked would stay plain
+ * until a later poll. Those left over, and what the server skipped for its
+ * call ceiling, are asked about straight after, if still on screen: the screen
+ * is the bound.
  *
  * Not while the repository is unknown and a tag on screen is about it: the key
  * would be a guess. The first status brings the name, and setItems comes back.
@@ -97,7 +100,7 @@ function loadStates() {
     keys.push(key);
   }
   const at = Date.now();
-  const due = dueKeys(keys, states, statesAsked, at);
+  const due = dueKeys(keys, states, statesAsked, at).slice(0, REF_STATES_MOST);
   if (!due.length) return;
   for (const key of due) statesAsked.set(key, at);
   statesReading = true;

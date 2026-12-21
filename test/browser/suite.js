@@ -51,6 +51,7 @@ import { rollup } from '../../github.js';
 import { firefoxEnv, pinPlatform } from '../../tools/driver.mjs';
 import { QUIT_CODE } from '../../public/ui.js';
 import { HINT_MS } from '../../public/keys.js';
+import { REF_STATES_MOST } from '../../public/items.js';
 
 // If a socket ever gets past the mock, the in-process server spawns this (read
 // at connect time) rather than a real `claude` in this repo -- which is what the
@@ -3978,6 +3979,24 @@ test('only the tags on screen are asked about, and the rest as they are scrolled
   assert.ok(second.includes(there(60)) && !second.includes(there(1)), second.join(' '));
   // Nothing is asked twice: what was answered (or not) waits its turn.
   assert.deepEqual(first.filter((k) => second.includes(k)), []);
+  await fresh.close();
+});
+
+// The server takes REF_STATES_MOST keys a read and drops the rest without a
+// word, so the page has to split a taller screenful itself.
+test('a screen of more tags than one read takes is asked about in several, straight after each other', { skip }, async () => {
+  const queue = Array.from({ length: 120 }, (_, i) => about(i + 1, 'pull'));
+  const { fresh } = await refPage(() => ({ json: { ref: null } }), queue, { states: {} });
+  await asksAre(fresh, ['local']);
+  // A tall window with the pane dragged tall: it does not grow with the window.
+  await fresh.setViewportSize({ width: 1280, height: 6000 });
+  await fresh.locator('main').evaluate((m) => m.style.setProperty('--h-queue', '5500px'));
+  const asked = () => fresh.statesAsks.flatMap((a) => a.keys);
+  // Well inside the 30 s before a key asked about once is due again.
+  for (let n = 0; n < 250 && asked().length < 120; n++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(asked().sort(), queue.map((i) => there(i.issue)).sort());
+  const sizes = fresh.statesAsks.map((a) => a.keys.length);
+  assert.equal(Math.max(...sizes), REF_STATES_MOST, sizes.join(' '));
   await fresh.close();
 });
 

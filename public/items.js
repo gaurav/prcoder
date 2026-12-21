@@ -289,8 +289,8 @@ export function dueKeys(keys, states, asked, now) {
 }
 // How many references one read of those states asks about, and in how many
 // gh calls (a repository each, fifty numbers to a call), which are all that
-// run at once. The page asks only about the tags on screen, so fifty is a
-// screenful with room to spare; the calls are the GraphQL budget the PR pane's
+// run at once. The page asks only about the tags on screen, so fifty is
+// most screenfuls, and a taller one takes a second read; the calls are the GraphQL budget the PR pane's
 // polls share, and refStates hands back what did not fit for a read of its own.
 export const REF_STATES_MOST = 50;
 export const REF_STATES_CALLS = 4;
