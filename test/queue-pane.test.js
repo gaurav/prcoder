@@ -155,7 +155,7 @@ test('a tag on screen is asked about when it has no state or an open one gone st
     ['o/r#4', { state: 'CLOSED', at: 0 }],
     ['o/r#5', { missing: true }],
     // Made stale by a listing it was missing from (learnOpen).
-    ['o/r#6', { state: 'OPEN', at: 0 }],
+    ['o/r#6', { state: 'OPEN', at: at(1000), stale: at(500) }],
   ]);
   const asked = new Map([['o/r#7', at(REF_STATES_RETRY - 1)], ['o/r#8', at(REF_STATES_RETRY)], ['o/r#9', at(1000)]]);
   states.set('o/r#9', { state: 'OPEN', at: 0 });

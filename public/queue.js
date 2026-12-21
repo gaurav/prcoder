@@ -103,8 +103,7 @@ function loadStates() {
   statesReading = true;
   api('/api/queue/states', { tab, keys: due }).then((answer) => {
     for (const [key, state] of Object.entries(answer?.states ?? {})) {
-      // A read of the page's own that went out after this one has the newer word.
-      if ((states.get(key)?.at ?? -1) <= at) states.set(key, { ...state, at });
+      keepState(key, state, at);
     }
     // Not asked yet, so due again at once.
     for (const key of answer?.skipped ?? []) statesAsked.delete(key);
@@ -119,13 +118,22 @@ function loadStates() {
 }
 
 /**
- * One state learnt from a read made for something else, kept unless the one
- * on hand is newer. `at` is when that read was asked for, not when it landed:
- * a slow read must not overwrite what a quicker one asked later has said.
+ * A state from a read asked for at `at`, kept unless the one on hand is newer.
+ * When it was asked for, not when it landed: a slow read must not overwrite
+ * what a quicker one asked later has said. Nor may a read older than the
+ * listing that made a tag stale (learnOpen) call it open again; one that says
+ * merged or closed agrees with that listing, and is kept.
  */
+function keepState(key, state, at) {
+  const held = states.get(key);
+  if (held?.at > at || (state.state === 'OPEN' && held?.stale > at)) return;
+  states.set(key, { ...state, at });
+}
+
+/** One state learnt from a read made for something else, asked for at `at` (keepState). */
 function learnState(key, state, at) {
-  if (!key || !state?.state || (states.get(key)?.at ?? -1) > at) return;
-  states.set(key, { state: state.state, isDraft: !!state.isDraft, stateReason: state.stateReason ?? null, kind: state.kind, at });
+  if (!key || !state?.state) return;
+  keepState(key, { state: state.state, isDraft: !!state.isDraft, stateReason: state.stateReason ?? null, kind: state.kind }, at);
 }
 
 /** The refKey of a github.com issue or pull request link, or null. */
@@ -140,8 +148,11 @@ const urlKey = (url) => {
  * repository the page is in, which the page-load read of the PRs listing can
  * land before the first status has named. One held open from before the
  * listing, in a repository the listing covers, and not in it has changed
- * since, so it is made stale (`at` 0) and asked about the next time its tag
- * is on screen -- not taken for closed, since a listing can be cut short.
+ * since, so it is made stale and asked about the next time its tag is on
+ * screen -- not taken for closed, since a listing can be cut short. `stale` is
+ * the listing's own time and `at` is left alone, so that a read older than the
+ * listing cannot pass for news: a repaint learns the last poll's pull requests
+ * again straight after the switcher's list lands (loadPrs in app.js).
  */
 function learnOpen(rows, kind, read) {
   if (!read || !Array.isArray(rows)) return;
@@ -156,7 +167,7 @@ function learnOpen(rows, kind, read) {
   const covered = new Set([...listed].map((k) => k.split('#')[0]));
   if (home) covered.add(home.toLowerCase());
   for (const [key, s] of states) {
-    if (s.kind === kind && s.state === 'OPEN' && s.at < read && covered.has(key.split('#')[0]) && !listed.has(key)) states.set(key, { ...s, at: 0 });
+    if (s.kind === kind && s.state === 'OPEN' && s.at < read && covered.has(key.split('#')[0]) && !listed.has(key)) states.set(key, { ...s, stale: read });
   }
   paintStates();
 }
@@ -779,6 +790,8 @@ async function fetchIssues() {
     issuesRead = sent;
     learnOpen(got.issues, 'issue', issuesRead);
     for (const m of got.mentions) learnState(urlKey(m.url) ?? refKey({ issue: m.number }, got.repo), m, issuesRead);
+    // Again, for the mentions: learnOpen painted before they were learnt.
+    paintStates();
     seedGroups();
   } catch (e) {
     // The toast is for a read someone is waiting on; a read behind another
@@ -790,8 +803,6 @@ async function fetchIssues() {
 
 /**
  * Text into the coding agent's prompt, typed and not sent -- the turn is left
-    // Again, for the mentions: learnOpen painted before they were learnt.
-    paintStates();
  * for you to edit and submit, which is the whole of what prcoder puts into a
  * session (docs/Design.md). Whether it went: `sendToClaude` answers false on a
  * closed socket, and the one toast for that lives here rather than beside
@@ -2126,6 +2137,8 @@ export async function addItem(text) {
       // rather than a poll later. Into `states`, not onto the item.
       const key = refKey(item, deps.home?.());
       learnState(key, ref, sent);
+      // And a row already about it, which is all there is if this one is refused.
+      paintStates();
       if (ref.whole) {
         if (items.some((i) => TABS.local(i) && i.issue === ref.issue && (i.repo ?? null) === ref.repo)) {
           toast(`${refLabel(item)} is already in your queue`);
@@ -2137,8 +2150,6 @@ export async function addItem(text) {
   }
   // The end of the whole array, past any done or deleted rows: Local filters
   // without reordering, so a new item still shows last there.
-      // And a row already about it, which is all there is if this one is refused.
-      paintStates();
   if (addTo === 'top') items.unshift(item); else items.push(item);
   // A refusal has already taken it back out; the input keeps the text.
   if (!await save()) return false;
