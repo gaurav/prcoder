@@ -289,6 +289,20 @@ export async function branchPrs(cwd, repos, branch, { has = async () => new Set(
   return open.length ? open : list('all', BRANCH_FIELDS);
 }
 
+/**
+ * The states (OPEN, MERGED, CLOSED) of every pull request in `repo` whose head
+ * is its own `branch`, for whyNotBase in git.js: whether a branch a new pull
+ * request would be stacked on is still open. Asked afresh, because the
+ * listing compareBase walks with can be `.prcoder/pulls.json` of any age. A
+ * fork's branch of the same name is not `repo`'s, so isCrossRepository
+ * drops it. `--head=` keeps a name from being read as a flag.
+ */
+export async function headStates(cwd, repo, branch) {
+  const rows = JSON.parse(await gh(['pr', 'list', '--repo', repo, `--head=${branch}`, '--state', 'all',
+    '--limit', '100', '--json', 'state,isCrossRepository'], { cwd }));
+  return rows.filter((p) => !p.isCrossRepository).map((p) => p.state);
+}
+
 /** `name` (`owner/repo`) as `repos` spells it, matched case-blind, or undefined. */
 const inRepos = (repos, name) => repos.find((r) => r.toLowerCase() === name.toLowerCase());
 

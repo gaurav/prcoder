@@ -22,23 +22,24 @@ own. A repo whose port changes (`port.json` deleted, its port busy at startup, o
 with `--port` or `PRCODER_PORT`) opens with the default layout, and gets the old one back once it
 is on the old port again.
 
-The terminal folds to its header line with a click anywhere on that line, or with Alt+G, from
-inside it too; the ▼ before its title says so, and is the keyboard's other way in. The diff (or the queue, with no diff open) takes the room,
+The terminal folds to its header line with a click anywhere on that line; the ▼ before its title
+says so, and is the keyboard's way in. Alt+G unfolds it but never folds it (below). The diff (or the queue, with no diff open) takes the room,
 and another click unfolds it. Folding never touches the session, which keeps running folded. While
 a turn runs, the folded header says `working` beside its title after a small red octagon, the
 tab's busy icon in miniature and from the same signal. An octagon and not a dot, so that it cannot
 be mistaken for the red of a failed check.
 
 The diff folds the same way, to the terminal's gain, for getting a file out of the way without
-closing it: closing says you are done with the file, and folding does not. Its bar keeps the path
+closing it: closing says you are done with the file, and folding does not. Alt+= unfolds it but never
+folds it (below). Its bar keeps the path
 with its ⧉ and **@**, the *viewed* box and the links out. Each control there keeps its own click, and a
 click on the rest of the bar -- the title, the path, the gaps, the ▼ -- folds or unfolds. *Wrap*
 and *Outline* go with the body they act on, and Alt+W presses nothing until it is back; the **@**,
 the *viewed* box and their keys (Alt+M, Alt+V, Alt+X) still work folded. Clicking a file in the list, the open one included, unfolds it; a
 push that refreshes the open file does not, since a fold made to talk to the agent must survive
-the agent's own push; closing the pane forgets the fold. The two never fold
+the agent's own push; closing the pane forgets the fold. A click never folds the two
 together: folding one unfolds the other, since each hands its room to the other, and both folded
-would hand it to the queue.
+would hand it to the queue. Pressing a queue tab's key twice is how to ask for that (below).
 
 Which panes fold is one list in `index.html`, `data-folds` on `<main>`: `diff term` today. A pane
 left out keeps a plain bar and no ▼. The queue's fold is built and left off, because prcoder is
@@ -73,9 +74,19 @@ Mac Alt is Option, and on another layout Alt+/ is whatever key sits where a US k
 | Alt+W | presses *Wrap* in the diff pane                                                  | a file is open and the pane is not folded        |
 | Alt+R | types the pull request's URL into the coding agent's prompt, unsent; copies it   | the branch has a pull request                    |
 | Alt+H | presses the queue's ↺: opens the History column, or minimises it                | there is a prompt history to read                |
+| Alt+[ | switches the queue to its Local tab, unfolding the queue if it is folded         | always                                           |
+| Alt+] | switches the queue to its PRs tab, likewise                                      | always                                           |
+| Alt+\ | switches the queue to its Issues tab, likewise                                   | always                                           |
 | Alt+. | opens the pull request switcher with the caret in its search field               | the switcher is there: no uncommitted work, or the branch has pull requests of its own to pick between |
-| Alt+G | presses the coding agent pane's ▼: folds it, or unfolds it and puts the focus back in the terminal | always                         |
+| Alt+= | goes to the diff: unfolds its pane and puts the focus in it, so the arrow keys scroll it; pressed there, folds the coding agent, or brings it back | a file is open |
+| Alt+G | goes to the coding agent: unfolds its pane and puts the focus in the terminal; pressed there, folds the diff, or brings it back | always |
 | Alt+/ | shows these shortcuts, or hides them                                             | always                                           |
+
+Holding Alt (Option) on its own for two seconds shows each key on the control it presses: [ on the
+Local tab, G on the coding agent pane's ▼, and so on. Pressing another key first, as typing with
+Option or a shortcut you know does, keeps them hidden; letting go of Alt hides them again. Once
+shown, they stay through Alt+[ and the other keys while Alt is still held, and letting go then does
+not hand the browser its menu bar, as a bare Alt does in Firefox on Windows and Linux. A key with no control of its own (J, K, X, R) is only on the shortcut sheet.
 
 The terminal belongs to the coding agent, and every key pressed in it is the agent's -- except
 these, while the *While* column holds. The loop these keys are for ends in the terminal, asking
@@ -86,6 +97,25 @@ deleted one, Alt+J with no pull request -- the key goes to the agent as if it we
 The column is the whole test, not whether this press would change anything: Alt+J on the last
 file and Alt+K on the first do nothing, and the agent does not get them either, since a step that
 runs off the end of the list is still a step, and typing ∆ or ESC j into the prompt is worse.
+Alt+[, Alt+] and Alt+\ are the queue's first three tabs, in the strip's order, left to right, and
+leave the focus where it was, so a tab can be switched without leaving the prompt. On a Mac whose
+layout types [ or ] with Option, as an Italian or Spanish one does, the prompt gets the bracket
+and the key switches the tab only from outside the terminal. No letter was
+free for them; [Keys.md](Keys.md) has every Alt key and what holds it.
+The same key pressed twice within half a second also folds the diff, if a file is open, and the
+coding agent pane, so the queue has the whole column. The second press does not reload the tab.
+Alt+G, or the coding agent pane's ▼, which has the focus if the terminal had it, brings the
+terminal back.
+
+Alt+G is for reaching the coding agent, so it never hides it. From anywhere else it puts the focus
+in the terminal and folds nothing. Pressed in the terminal it folds the diff, so the agent has
+the room, and the next press brings the diff back; with no file open it does nothing there. Pressed
+twice within half a second it ends with the diff folded, wherever the focus was and whether or not the
+diff was folded already, as a queue tab's key pressed twice ends with the queue enlarged.
+Alt+= is the same for the diff, with the coding agent as the pane that folds: it puts the focus in
+the diff, where ↑ ↓, Page Up and Page Down scroll it. If the diff closes with the focus in it -- its ✕, or a
+push that takes the file out of the pull request -- the focus goes to the terminal, which unfolds
+if it was folded.
 
 Alt+J, Alt+K and Alt+X open a file the way a click does: the diff unfolds, and the row scrolls
 into view if the Files tab is showing. They also open the group and directory the row is in, if
@@ -167,8 +197,8 @@ no milestone.
 The worktree line is under the milestone's, and only in a repository with more than one working
 copy: the main one and each that `git worktree add` made. It is a picker too, showing the
 directory this prcoder is in. Its list is every working copy by its directory's name, the main one
-marked, each followed by the branch it is on and one of *here*, *prcoder running*, *no prcoder
-running* or *directory gone*; typing narrows them by name, branch or path. A pick moves nothing:
+marked, each followed by the branch it is on and one of *here*, *prcoder running* (with how many
+tabs it has open, when that prcoder says), *no prcoder running* or *directory gone*; typing narrows them by name, branch or path. A pick moves nothing:
 it puts up a notice saying where that working copy's prcoder is, as a link, or the command that
 starts one there. The word *worktree* in front links to [Worktrees.md](Worktrees.md), which says
 why a prcoder stays in the working copy it was started in. The branch-only pane has the line as
@@ -266,7 +296,17 @@ the same row: the issues, pulls and milestones, and the repository at the end of
 does not scroll, so those are on screen however long the list below it runs. Where the pull
 request's button would be, **Create PR** opens GitHub's compare page, pushing the branch first if
 GitHub has not seen it; on the default branch or a detached HEAD there is nothing to create, and
-the button is left out. The editing controls are disabled.
+the button is left out. The page compares against the branch this one is built on, as the Stack
+tab finds it, so a branch stacked on another (`--worktree <b> --base <ref>`) does not open a pull
+request carrying the commits below it; the toast says so when that is not the default branch.
+Since that decides where a real pull request merges, the branch below has to pass more than the
+Stack tab's guess: it is the head of an open pull request, or this branch's reflog says it was made
+from it (as `--worktree --base` and `checkout -b <b> <base>` record); it has no merged pull request;
+and origin still has it, asked afresh rather than read from a fetch that may not have pruned it.
+One that fails is passed over for the branch under it, so a pushed backup of this branch does not
+become its base. Cut from the default branch, when nothing below passes, or in a clone of a fork
+(whose branches the base repository's compare page cannot name), it is the default branch; `-v`
+says why a branch was passed over. The editing controls are disabled.
 
 It also lists the open pull requests that merge *into* the branch you are on, which on `main` is
 the question that branch is interesting for, with each one's stack nested under it. A row's `#N`
@@ -501,18 +541,29 @@ a file until its diff has loaded and said it was not deleted. Nor does a path wi
 control character in it, which the `@` form has no way to write yet (#124). With no agent connected it types
 nothing, says so, and leaves the focus where it was.
 
-A diff with more than one hunk gets an outline down its right edge, one row per hunk, named by the
-context git puts after the `@@` (the enclosing function, a heading); a click scrolls to it. It opens
+A diff with more than one hunk has an outline, one row per hunk, named by the
+context git puts after the `@@` (the enclosing function, a heading), followed by the line it starts
+at and the lines it adds and removes, which tell two hunks in one function apart; a click scrolls to it.
+A screen reader hears a row in words, `first (line 1, +1, −1)`, and not the run-together
+`first1+1−1` its text would give. It is
+closed until *Outline* in the header is pressed, so the pane's width goes to the diff, and the small
+number beside *Outline* is how many hunks it holds, heard as `Outline (2 hunks)`; pressed, it
+runs down the pane's right edge for every file until its ✕ hides it again. It opens
 371px wide for every file, whatever its labels say, or half the pane when that is narrower, and
-cuts a label too long for that short with an ellipsis; drag its left edge to change that. Its ✕
-hides it for every file until *Outline* in the header brings it back.
+cuts a label too long for that short with an ellipsis; drag its left edge to change that.
+
+In such a diff each hunk's `@@` line stays at the top of the pane while its hunk scrolls under it,
+so the function being read is still named a screen into it. It stays put when the diff is scrolled
+sideways too, and is always one line, *Wrap* or not: one too long for the pane is cut short with an
+ellipsis, and its tooltip has the whole of it. It is a band tinted blue, with no line above or below
+it, so that a grey line across the column is always the edge of a pane.
 
 A line longer than the pane runs off its right edge and scrolls sideways, until *Wrap* in the header
-is pressed (it fills in while pressed): then every line folds at the pane's edge, and the folded part is indented two characters
+is pressed (it fills in while pressed): then every line but those pinned `@@` ones folds at the pane's edge, and the folded part is indented two characters
 so the left column still reads as the start of each line. It is off for every file until pressed,
 Markdown and plain text included -- prcoder could guess from the extension, but a setting that
 turned itself on and off by file would read as the pane changing its mind, and it is one press.
-Pressed once, it stays pressed for every file, like the outline, until pressed again.
+Pressed once, it stays pressed for every file, as the outline stays open, until pressed again.
 
 Four links go out to GitHub, for anything the plain rendering can't do -- comments, binary and
 oversized files, highlighting of a changed file. *Diff* comes first because it is what the pane
@@ -537,33 +588,26 @@ working and a green square when it is idle, read from the timing of the PTY's ou
 timing). A tab the browser unloaded comes back with a new session, since the old one died with the
 socket; the tab says so in a notice that links to Ports.md, where keeping tab unloaders off prcoder
 is covered. Only Chrome says for certain that it unloaded a tab. Elsewhere, going Back to the tab or
-duplicating it looks the same, so the notice names those too rather than blaming the browser. A
+duplicating it looks the same, so the notice says it was you or the browser rather than blaming
+the browser. A
 deliberate reload gets a shorter toast without the link.
 
 A toast and a notice are two things. A toast reports something that has happened: it sits over the
 foot of the window and goes after four seconds, eight for an error, or on a click. A notice is
 something that stays true until you have dealt with it -- the session is new, the branch was
-switched under the agent, a popup was blocked, the clipboard refused a copy -- and it is a line in
+switched under the agent, a popup was blocked, the clipboard refused a copy, GitHub refused a
+row's move to a milestone -- and it is a line in
 a list across the top of the right-hand panes, which is not there while it is empty. Each line has
-a box on its left and a ✕ on its right, and either takes it away; one that waits on something you
-can do from there has a button for it before the ✕, which does it and takes the line away too.
+a box on its left and a ✕ on its right, and either takes it away, so it can be closed from whichever
+end is nearer; one that waits on something you can do from there has a button for it before the ✕,
+which does it and takes the line away too. The newest line is at the top, and the list, which shows
+about four lines before it scrolls, scrolls back there when one arrives.
 From the keyboard, the focus moves to the same control on the
 next line (the line before, for the last), and to the terminal once the list is empty (to its ▼,
 while it is folded). Any number can be up at once, and a second notice about the same thing replaces
 the first, taking over its focus if it had it. The list pushes the panes down rather than covering
 them, and it never takes the coding agent below its 120px: a queue dragged to its limit gives up the
 room instead, and so does a diff at its cap, which is half the column less the list.
-
-When the agent connects -- the page opened, or **Start coding agent** pressed in the bar below --
-a notice says the last prompt sent from this working copy and when, `Last prompt, 2 hours
-ago (Today 21:14): …`, the first 140 characters of it, for the session that died mid-task. It
-skips `/exit`, `/quit`, `/clear` and `/resume`, which end or leave a session rather than say what it
-was doing, and a prompt sent in a worktree under `data/`, which was another pull request's. The
-next Enter in the terminal takes it down, since by then it has been read. It is drawn from the
-same record as the queue's History column, which has the rest and, on each row, the ▶ that types a
-prompt back in; the notice itself has no button, since the text it shows is cut. It is up
-together with whatever the reconnect said: a deliberate reload's toast, or the notice that a
-restored, revisited or duplicated tab gets.
 
 When Claude exits, a bar under its last output offers to start it again, optionally with a
 different model or effort, or to quit prcoder. Left to right: **Quit prcoder**, outlined in red
@@ -589,10 +633,11 @@ Once prcoder itself has gone, nothing on the page works -- the pull request pane
 the terminal all talk to it -- so the whole window says so: a box over the panes, which are dimmed
 behind it and take no click or key, and a tab titled `prcoder (not running)`. It comes up after a
 Quit from the page, and also however else prcoder stopped -- quit from its own terminal or another
-tab, its terminal closed: on the way out it closes every tab's connection with a code of its own,
-and waits for each tab to have it. A tab whose agent had already exited has no connection to be
-told on. A prcoder that crashes may not get the code out, and one killed outright (`kill -9`)
-sends none, so its tabs show the exit bar as if only the agent had gone. All of these find out from
+tab, its terminal closed: on the way out it closes every tab's connections with a code of its own,
+and waits for each tab to have it. A tab whose agent had already exited is told on the page's own
+connection, which it holds for as long as it is open, apart from the agent's. A prcoder that
+crashes may not get the code out, and one killed outright (`kill -9`) sends none, so its tabs
+show the exit bar as if only the agent had gone. Both find out from
 the page's next poll of prcoder, which gets no answer: at once on a Start that cannot connect,
 otherwise within the minute or on coming back to the tab. The terminal's last line says `[prcoder quit]` rather than
 `[coding agent exited]`.
@@ -640,12 +685,14 @@ page takes that copy only just after a drag, or a double- or triple-click, which
 a line there (Security.md says why), so a copy the agent makes otherwise, such as `/copy`, reaches
 only the clipboard of the agent's machine. A copy that comes more than two seconds after the drag,
 from an agent that is busy or far away, is not taken but offered, in a notice with its first words
-and a Copy button.
+and a Copy button; the notice keeps those words if the browser refuses that one too.
 Outside fullscreen, or with Option held on a Mac or Shift elsewhere, the drag is a selection of
 the terminal's own, and the page copies it when the button comes up. No copy key is needed, which
 matters off a Mac, where Ctrl+C goes to the agent.
 Either way, a copy the browser refuses is a notice that waits, since a paste would then park
-whatever was copied before; its Copy button puts the text there from a click of its own. Firefox
+whatever was copied before; its Copy button puts the text there from a click of its own. (The
+agent's copy may be on the clipboard even so, when the agent's machine is this one and copied it
+itself.) Firefox
 and Chromium refuse any copy after a drag that took more than five seconds, since they let a page
 write the clipboard only that long after the press, and the click is what gives them a new press.
 A copy that goes takes the notice down.
@@ -776,13 +823,21 @@ milestone on GitHub -- the one thing the tab writes, and the only kind of change
 issue. The line lights up while a row is over it. The opened row has the same move for the
 keyboard: a select of every open milestone and none, with the current one chosen, and **Move**
 beside it. Choosing writes nothing until Move, since an arrow key on a closed select fires its
-change event in some browsers, and after it focus goes back to the select, in the group the row
-landed in, which is opened for it. A closed milestone
+change event in some browsers. After it the list stays where it is, for going on down the group: a
+folded group the row goes to stays folded, and the focus is on the next row's ▸ at once (the one
+above, from the last row; the group's line, from the only one), so the next issue can be opened
+while the move is still out. When the moved row goes and its body with it, the list is scrolled
+only if that would take the one with the focus out of view, and then to keep it where it was. A closed milestone
 has a group only for the issues still on it, so it can be moved off but not onto: its line takes no
-drop, and it is in the select only of an issue already on it, marked closed. Either way the tab
-reads the listing again once GitHub has it, so the row moves group then and not before. A listing
-that lands during a drag, or with focus in the select or Move, is drawn when that ends. A refusal
-is a toast, and the tab reads the listing again then too, with the row left where GitHub has it. Only the grip drags, so a row's title can still be selected and its #N link
+drop, and it is in the select only of an issue already on it, marked closed. Either way the row
+moves group once GitHub has the move and not before -- **Move** says *Moving…* until then -- and a
+toast says where it went. The tab then reads the listing again behind it, which takes seconds on a
+large repository and holds nothing up; a listing asked for before the move and landing after it
+does not put the row back. A listing
+that lands during a drag or a press, or with focus in the select or Move, is drawn when that ends. A refusal
+is a notice naming the issue, one for each, since the next move's toast would replace a toast; it
+goes when the issue does move. The tab reads the listing again then too, with the row left where
+GitHub has it. Only the grip drags, so a row's title can still be selected and its #N link
 dragged as a link. Milestones themselves are not made, renamed or closed from prcoder.
 
 **PRs** is always there too: the repository's open pull requests, for picking the next
@@ -858,12 +913,16 @@ row that is on it, and cannot be picked. When the pull request closes an issue t
 milestone, that milestone is the first row, under `where #5 is`, since a pull request usually
 belongs where its issue is. A pick sets the milestone on GitHub at once, with no second step: the
 closed chip only opens, and arrows and letters only move through the open list, so nothing is
-picked but by Enter or a click on a row. Until the listing read after the write has it, the chip
-says `moving to v1.2…`; then the row is in its new group, which is opened if it was folded, and
-the focus is on its chip. A refusal is a toast, puts the chip back and reads the listing again.
+picked but by Enter or a click on a row. Until GitHub has the move, the chip
+says `moving to v1.2…`; then the row is in its new group, which stays folded if it was. The list
+stays where it is and the focus goes to the next row's chip as soon as the pick is made, as after
+an issue's Move, so ↓ opens the next one's list; in one list and by stack, where the row goes
+nowhere, the focus comes back to its own chip. A toast says where it went, and the listing is read again behind it, as
+on the Issues tab. A refusal is a notice, as there, puts the chip back and reads the listing again.
 The list is one picker for every row, on whichever row's chip was pressed last, and a listing
 landing while it is open is drawn under it without shutting it. A chip with the focus keeps it
-when the tab is drawn again, so ↓ still opens it after a listing lands.
+when the tab is drawn again, so ↓ still opens it after a listing lands, and so does every other
+control on a row of this tab or the Issues tab.
 
 A row dragged by its grip (⠿) onto a milestone's line does the same, through the same call as an
 issue's and with the same hold: the number and the title both come from the listing the tab was
@@ -903,7 +962,7 @@ slash command sent from the working copy itself, how long ago, and how many prom
 it -- `↺ /code-review 2h +3` is a review run two hours ago and three prompts of fixing since. A
 command that only changes or shows the session (`/model`, `/fast`, `/exit` and the like; `SETTINGS`
 in `public/items.js`) is neither a stage nor counted, `/clear` is a stage, and a worktree's prompts
-under `data/` are left out as they are from the last-prompt notice. With no command sent it is
+under `data/` are left out, as another pull request's. With no command sent it is
 only how long ago the last prompt was, `↺ 12m`. Hovering gives the command as typed, its time, and
 the last prompt's time and first words; the age is redrawn every half minute from what is already
 held, with nothing read. The column's
@@ -918,4 +977,7 @@ finds nothing new changes only the line under the days, which says when the file
 the PRs tab's does; one that brings a prompt draws its row tinted for a few seconds, and with the
 column minimised flashes the ↺ instead, as the Local tab flashes -- for a prompt from the working
 copy itself only, since a worktree's would leave the label just as it was. ⟳ reads it again by hand. A read that
-fails says so, with a way to try again, and leaves the list as it was.
+fails says so, with a way to try again, and leaves the list as it was. A read that redraws the
+rows keeps the focus that was in them: on the same button of the same prompt, or, if that prompt
+has gone, on its day's fold, else on ⟳. Putting it back doesn't scroll the column, since a click
+leaves the focus on its button and the column may have been scrolled away from it since.

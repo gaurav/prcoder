@@ -457,9 +457,8 @@ const SETTINGS = new Set(['/model', '/fast', '/config', '/help', '/status', '/co
  * commands -- /clear, /code-review, /wrap -- so the last one says which part
  * of it this is, and the count says how much fixing has gone on since.
  * `command` is null when none has been sent, and the answer is null when
- * nothing has. A worktree's prompts under data/ are another pull request's,
- * as for the last-prompt notice. `prompts` newest first, as the server
- * sends them.
+ * nothing has. A worktree's prompts under data/ are left out, as another pull
+ * request's. `prompts` newest first, as the server sends them.
  */
 export function historyStage(prompts) {
   const here = (prompts ?? []).filter((p) => p.where === '');

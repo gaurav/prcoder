@@ -54,6 +54,18 @@ is never removed, so rows that each need one share a picker: the row pressed
 last calls `picker()`, and the others draw `pickerFace()`, the same button
 with nothing behind it (`pullMilestone` in `queue.js`).
 
+## A redraw can take the focus, and a click
+
+A pane redraws by replacing what it drew, on a poll or as a read lands, seconds
+after whatever the user did last. The control with the focus goes with it, and
+the keyboard is on `<body>`. And a button replaced between the press and the
+release gets no click, so it looks dead the first time. In the queue's groups,
+`keepingFocus` in `queue.js` hands the focus to what is drawn in the control's
+place, and `groupsInUse` holds the redraw through a press, a drag, or a select
+in use; the press half is `presses` in `ui.js`, which the History column uses
+too. The hold covers everything in the groups, but a new kind of button on a
+row has to be named in `sameControl`, which is how the focus finds it again.
+
 ## Keyboard shortcuts go through `keys.js`
 
 `bindKeys` in `app.js` is the one table of shortcuts, and `keys.js` holds the
@@ -64,15 +76,22 @@ nothing fires behind a modal dialog such as the shortcut sheet. The
 terminal is typing too, except that a binding's `terminal()` says when the
 key would do something there -- a file open, files to step through -- and
 then it fires from the terminal and the agent does not get the key; when it
-says no, the agent does. Every binding in the table has one, and a new one
+says no, the agent does. On a Mac the agent also gets a key that types an
+ASCII symbol with Option on the reader's layout (an Italian Mac's [), whatever
+`terminal()` says; a Latin letter is still the shortcut's, and so, in Chromium,
+is a symbol the key types without Option too (a Greek Mac's /). Every binding in the table has one, and a new one
 should: the loop the keys serve ends in the terminal. A keydown listener
 beside the thing it drives would have to repeat all of this. Each binding
-carries a `label`, which is its row on the shortcut sheet (Alt+/): the sheet
+carries a `label`, which is its row on the shortcut sheet (Alt+/), and, where it
+presses a control on screen, `at`, that control's selector, which shows the key
+on it while Alt is held. The sheet
 is built from the table, so a key is never listed that the page lacks, and
 the browser suite reads the table in `docs/Panes.md` and fails unless the
 sheet lists the same keys in the same order. Add a row there with the
 binding, and argue the letter in the comment above the table (what each one steers round: browser tab switching, Firefox's menu
-letters, a Mac's dead keys, Claude Code's own Alt bindings).
+letters, a Mac's dead keys, Claude Code's own Alt bindings). `docs/Keys.md` is the map of
+every Alt key and what holds it: read it before choosing a key, and fill in the
+key's row, which `test/keys.test.js` checks against the table.
 
 The one exception is a key that only means something while typing, which
 `bindKeys` would never fire: Alt+Shift+↑ / ↓ in the queue's input, which
@@ -103,7 +122,8 @@ Notices for the human go to `toast()` or `notice()`, neither of which has
 anything to do with the terminal. `toast()` is for something already done: it
 sits over the panes and goes by itself. `notice()` is for something that
 stays true until someone acts on it: a line in the list over the right-hand
-panes, which waits to be dismissed. A `kind` on a notice keeps a repeat to
+panes, which waits to be dismissed. Keep its text to about a line, what is
+true and then what to do, and put the reasons in the docs. A `kind` on a notice keeps a repeat to
 one line and lets the page take it down (`dismissNotice`).
 
 ## The UI says "coding agent", not Claude

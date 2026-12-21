@@ -16,7 +16,8 @@ a box in the PR description, filing an issue — and WebSockets are not subject 
 all, so that page could open `/pty`, get a `claude` PTY in this repo, read what it printed and type
 at it.
 
-Every route and the socket refuse an `Origin` that is not the server's own. A request that states
+Every route and both sockets (`/pty`, and `/page`, which a page holds only to be counted and told
+of a quit) refuse an `Origin` that is not the server's own. A request that states
 none is allowed through: a browser always states one on an upgrade or a `fetch`, so nothing with an
 origin to give is being waved past, while `curl`, the drivers and prcoder's own busy-port probe keep
 working. That comparison is only worth anything if `Host` is really this machine: DNS rebinding
@@ -212,7 +213,8 @@ off with it.
 - **A new route** goes under `/api/` and through `handleApi`, which is where `sameOrigin` runs. A
   handler registered anywhere else gets no origin check.
 - **A new WebSocket path** calls `sameOrigin` before it does anything, the way `/pty` refuses before
-  the spawn rather than after.
+  the spawn rather than after. It goes in `SOCKET_PATHS` in `server.js` and is told apart in the one
+  `connection` handler, below the check, as `/page` is: one server answers every path.
 - **Anything the page sends that reaches a spawn's argv** is allowlisted, not passed through.
   The Claude pane's "Start coding agent" puts a model, an effort and `--continue` on the
   `/pty` query, and `sessionArgs` in `server.js` refuses the socket before the spawn for any other
@@ -296,7 +298,11 @@ off with it.
   directory, so the page can choose that this prcoder's worktree goes and nothing else about it.
   `remove` has to come with `lose`, the list the page was shown, and removes only while that is
   still all it would delete; the page sends back what the server told it, so a page cannot widen
-  a removal past what is in the directory, only be asked again.
+  a removal past what is in the directory, only be asked again. `prcoder cleanup` is a client of
+  this route too, quitting another prcoder that has no tab open: it sends no `Origin`, as `curl`
+  does, and gets nothing a page could not, since the decisions stay with the server it quits. It
+  sends `tabs: 0`, and the server refuses a quit while more tabs than `tabs` are open, so a tab
+  opened while cleanup's question waited is not closed under someone.
 - **A new kind of asset** — a font, an image, a worker, anything loaded rather than inlined — has to
   be allowed by the CSP beside `serveFile`, which is otherwise silent about what it blocks. The
   Prism grammars under `/vendor/prism/` are same-origin script, which `script-src 'self'` already

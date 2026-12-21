@@ -1,4 +1,4 @@
-import { h, btn, ext, api, toast, debug, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
+import { h, presses, btn, ext, api, toast, notice, dismissNotice, debug, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
 import { TABS, refLabel, refClass, refKey, refState, dueKeys, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
@@ -331,11 +331,9 @@ let pullsFailed = null;
 let pullQuery = '';
 const pullsSeen = new Set();
 // The one picker every row's milestone chip opens, and the pull request whose
-// row holds it (pullMilestone); and the rows a move is out for, each with the
-// milestone it is going to, which its chip says until the listing has it.
+// row holds it (pullMilestone).
 const PULL_PICKER = 'pull-milestone';
 let pullPicking = null;
-const pullsMoving = new Map();
 // Its order and grouping, remembered as the add-to arrow is (below).
 const PULL_SORT_KEY = 'prcoder:pull-sort';
 const PULL_GROUP_KEY = 'prcoder:pull-group';
@@ -772,10 +770,12 @@ async function fetchIssues() {
   // Asked-for time, for the states learnt from it (learnState).
   const sent = Date.now();
   try {
+    const keepMoves = movesSince(MOVES.issues);
     const got = await api('/api/issues', undefined, 'GET');
     listing = got;
     mentions = new Map(got.mentions.map((i) => [i.number, i]));
     listed = new Map(got.issues.map((i) => [i.number, i]));
+    keepMoves();
     issuesRead = sent;
     learnOpen(got.issues, 'issue', issuesRead);
     for (const m of got.mentions) learnState(urlKey(m.url) ?? refKey({ issue: m.number }, got.repo), m, issuesRead);
@@ -929,12 +929,16 @@ function issueList() {
  * reads a listing that takes seconds, so one landing mid-gesture is ordinary.
  * Safe to hold on for the reason setItems holds on the search box: both end with
  * the next click anywhere else. Move counts with its select, since focus crosses
- * to it on the way to what it acts on.
+ * to it on the way to what it acts on. And a press in the groups holds until it
+ * is let go: a button replaced between the two gets no click, and the press that
+ * takes the focus off a select is the very thing that pays what it held.
  */
-const groupsInUse = () => !!(document.querySelector('#queue-body .item.dragging')
+const groupsInUse = () => !!(press.held() || document.querySelector('#queue-body .item.dragging')
   || document.activeElement?.closest?.('#queue-body .move-to'));
 // A repaint held back, drawn once what held it is over.
 let groupsOwed = false;
+// A press on something in the groups (groupsList).
+const press = presses(() => payGroups());
 // What each tab that draws from the Issues listing paints its groups into,
 // and with what: the Issues tab its milestone groups, the PR #N tab its parts.
 const GROUPS = { issues: ['.issue-groups', issueGroups], pr: ['.pr-parts', prParts] };
@@ -949,9 +953,75 @@ const drawsIssues = () => tab in GROUPS;
 const drawGroups = () => {
   groupsOwed = false;
   const [host, groups] = GROUPS[tab] ?? [];
-  if (host) document.querySelector(`#queue-body ${host}`)?.replaceChildren(...groups());
+  if (host) keepingFocus(() => document.querySelector(`#queue-body ${host}`)?.replaceChildren(...groups()));
   staleBreakdown();
 };
+/**
+ * `draw`, which replaces a tab's groups, with the focus handed on to what was
+ * drawn in place of the control that had it: a control on a row (sameControl),
+ * or a group's line. Without it a poll or a listing landing drops the focus on
+ * <body>, seconds after a move put it on the next row (focusNext). The list is
+ * not scrolled to it: nobody asked for this redraw, and they may have scrolled
+ * on. Except that a control in view stays in view, where it was: an opened
+ * issue moved away takes its body with it, which can be taller than the pane,
+ * and everything under it goes up by that much. Only then, since otherwise the
+ * offset is best left alone: a row leaving brings the next one up to the
+ * pointer, for a run of moves. A line that has gone was a group a search no longer finds anything in,
+ * and the search is the way on from there. The picker's own button hands its
+ * own focus on (picker in picker.js), and a select in use holds the redraw.
+ */
+function keepingFocus(draw) {
+  const was = document.activeElement;
+  const row = was?.closest?.('#queue-body .item');
+  const group = was?.matches?.('#queue-body [data-group] > summary') ? was.parentElement.dataset.group : null;
+  const find = row && sameControl(was);
+  const at = (row || group) && inList(was);
+  draw();
+  if (!focusLost()) return;
+  if (find) {
+    // An issue by its repository and number (issueRow's key): the PR #N tab can
+    // list another repository's #3 beside this one's, and ▶ on the wrong row
+    // types the wrong issue.
+    const [kind, id] = row.dataset.pull ? ['pull', row.dataset.pull] : ['key', row.dataset.key];
+    const now = document.querySelector(`#queue-body .item[data-${kind}="${id}"]`);
+    if (now) find(now)?.focus({ preventScroll: true });
+  } else if (group) {
+    (document.querySelector(`#queue-body [data-group="${group}"] > summary`)
+      ?? document.querySelector('#queue-body .pull-controls input[type=search]'))?.focus({ preventScroll: true });
+  }
+  if (!at?.inView || focusLost() || document.activeElement.matches('input[type=search]')) return;
+  const now = inList(document.activeElement);
+  if (!now.inView) document.getElementById('queue-list').scrollTop += now.top - at.top;
+}
+/**
+ * Where `el` is down the queue's list as it is scrolled, and whether all of it
+ * is in view: not behind the search, which stays at the top of the list.
+ */
+function inList(el) {
+  const box = document.getElementById('queue-list').getBoundingClientRect();
+  const from = document.querySelector('#queue-body .pull-controls')?.getBoundingClientRect().bottom ?? box.top;
+  const { top, bottom } = el.getBoundingClientRect();
+  // A pixel's leeway, since focus() scrolls a control to the very edge.
+  return { top: top - box.top, inView: top >= from - 1 && bottom <= box.bottom + 1 };
+}
+/**
+ * How to find a row's control again on the row drawn in its place: a link by
+ * where it goes, ▶ and ↓ by their order, and the rest by name. By what it is
+ * and not where it comes in the row, which gains and loses links as a stack or
+ * an issue to close does. Nothing for Switch on a row that has become `here`,
+ * or a chip that is disabled while its move is out.
+ */
+function sameControl(el) {
+  if (el.matches('a[href]')) return (row) => [...row.querySelectorAll('a[href]')].find((a) => a.href === el.href);
+  if (el.matches('.actions button')) {
+    const at = [...el.parentElement.children].indexOf(el);
+    return (row) => row.querySelector('.actions')?.children[at];
+  }
+  const name = ['.disclose', '.pull-ms', '.pr-go'].find((c) => el.matches(c));
+  return name ? (row) => row.querySelector(`${name}:not(:disabled)`) : null;
+}
+/** Whether the focus is on nothing, as it is once a redraw has replaced what had it. */
+const focusLost = () => !document.activeElement || document.activeElement === document.body;
 const paintGroups = () => { if (groupsInUse()) groupsOwed = true; else drawGroups(); };
 /**
  * The element a tab's groups are repainted into. A repaint held back is paid on
@@ -961,7 +1031,7 @@ const paintGroups = () => { if (groupsInUse()) groupsOwed = true; else drawGroup
 const groupsList = (className, groups) => {
   const list = h('div', { className }, ...groups);
   list.addEventListener('focusout', () => setTimeout(payGroups));
-  return list;
+  return press.watch(list);
 };
 const payGroups = () => { if (groupsOwed) MOVES[tab]?.paint(); };
 
@@ -1117,7 +1187,8 @@ function carries(grip, row, type, number) {
     e.dataTransfer.setDragImage(row, e.clientX - at.left, e.clientY - at.top);
     row.classList.add('dragging');
   });
-  grip.addEventListener('dragend', () => { row.classList.remove('dragging'); payGroups(); });
+  // The press ended in the drag: not every browser sends its pointercancel.
+  grip.addEventListener('dragend', () => { row.classList.remove('dragging'); press.end(); payGroups(); });
 }
 
 /**
@@ -1131,30 +1202,25 @@ function carries(grip, row, type, number) {
  * Written by Move, not on change. On Linux and Windows, Chromium and Firefox
  * fire change for every arrow key on a closed select, so stepping to a milestone
  * two down wrote the one in between to GitHub on the way. What a repaint does to
- * a choice not yet moved is put it back: nothing was written.
+ * a choice not yet moved is put it back: nothing was written. While a move is
+ * out both are disabled, on where the row is going, and Move says so.
  */
 function moveControl(name, number, current, ariaLabel) {
   const kind = MOVES[name];
-  const pick = h('select', { className: 'milestone', ariaLabel, dataset: { move: String(number) } },
+  const out = kind.moving.get(number);
+  const at = out ? out.target : current;
+  const pick = h('select', { className: 'milestone', ariaLabel, disabled: !!out, dataset: { move: String(number) } },
     h('option', { value: '' }, 'No milestone'),
     ...rankMilestones(kind.milestones()).filter((m) => !m.closed || m.number === current).map((m) => h('option',
-      { value: m.title, selected: m.number === current, disabled: !!m.closed }, m.closed ? `${m.title} (closed)` : m.title)));
+      { value: m.title, selected: m.number === at, disabled: !!m.closed }, m.closed ? `${m.title} (closed)` : m.title)));
   const was = pick.value;
-  const go = btn('Move', async () => {
-    go.disabled = true;
-    const from = pick.closest('[data-group]')?.dataset.group;
-    await moveRow(name, number, pick.value || null);
-    await kind.settled();
-    // The repaint took the focus with it, and the row may have gone to a folded
-    // group: the keyboard follows it there, unless it has since gone elsewhere.
-    // A list with no groups (one of the PRs tab's) has only the row. On the
-    // tab showing a row of this kind: an issue's Move is on the PR #N tab too
-    // (MOVES.pr), where `tab !== name` dropped the focus on the floor.
-    const now = kind.row(number);
-    if (MOVES[tab] !== kind || !now || (document.activeElement && document.activeElement !== document.body)) return;
-    const to = from && kind.group(now.milestone, from);
-    if (to && !kind.searching() && closedGroups.delete(to)) kind.draw();
-    document.querySelector(`#queue-body ${to ? `[data-group="${to}"]` : ''} select.milestone[data-move="${number}"]`)?.focus();
+  const go = btn(out ? 'Moving…' : 'Move', async () => {
+    const moved = moveRow(name, number, pick.value || null);
+    if (kind.leaves()) return focusNext(kind, number);
+    // The row is staying where it is, and so does the keyboard, once the
+    // select can have it: the repaint took it.
+    await moved;
+    if (MOVES[tab] === kind && focusLost()) document.querySelector(`#queue-body select.milestone[data-move="${number}"]`)?.focus();
   }, { title: 'set this milestone on GitHub', disabled: true });
   pick.onchange = () => { go.disabled = pick.value === was; };
   return h('span', { className: 'move-to' }, pick, go);
@@ -1265,7 +1331,7 @@ function issueRow(i, { repo = null, kind = 'issue', closed = false, closes = fal
   // not listed cannot, since the move is held to the listing, and gets an empty
   // grip so the rows still line up.
   const grip = can && drag ? dragGrip() : h('span', { className: 'grip' });
-  const row = h('li', { className: `item source${closed ? ' closed' : ''}${closes ? ' closes' : ''}`, dataset: { issue: String(i.number) } },
+  const row = h('li', { className: `item source${closed ? ' closed' : ''}${closes ? ' closes' : ''}`, dataset: { issue: String(i.number), key } },
     grip,
     disclose,
     // With the repo when it is another's, as the item ↓ makes is tagged: the
@@ -1315,7 +1381,12 @@ const PULL = 'application/x-prcoder-pull';
 /**
  * What differs between the two tabs that move a row onto a milestone: the route,
  * which listing holds its milestones and rows, and how that listing is painted
- * and read again.
+ * and read again. `moving` is the rows a move is out for, each with where it
+ * is going (`title`, and `target`, its number), which the row says meanwhile;
+ * `written` the moves GitHub has that a listing on hand may not (movesSince).
+ * `leaves` is whether a move takes a row out of where it is drawn, and `rows`
+ * and `control` which rows there are and what of one takes the focus then
+ * (focusNext).
  */
 const MOVES = {
   issues: {
@@ -1323,14 +1394,16 @@ const MOVES = {
     milestones: () => listing?.milestones ?? [],
     row: (number) => listed.get(number),
     paint: () => paintGroups(),
-    draw: () => drawGroups(),
     read: () => loadIssues(true),
-    settled: async () => { while (issuesLoading) await issuesLoading; },
+    name: (number) => `#${number}`,
+    moving: new Map(),
+    written: new Map(),
     // The PR #N tab's parts -- Mentions, Closes -- hold a row whatever its
     // milestone, so a row moved from one is still there; from a milestone's
     // group on the Issues tab, it has gone.
-    group: (milestone, from) => (tab === 'pr' ? from : `m:${milestone ?? NONE}`),
-    searching: () => query.trim(),
+    leaves: () => tab === 'issues',
+    rows: 'issue',
+    control: '.disclose',
   },
   pulls: {
     route: '/api/pull/milestone',
@@ -1338,28 +1411,60 @@ const MOVES = {
     row: (number) => pullsListing?.pulls.find((p) => p.number === number),
     paint: () => paintPulls(),
     read: () => loadPulls(true),
-    settled: async () => { while (pullsLoading) await pullsLoading; },
-    // No draw, group or searching: those are moveControl's, and a pull
-    // request's row has a chip and no select (pullMilestone, movePull).
-    moving: pullsMoving,
+    name: (number) => `PR #${number}`,
+    // One list and by stack have no groups for a row to leave.
+    leaves: () => pullGroup === 'milestone',
+    rows: 'pull',
+    control: '.pull-ms',
+    moving: new Map(),
+    written: new Map(),
   },
 };
 // The PR #N tab's rows are the Issues listing's, and move through its entry:
 // MOVES[tab] is how a painter or a Move finds the kind the tab showing draws.
 MOVES.pr = MOVES.issues;
 
+/** Row `number` of the listing on hand put on a milestone GitHub has it on, if both are listed. */
+function place(kind, number, milestone) {
+  const row = kind.row(number);
+  if (row && (milestone === null || kind.milestones().some((m) => m.number === milestone))) row.milestone = milestone;
+}
+
+/**
+ * For a read of a listing, called as it is asked for: what it returns is called
+ * once the new listing is on hand, and puts the rows moved since on the
+ * milestones they were moved to. A read sent before a write can land after it,
+ * and would put the row back where it was until the next one. A move written
+ * before the read was sent is in it, so from then on GitHub's listing is
+ * believed: the row may have been moved again since, by someone else. A read
+ * that fails calls nothing, and forgets nothing.
+ */
+function movesSince(kind) {
+  const had = new Set(kind.written.values());
+  return () => kind.written.forEach((w, number) => {
+    if (had.has(w)) kind.written.delete(number); else place(kind, number, w.milestone);
+  });
+}
+
 /**
  * A row onto a milestone, or off one with null, on a drop, an issue's Move or
  * a pick in a pull request's chip: the one write
  * each of the Issues and PRs tabs makes, which GitHub's own rules call
- * triage. The tab reads the listing again after, so the row moves group once
- * GitHub has it and not before -- asking again even when a listing is already
- * out, since that one was asked for before the write.
+ * triage. The row moves group once GitHub has the write and not before, in the
+ * listing on hand, and a toast says where it went. The listing is then read
+ * again behind it, for what the move changed besides (a milestone's counts)
+ * and whatever else has moved; nothing waits for that, since it is seconds
+ * long on a large repository and triage is one move after another.
  *
- * After a refusal too. The listing the server holds the move to can differ from
- * the one drawn -- it starts empty after a restart, and a milestone can be
- * renamed on GitHub -- and left alone every move stays refused until the tab is
- * left and come back to. The repaint is for the row's select or chip, which is
+ * A refusal is a notice and not a toast, since the next move is often out by
+ * then, and its toast would take the refusal's place before it was read, with
+ * the focus gone on and the row looking like any other. It is one for each row,
+ * and goes when the row does move.
+ *
+ * The listing is read after a refusal too. The one the server holds the move to
+ * can differ from the one drawn -- it starts empty after a restart, and a
+ * milestone can be renamed on GitHub -- and left alone every move stays refused
+ * until the tab is left and come back to. The repaint is for the row's select or chip, which is
  * still showing what was refused, and which the listing may take seconds to put back.
  */
 async function moveRow(name, number, milestone) {
@@ -1367,47 +1472,78 @@ async function moveRow(name, number, milestone) {
   // Off the select, or the repaint this is for would be held back until the
   // user next clicks somewhere (groupsInUse).
   if (document.activeElement?.closest?.('#queue-body .move-to')) document.activeElement.blur();
-  // Where it already is: a row dropped on its own group, which is easily done
-  // with the group's line just above it, is not worth a write and a re-list.
+  // Where it already is, or is already going: a row dropped on its own group,
+  // which is easily done with the group's line just above it, is not worth a
+  // write and a re-list.
   const target = milestone === null ? null : kind.milestones().find((m) => m.title === milestone)?.number;
-  if ((kind.row(number)?.milestone ?? null) === target) return;
-  // A pull request's chip says where it is going while the write and the
-  // listing after it are out (movePull takes it down), since the row stays in
-  // its old group for those seconds and would otherwise look unmoved.
-  if (kind.moving) {
-    kind.moving.set(number, milestone ?? 'No milestone');
-    kind.paint();
-  }
+  const before = kind.moving.get(number);
+  if ((before ? before.target : kind.row(number)?.milestone ?? null) === target) return;
+  // The row says where it is going while the write is out, since it stays in
+  // its old group until then and would otherwise look unmoved.
+  const out = { title: milestone ?? 'No milestone', target };
+  kind.moving.set(number, out);
+  kind.paint();
+  // Its own entry only: a second move of the row may have been made meanwhile.
+  const over = () => { if (kind.moving.get(number) === out) kind.moving.delete(number); };
+  const refused = `not-moved-${name}-${number}`;
   try {
     await api(kind.route, { number, milestone });
-    // The milestone viewer and the line's pie count what is on each milestone too.
-    deps.onMoved?.();
   } catch (e) {
-    kind.moving?.delete(number);
-    toast(e.message, true);
+    over();
+    notice(`${kind.name(number)} not moved: ${e.message}`, { bad: true, kind: refused });
     kind.paint();
+    kind.read();
+    return;
   }
+  over();
+  // No number for a title the listing has lost since: the read below has it.
+  if (target !== undefined) {
+    kind.written.set(number, { milestone: target });
+    place(kind, number, target);
+  }
+  dismissNotice(refused);
+  toast(`${kind.name(number)} ${milestone === null ? 'taken off its milestone' : `moved to ${milestone}`}`);
+  kind.paint();
+  // The milestone viewer and the line's pie count what is on each milestone too.
+  deps.onMoved?.();
   kind.read();
 }
 const move = (number, milestone) => moveRow('issues', number, milestone);
 
 /**
+ * The focus on from row `number`, which has just been sent to another
+ * milestone: to the row below it in its group, or the one above, or the
+ * group's line when it was the last. The list stays where it is and is not
+ * taken to the row's new group, since a move is mostly one of a run -- working
+ * down the issues on no milestone, or what will not make a release -- and the
+ * next one is here. At once, not when the write lands, so the next can be
+ * begun while it is out; a row with a write of its own out is passed over, as
+ * it is leaving too. Not when the focus has gone elsewhere.
+ */
+function focusNext(kind, number) {
+  if (MOVES[tab] !== kind || !focusLost()) return;
+  const row = document.querySelector(`#queue-body .item[data-${kind.rows}="${number}"]`);
+  const group = row?.closest('[data-group]');
+  if (!group) return;
+  const rows = [...group.querySelectorAll('.item')];
+  const at = rows.indexOf(row);
+  const next = [...rows.slice(at + 1), ...rows.slice(0, at).reverse()].find((r) => !kind.moving.has(Number(r.dataset[kind.rows])));
+  (next?.querySelector(kind.control) ?? group.querySelector('summary')).focus();
+}
+
+/**
  * A pull request onto a milestone, by a drop on a group's line or a pick in
- * its row's chip (`follow`): moveRow, and then, once the listing read after
- * the write is in, the chip stops saying `moving to …`. After a pick the
- * keyboard follows the row, as it follows an issue's Move (moveControl): the
- * repaint took the focus, and the row may have gone to a folded group, which
- * is opened unless a search is choosing the groups -- but not when the focus
- * has since gone elsewhere, or the tab has.
+ * its row's chip (`follow`). After a pick the keyboard goes on to the next row
+ * (focusNext), or, where the row is staying -- in one list, or by stack --
+ * back to its chip once the move has landed and it can be pressed again. A
+ * drop leaves the focus alone.
  */
 async function movePull(number, milestone, { follow = false } = {}) {
-  await moveRow('pulls', number, milestone);
-  await MOVES.pulls.settled();
-  if (pullsMoving.delete(number)) paintPulls();
-  const now = MOVES.pulls.row(number);
-  if (!follow || tab !== 'pulls' || !now || (document.activeElement && document.activeElement !== document.body)) return;
-  if (pullGroup === 'milestone' && !pullQuery.trim() && closedGroups.delete(`p:${now.milestone ?? NONE}`)) drawPulls();
-  document.querySelector(`#queue-body .item[data-pull="${number}"] .pull-ms`)?.focus();
+  const moved = moveRow('pulls', number, milestone);
+  if (!follow) return;
+  if (MOVES.pulls.leaves()) return focusNext(MOVES.pulls, number);
+  await moved;
+  if (tab === 'pulls' && focusLost()) document.querySelector(`#queue-body .item[data-pull="${number}"] .pull-ms`)?.focus();
 }
 
 /**
@@ -1445,8 +1581,9 @@ function pullMilestone(p) {
   const m = list.find((x) => x.number === p.milestone) ?? null;
   const name = m ? m.title : p.milestone == null ? 'No milestone' : `milestone #${p.milestone}`;
   const label = `milestone of pull request #${p.number}`;
-  if (pullsMoving.has(p.number)) {
-    return pickerFace(h('button', { type: 'button' }), { text: `moving to ${pullsMoving.get(p.number)}…`, label, cls: 'pull-ms moving', disabled: true });
+  const out = MOVES.pulls.moving.get(p.number);
+  if (out) {
+    return pickerFace(h('button', { type: 'button' }), { text: `moving to ${out.title}…`, label, cls: 'pull-ms moving', disabled: true });
   }
   const due = m?.dueOn ? dueLabel(m.dueOn) : null;
   const short = pullGroup === 'milestone' && due;
@@ -1554,8 +1691,10 @@ async function readPulls(force, visit) {
     }
     if (force || (visit && Date.now() - pullsListing.read >= PULLS_FRESH_FOR)) {
       paintPulls();
+      const keepMoves = movesSince(MOVES.pulls);
       try {
         pullsListing = await api('/api/pulls', { fresh: true });
+        keepMoves();
         learnOpen(pullsListing.pulls, 'pull', pullsListing.read);
       } catch (e) { toast(e.message, true); }
     }
@@ -1571,15 +1710,7 @@ async function readPulls(force, visit) {
  */
 const drawPulls = () => {
   groupsOwed = false;
-  // A row's chip, focused, is drawn new like the rest, and only the picker's
-  // own button hands its focus on (picker in picker.js); every other row's is
-  // a pickerFace with nothing behind it. So the focus goes to that row's new
-  // chip here, or a poll or another row's `moving to …` drops it on <body>.
-  const at = document.activeElement?.closest?.('#queue-body .pull-ms')?.closest('.item[data-pull]')?.dataset.pull;
-  document.querySelector('#queue-body .pull-groups')?.replaceChildren(...pullGroups());
-  if (at && (!document.activeElement || document.activeElement === document.body)) {
-    document.querySelector(`#queue-body .item[data-pull="${at}"] .pull-ms:not(:disabled)`)?.focus();
-  }
+  keepingFocus(() => document.querySelector('#queue-body .pull-groups')?.replaceChildren(...pullGroups()));
   staleBreakdown();
   // The milestone chip's list, when the row that held it has gone.
   closeOrphans();

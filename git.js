@@ -298,13 +298,15 @@ export const compareUrl = (nameWithOwner, base, branch, owner) =>
  * nothing to compare, so the repo itself. An unpushed branch is refused rather
  * than pushed -- Create pushes, this only looks -- because its compare page
  * says only "nothing to compare". `pushed` is trackingHead's answer, so a push
- * from another machine needs a fetch before it counts.
+ * from another machine needs a fetch before it counts. `base` is what the
+ * compare page compares against -- the branch this one is built on, as Create
+ * finds it (compareBase in server.js) -- and the default branch unless given.
  */
-export function githubUrl({ prUrl, nameWithOwner, defaultBranch, branch, pushed, owner }) {
+export function githubUrl({ prUrl, nameWithOwner, defaultBranch, branch, pushed, owner, base = defaultBranch }) {
   if (prUrl) return prUrl;
   if (!branch || branch === defaultBranch) return `https://github.com/${nameWithOwner}`;
   if (!pushed) throw new Error(`no pull request, and ${branch} is not on GitHub yet: push it, or use Create in the pane`);
-  return compareUrl(nameWithOwner, defaultBranch, branch, owner);
+  return compareUrl(nameWithOwner, base, branch, owner);
 }
 
 /**
@@ -583,9 +585,10 @@ function stackedOn(prs, branches) {
  * commits, and the history is the same shape as if `ref` had been cut from it,
  * so git alone can take the child for the parent. A child with a pull request
  * is never taken -- branchesBelow skips what is stacked on the walk, and the
- * tie above drops one stacked on a rival -- so this is only a bare child. Local
- * reflogs ("Created from") would say, where they exist; test/git.test.js pins
- * it.
+ * tie above drops one stacked on a rival -- so this is only a bare child.
+ * test/git.test.js pins it. The Stack tab shows the guess as it is; where it
+ * would decide a real pull request's base, whyNotBase holds it to the reflog
+ * or to an open pull request first.
  */
 async function parentBranch(cwd, ref, defaultBranch, skip, prs = []) {
   const tip = await text(['rev-parse', '--verify', `${ref}^{commit}`], cwd);
@@ -611,6 +614,56 @@ async function parentBranch(cwd, ref, defaultBranch, skip, prs = []) {
     if (!under.some((b) => holders.has(b))) return hit;
     refs.push(`refs/remotes/origin/${hit}`);
   }
+}
+
+/**
+ * The branch `branch` was made from, by the oldest entry of its reflog --
+ * `branch: Created from <what was typed>`, which a rename keeps -- or null
+ * when git cannot say: no reflog (it expires, and a clone has none for what
+ * it did not make) or no such branch. One made from a commit, or by
+ * `checkout -b` with no start point, says `HEAD` or the commit, which names
+ * no branch; `git branch` with none names the branch it was on. The name is read back as a branch of origin's, as prcoder's own `--worktree
+ * --base` writes it (`refs/remotes/origin/idea`) and `checkout -b impl
+ * origin/idea` does (`origin/idea`), or a local branch (`refs/heads/idea`,
+ * `idea`).
+ */
+export async function createdFrom(cwd, branch) {
+  // 128 is a branch git does not have; one with no reflog is an empty 0.
+  const log = await answer(['log', '-g', '--format=%gs', `refs/heads/${branch}`, '--'], cwd, 128);
+  const from = log?.split('\n').at(-1).match(/^branch: Created from (.+)$/)?.[1];
+  return from?.replace(/^(?:refs\/)?(?:heads\/|(?:remotes\/)?origin\/)/, '') ?? null;
+}
+
+/**
+ * Why `base`, which branchesBelow walked to from `branch`, is not to be the
+ * base of a new pull request from it -- or null when it may be. The walk is a
+ * guess from origin's branches as this clone last fetched them, which is
+ * enough for the Stack tab to show; a compare page that opens a real pull
+ * request into it needs more:
+ *
+ * - That `branch` is built on it by more than git's guess: `base` is the head
+ *   of an open pull request, or `branch`'s reflog says it was made from
+ *   `base`. Without this, a bare child -- a pushed backup of `branch` from
+ *   before a rebase, a colleague's branch that merged an older push of it --
+ *   is taken for the parent (the ponytail on parentBranch).
+ * - That it has not merged. A squash-merged parent's commits are not in the
+ *   default branch, so the walk still names it; its pull request says.
+ * - That origin still has it: a plain `git fetch` does not prune, so a
+ *   deleted branch lives on in `refs/remotes/origin`.
+ *
+ * `states` is what GitHub says of the pull requests whose head is `base`
+ * (headStates in github.js), asked afresh by the caller: an open one wins
+ * over an older merged one, for a branch name used again. Origin is asked
+ * over the network too, and a failure of either is thrown, not taken for an
+ * answer.
+ */
+export async function whyNotBase(cwd, branch, base, states) {
+  if (!states.includes('OPEN')) {
+    if (states.includes('MERGED')) return `the pull request from ${base} has merged`;
+    if (await createdFrom(cwd, branch) !== base) return `${base} has no open pull request, and ${branch} was not made from it`;
+  }
+  if (!await remoteBranchHead(cwd, base)) return `origin no longer has ${base}`;
+  return null;
 }
 
 /** The bases under `head` by its pull request, its base's, and so on, short of the default branch. */
