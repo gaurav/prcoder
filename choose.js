@@ -110,7 +110,10 @@ export function chooseLines(listing, { nameWithOwner, branch, tracked = null, de
 }
 
 /**
- * GitHub's listing of the open pull requests (repoPulls), with `read` in ms,
+ * GitHub's listing of the open pull requests (repoPulls), with `read`, when it
+ * was asked for in ms -- not when it landed, seconds later on a large
+ * repository: the queue's tags keep whichever state is newer by it (learnOpen
+ * in public/queue.js), and a merge made meanwhile is newer than this --
  * written to `.prcoder/pulls.json` so the next reader can open from it. The
  * one way the listing is read fresh: the PRs tab's (freshPulls in
  * server.js) and `prcoder choose`'s, so the two write the same file the same
@@ -118,10 +121,10 @@ export function chooseLines(listing, { nameWithOwner, branch, tracked = null, de
  */
 export async function githubPulls(repo, nameWithOwner) {
   const [owner, name] = nameWithOwner.split('/');
+  const read = Date.now();
   const got = await repoPulls(repo, owner, name);
-  const now = Date.now();
-  await writePulls(repo, nameWithOwner, got, now).catch((e) => debug(`pulls.json not written: ${e.message}`));
-  return { ...got, read: now };
+  await writePulls(repo, nameWithOwner, got, read).catch((e) => debug(`pulls.json not written: ${e.message}`));
+  return { ...got, read };
 }
 
 /**
