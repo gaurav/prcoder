@@ -4248,6 +4248,32 @@ test('states learnt before the repository is known are drawn by the status that 
   await fresh.close();
 });
 
+// The word is a span of its own inside the link: replaced between the press and
+// the release, it took the click with it (public/CLAUDE.md, "A redraw can take
+// the focus, and a click"). Every poll repaints the tags.
+test('a click on a tag\'s state survives a poll landing mid-press, which leaves an unchanged tag alone', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')],
+    { clock: true, states: { [there(41)]: { ...OPEN, state: 'MERGED' } } });
+  await tagSays(rows, 'PR #41 · merged');
+  await fresh.evaluate(() => {
+    const tag = document.querySelector('#queue-body .item .tag');
+    window.clicks = 0;
+    window.changes = 0;
+    tag.addEventListener('click', (e) => { e.preventDefault(); window.clicks += 1; });
+    new MutationObserver((l) => { window.changes += l.length; }).observe(tag, { attributes: true, childList: true, characterData: true, subtree: true });
+  });
+  const word = await rows().locator('.tag .state').boundingBox();
+  await fresh.mouse.move(word.x + word.width / 2, word.y + word.height / 2);
+  await fresh.mouse.down();
+  const poll = fresh.waitForResponse('**/api/status');
+  await fresh.clock.fastForward(61_000);
+  await poll;
+  await fresh.waitForTimeout(200);
+  await fresh.mouse.up();
+  assert.deepEqual(await fresh.evaluate(() => [window.clicks, window.changes]), [1, 0]);
+  await fresh.close();
+});
+
 // The clock is stopped once the listing is asked for, so that no poll repaints
 // the tags for it.
 test('a tag about a mention in the description is drawn in its state as the Issues listing lands', { skip }, async () => {

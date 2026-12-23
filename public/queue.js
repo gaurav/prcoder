@@ -221,6 +221,10 @@ export const learnPulls = (list, read) => learnOpen(list, 'pull', read);
  * tag, not after the item's text, which is the owner's own words and is saved
  * as it reads when focus leaves it. A reference with no state yet is left as
  * the plain tag it always was.
+ *
+ * What is already right is not touched, and the word's span is kept while
+ * there is a word: every poll comes through here, and a span replaced between
+ * the press and the release takes the click on it with it.
  */
 function dressTag(tag) {
   // Keyed now, not when the row was drawn: the first rows are drawn from
@@ -228,13 +232,17 @@ function dressTag(tag) {
   // and a key fixed then left this repository's own tags bare until something
   // else redrew the list (seen against the real server, 2026-12-06).
   const state = refState(states.get(tagKey(tag)));
-  tag.classList.remove('open', 'draft', 'done', 'closed');
-  tag.querySelector('.state')?.remove();
-  tag.removeAttribute('title');
-  if (!state) return tag;
-  if (state.cls) tag.classList.add(state.cls);
-  if (state.word) tag.append(h('span', { className: 'state' }, ` · ${state.word}`));
-  tag.title = state.title;
+  for (const cls of ['open', 'draft', 'done', 'closed']) {
+    if (tag.classList.contains(cls) !== (cls === state?.cls)) tag.classList.toggle(cls);
+  }
+  const span = tag.querySelector('.state');
+  const word = state?.word ? ` · ${state.word}` : '';
+  if (!word) span?.remove();
+  else if (!span) tag.append(h('span', { className: 'state' }, word));
+  else if (span.textContent !== word) span.textContent = word;
+  const title = state?.title ?? '';
+  if (title && tag.title !== title) tag.title = title;
+  else if (!title && tag.hasAttribute('title')) tag.removeAttribute('title');
   return tag;
 }
 
