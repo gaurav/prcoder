@@ -44,6 +44,9 @@ const STATE_TABS = new Set(['local', 'done']);
 // When each key was last asked about, for dueKeys.
 const statesAsked = new Map();
 let statesReading = false;
+// The repository the tags were last painted for, or null before a status has
+// named it (setItems).
+let paintedHome = null;
 // The tags on Local or Completed that are on screen now, as the observer last
 // said; one taken off the page is pruned when next looked at (loadStates).
 const tagsInView = new Set();
@@ -259,6 +262,16 @@ export function setItems(next, prOnScreen = null, read = 0) {
   // Before anything below can return: the states are not the list, and a poll
   // held back by an edit or one that brings no news is still a minute gone.
   learnPrs([prOnScreen], read);
+  // The states can be in before the status that names this repository, and
+  // until it does a tag about it has no key to find its own by (tagKey). With
+  // no pull request on the branch nothing else would draw them: learnPrs has
+  // learnt nothing, loadStates finds every one fresh, and an unchanged list
+  // is not redrawn below.
+  const home = deps.home?.() ?? null;
+  if (home !== paintedHome) {
+    paintedHome = home;
+    paintStates();
+  }
   loadStates();
   // The Issues tab's search box is the other place a repaint lands under a
   // caret: its text is kept and put back, but the caret and a composition

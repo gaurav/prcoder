@@ -4225,6 +4225,29 @@ test('a states answer from a read that began before a listing left the tag out d
   await fresh.close();
 });
 
+// Everything that repaints the tags of its own accord is in before the first
+// status, or never comes: what is left is the status naming the repository.
+test('states learnt before the repository is known are drawn by the status that names it, with no pull request on the branch', { skip }, async () => {
+  const bare = { ...status, nameWithOwner: 'gaurav/prcoder', pr: null, branchPrs: [], queue: [about(5, 'pull')] };
+  const fresh = await newPage({ st: bare, ready: '#pr-head .pr-branch-name' });
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: bare.queue }));
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([listedPull(5)]) }));
+  await holdRoute(fresh, '**/api/issues');
+  const polls = await holdRoute(fresh, '**/api/status');
+  fresh.statesAsks = [];
+  const prs = fresh.waitForResponse('**/api/prs');
+  await fresh.reload();
+  await prs;
+  await fresh.waitForFunction(() => document.querySelector('#queue-body .tab[data-tab="pulls"]')?.textContent === 'PRs (1)');
+  await fresh.waitForSelector('#queue-body .item .tag.pull');
+  await fresh.waitForTimeout(100);
+  assert.equal(await fresh.locator('#queue-body .item .tag.open').count(), 0, 'nothing to key it by yet');
+  await polls[0](bare);
+  await fresh.waitForSelector('#queue-body .item .tag.open', { timeout: 5000 });
+  await asksAre(fresh, []);
+  await fresh.close();
+});
+
 // The clock is stopped once the listing is asked for, so that no poll repaints
 // the tags for it.
 test('a tag about a mention in the description is drawn in its state as the Issues listing lands', { skip }, async () => {
