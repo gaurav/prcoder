@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { withGh } from './stub-gh.js';
 
 const skip = process.platform === 'win32' ? 'the gh and git stubs are sh scripts' : false;
 
@@ -152,4 +153,23 @@ test('states are read for the two tabs that draw them and nothing else the page 
     assert.match(answer.error, /keys/);
   }
   assert.deepEqual(await calls(), before);
+});
+
+// Last in the file: it gives the server its repository's name, for good.
+test('the PRs listing says how long before the request it was read, and a fresh one 0', { skip }, async () => {
+  const pulls = (fresh) => fetch(`${base}/api/pulls`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fresh }),
+  }).then(async (r) => [r.status, await r.json()]);
+  const none = '{"data":{"repository":{"milestones":{"pageInfo":{"hasNextPage":false},"nodes":[]},"pullRequests":{"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]}}}}';
+  await withGh(() => `case "$1" in\nrepo) echo '{"nameWithOwner":"o/r","defaultBranchRef":{"name":"main"}}';;\n*) echo '${none}';;\nesac`, async (d) => {
+    // Asking for the name asks git for the remotes as well: this git has none.
+    await fs.writeFile(path.join(d, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const [status, first] = await pulls(true);
+    assert.equal(status, 200, JSON.stringify(first));
+    assert.equal(first.age, 0);
+    await new Promise((r) => setTimeout(r, 300));
+    const [, held] = await pulls(false);
+    assert.ok(held.age >= 300 && held.age < 5000, `age ${held.age}`);
+    assert.equal('read' in held, false);
+  });
 });

@@ -25,8 +25,9 @@ let saving = 0;
 
 // What GitHub last said about the issue or pull request each item is about,
 // by refKey, for the tags on Local and Completed: open, a draft, merged,
-// closed, each with `at`, when it was true. Kept here only -- it is GitHub's
-// fact, not the item's, so it is never saved with the list, and a reload
+// closed, each with `at`, when it was true by this page's clock. Kept here
+// only -- it is GitHub's fact, not the item's, so it is never saved with the
+// list, and a reload
 // starts with none. Entries are replaced by a later read and never dropped: a
 // read GitHub did not answer says nothing about a reference, and the last
 // answer is better than a bare tag.
@@ -327,11 +328,12 @@ const closedGroups = new Set();
 const expanded = new Set();
 const seen = new Set();
 // The PRs tab's: its listing (/api/pulls' answer -- milestones,
-// pulls, and `read`, when it was read, in ms), whether a read is out, its
+// pulls, and `age`), when it was read (`pullsRead`), whether a read is out, its
 // search, and which groups a listing has had (`seen`'s for this tab); its
 // groups share `closedGroups` above under keys of their own. Its rows do not
 // open: a row's milestone is a chip on its title line (pullMilestone).
 let pullsListing = null;
+let pullsRead = 0;
 let pullsReading = false;
 // The read out, and everything after it (loadPulls), for what waits on it.
 let pullsLoading = null;
@@ -1684,6 +1686,17 @@ function loadPulls(force = false, { visit = true } = {}) {
   return pullsLoading;
 }
 
+/**
+ * The PRs tab's listing asked for and put on hand, with `pullsRead`, when it
+ * was read by this page's clock: when it was asked for, less the `age` it had
+ * by then. Never a time the server gives, whose clock may not be this one.
+ */
+async function askPulls(fresh) {
+  const sent = Date.now();
+  pullsListing = await api('/api/pulls', { fresh });
+  pullsRead = sent - pullsListing.age;
+}
+
 async function readPulls(force, visit) {
   pullsReading = true;
   try {
@@ -1695,23 +1708,23 @@ async function readPulls(force, visit) {
       // is toasted only on the tab, as fetchIssues' is: the page-open read
       // is behind another tab, and leaves `?` on the strip and keeps quiet
       // until a visit, whose own read says why.
-      try { pullsListing = await api('/api/pulls', { fresh: false }); } catch (e) {
+      try { await askPulls(false); } catch (e) {
         pullsFailed = e.message;
         if (tab === 'pulls') toast(e.message, true);
         return;
       }
-      // At the listing's own `read`: one from pulls.json days ago is stale
-      // already, and says nothing a tag on screen would not ask again.
-      learnOpen(pullsListing.pulls, 'pull', pullsListing.read);
+      // At when it was read: one from pulls.json days ago is stale already,
+      // and says nothing a tag on screen would not ask again.
+      learnOpen(pullsListing.pulls, 'pull', pullsRead);
       paintPulls();
     }
-    if (force || (visit && Date.now() - pullsListing.read >= PULLS_FRESH_FOR)) {
+    if (force || (visit && Date.now() - pullsRead >= PULLS_FRESH_FOR)) {
       paintPulls();
       const keepMoves = movesSince(MOVES.pulls);
       try {
-        pullsListing = await api('/api/pulls', { fresh: true });
+        await askPulls(true);
         keepMoves();
-        learnOpen(pullsListing.pulls, 'pull', pullsListing.read);
+        learnOpen(pullsListing.pulls, 'pull', pullsRead);
       } catch (e) { toast(e.message, true); }
     }
   } finally {
@@ -1838,9 +1851,9 @@ function pullGroups() {
     }
     if (!out.length) out.push(h('p', { className: 'empty' }, 'No matching pull requests.'));
   }
-  const { read, listed, total } = pullsListing;
+  const { listed, total } = pullsListing;
   out.push(h('p', { className: 'pull-note' },
-    `Read ${age(new Date(read).toISOString())}${pullsReading ? ' · updating…' : ''}`
+    `Read ${age(new Date(pullsRead).toISOString())}${pullsReading ? ' · updating…' : ''}`
     + (listed < total ? `. The ${listed} most recently updated of ${total} open pull requests.` : '')));
   return out;
 }

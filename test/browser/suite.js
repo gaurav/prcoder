@@ -204,9 +204,10 @@ const viewOf = (number) => {
   };
 };
 // And /api/pulls, which the page asks for the last listing as it opens, for
-// the PRs tab's count, and the tab asks for a fresh one on a visit. `read` is
-// when, in ms.
-const EMPTY_PULLS = { milestones: [], pulls: [], total: 0, listed: 0, read: 0 };
+// the PRs tab's count, and the tab asks for a fresh one on a visit. `age` is
+// how long before the request it was read, in ms: a day, so it says nothing
+// about a tag that anything else has.
+const EMPTY_PULLS = { milestones: [], pulls: [], total: 0, listed: 0, age: 86_400_000 };
 
 let browser;
 let page;
@@ -4044,7 +4045,7 @@ test('a tag about an open pull request in the PRs listing takes its state from i
   const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(5, 'pull')], { states: {} });
   const row = { number: 5, title: 'five', url: 'https://github.com/gaurav/prcoder/pull/5', isDraft: true, milestone: null,
     lines: 1, additions: 1, deletions: 0, changedFiles: 1, labels: [], createdAt: '', updatedAt: '' };
-  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...EMPTY_PULLS, pulls: [row], total: 1, listed: 1, read: Date.now() } }));
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...EMPTY_PULLS, pulls: [row], total: 1, listed: 1, age: 0 } }));
   fresh.statesAsks = [];
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .item .tag.draft');
@@ -4105,7 +4106,7 @@ test('a tag held open that a newer PRs listing leaves out is asked about again',
   const row = { number: 5, title: 'five', url: 'https://github.com/gaurav/prcoder/pull/5', isDraft: false, milestone: null,
     lines: 1, additions: 1, deletions: 0, changedFiles: 1, labels: [], createdAt: '', updatedAt: '' };
   let pulls = [row];
-  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...EMPTY_PULLS, pulls, total: pulls.length, listed: pulls.length, read: Date.now() } }));
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...EMPTY_PULLS, pulls, total: pulls.length, listed: pulls.length, age: 0 } }));
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .item .tag.open');
   fresh.statesAsks = [];
@@ -4144,6 +4145,44 @@ test('a tag the switcher\'s list leaves out is asked about, though the last stat
   assert.equal(await rows().locator('.tag').textContent(), 'PR #41 · merged');
   await fresh.close();
 });
+
+// A row of the PRs tab's listing, and the tab's ⟳ pressed and landed.
+const listedPull = (number, o = {}) => ({ number, title: `pull ${number}`, url: `https://github.com/gaurav/prcoder/pull/${number}`, isDraft: false,
+  milestone: null, lines: 1, additions: 1, deletions: 0, changedFiles: 1, labels: [], createdAt: '', updatedAt: '', ...o });
+const pullsOf = (rows, o = {}) => ({ ...EMPTY_PULLS, pulls: rows, total: rows.length, listed: rows.length, age: 0, ...o });
+const reloadPulls = async (p) => {
+  await p.locator('#queue-body .tab', { hasText: 'PRs' }).click();
+  await p.waitForFunction(() => !/updating/.test(document.querySelector('#queue-body .pull-note')?.textContent ?? 'updating'));
+  const landed = p.waitForResponse('**/api/pulls');
+  await p.locator('#queue-body .pull-reload').click();
+  await landed;
+  await p.waitForFunction(() => !/updating/.test(document.querySelector('#queue-body .pull-note')?.textContent ?? 'updating'));
+  await p.locator('#queue-body .tab', { hasText: 'Local' }).click();
+};
+const tagSays = (rows, text) => until(`the tag to say ${text}`, async () => (await rows().locator('.tag').textContent()) === text);
+const branchPull = (number, state) => ({ number, title: `pull ${number}`, url: `https://github.com/gaurav/prcoder/pull/${number}`, state, isDraft: false,
+  headRefName: 'topic', baseRefName: 'main' });
+
+// Through an SSH tunnel the server's clock is another machine's. The answer has
+// a `read` here, which the route leaves out, because a listing dated by one is
+// the bug: it hides whatever the page learns next.
+for (const [which, skew] of [['ahead of', 5 * 60_000], ['behind', -5 * 60_000]]) {
+  test(`a server whose clock is ${which} the page's does not misdate its PRs listing`, { skip }, async () => {
+    const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')], { clock: true, states: { [there(41)]: OPEN } });
+    await fresh.waitForSelector('#queue-body .item .tag.open');
+    await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([listedPull(41, { isDraft: true })], { read: Date.now() + skew }) }));
+    await fresh.clock.fastForward(1000);
+    await reloadPulls(fresh);
+    // Newer than the open that was held...
+    await tagSays(rows, 'PR #41 · draft');
+    // ...and older than the poll that comes next.
+    await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: 'gaurav/prcoder', queue: [about(41, 'pull')],
+      branchPrs: [...status.branchPrs, branchPull(41, 'CLOSED')] } }));
+    await fresh.clock.fastForward(61_000);
+    await tagSays(rows, 'PR #41 · closed');
+    await fresh.close();
+  });
+}
 
 // The clock is stopped once the listing is asked for, so that no poll repaints
 // the tags for it.
@@ -5544,7 +5583,7 @@ const PULLS = {
       additions: 1500, deletions: 10, changedFiles: 40, lines: 1510, merge: 'draft', isDraft: true, milestone: null,
       closes: [{ number: 5, url: `${REPO}/issues/5`, title: 'The old thing', milestone: 'Not urgent' }], lead: 'Still **being** written, in `old.js`, for #5. ~Soon.~' }),
   ],
-  total: 3, listed: 3, read: NOW - 3_600_000,
+  total: 3, listed: 3, age: 3_600_000,
 };
 const BELOW = { branch: 'gone', names: ['older'], toDefault: true };
 // The count badge written `(N)`, as groupsOf has it.
@@ -5592,7 +5631,7 @@ async function pullsPage(listing = PULLS, { stale = true } = {}) {
   const asked = [];
   await fresh.route('**/api/pulls', (r) => {
     asked.push(r.request().postDataJSON().fresh);
-    return r.fulfill({ json: stale ? listing : { ...listing, read: NOW } });
+    return r.fulfill({ json: stale ? listing : { ...listing, age: 0 } });
   });
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .tab[data-tab="local"]');
@@ -5802,7 +5841,7 @@ test('a move made while the pull requests are being read is read again after', {
   await fresh.route('**/api/pulls', async (r) => {
     reads.push(r.request().postDataJSON().fresh);
     if (reads.length === 1) await held;
-    return r.fulfill({ json: { ...PULLS, read: NOW } });
+    return r.fulfill({ json: { ...PULLS, age: 0 } });
   });
   await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ json: { ok: true } }));
   await fresh.locator('#queue-body .pull-reload').click();
@@ -5864,7 +5903,7 @@ test('a pull request\'s grip moves it, and its link\'s drag does not', { skip: s
 // can say `here` once the checkout's poll lands.
 test('a pull request listing landing with a row\'s drag in use waits, and one landing with its milestone list open or the focus on Switch does not', { skip }, async () => {
   const { fresh } = await pullsPage(PULLS, { stale: false });
-  const retitled = (tag) => ({ ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${tag}` })) });
+  const retitled = (tag) => ({ ...PULLS, age: 0, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${tag}` })) });
   const title = fresh.locator('.item[data-pull="30"] .text');
   const land = async (tag) => {
     await fresh.route('**/api/pulls', (r) => r.fulfill({ json: retitled(tag) }));
@@ -5952,7 +5991,7 @@ test('a pull request listing landing with a row\'s drag in use waits, and one la
 // folded rather than drawn open among them.
 test('a milestone a later pull request listing brings starts folded', { skip }, async () => {
   const { fresh } = await pullsPage(PULLS, { stale: false });
-  const later = { ...PULLS, read: NOW, milestones: [...PULLS.milestones, { number: 7, title: 'Made since', dueOn: null, description: '', closed: false }],
+  const later = { ...PULLS, age: 0, milestones: [...PULLS.milestones, { number: 7, title: 'Made since', dueOn: null, description: '', closed: false }],
     pulls: PULLS.pulls.map((p) => (p.number === 20 ? { ...p, milestone: 7 } : p)) };
   await fresh.route('**/api/pulls', (r) => r.fulfill({ json: later }));
   const landed = fresh.waitForResponse('**/api/pulls');
@@ -6100,7 +6139,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   assert.deepEqual(moves, [{ number: 30, milestone: 'Needed soon' }]);
   // Then it goes to its new group, which stays folded, and the keyboard is on
   // the line of the one it left, which held nothing else.
-  await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => (p.number === 30 ? { ...p, milestone: 4 } : p)) } }); });
+  await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, age: 0, pulls: PULLS.pulls.map((p) => (p.number === 30 ? { ...p, milestone: 4 } : p)) } }); });
   release();
   await fresh.waitForSelector('[data-group="p:4"]:not([open]) .item[data-pull="30"]', { state: 'attached' });
   await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="p:none"] > summary'));
@@ -6120,7 +6159,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   assert.equal(await chip.locator('.picker-value').textContent(), 'Needed soon');
   assert.equal(asked.length, before + 2);
   // A closed milestone is listed only on the row that is on it, and cannot be picked.
-  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...PULLS, read: NOW,
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...PULLS, age: 0,
     milestones: [...PULLS.milestones, { number: 9, title: 'v0.9', dueOn: null, description: '', closed: true }],
     pulls: PULLS.pulls.map((p) => (p.number === 20 ? { ...p, milestone: 9 } : p)) } }));
   await fresh.locator('#queue-body .pull-reload').click();
@@ -6133,7 +6172,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   await openChip(fresh, 30);
   assert.deepEqual(await chipRows(fresh), ['(where #5 is)', 'Not urgent', 'No milestone [on]', 'v1.0', 'Needed soon']);
   await fresh.keyboard.press('Escape');
-  await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, read: NOW } }); });
+  await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, age: 0 } }); });
   await fresh.locator('#queue-body .pull-reload').click();
   await fresh.waitForFunction(() => !document.querySelector('[data-group="p:9"]'));
   // Dropped onto a group's line, the row moves there; an issue's row is not
@@ -6162,7 +6201,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   await fresh.close();
 });
 
-const pullsWith = (moved) => ({ ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => (p.number in moved ? { ...p, milestone: moved[p.number] } : p)) });
+const pullsWith = (moved) => ({ ...PULLS, age: 0, pulls: PULLS.pulls.map((p) => (p.number in moved ? { ...p, milestone: moved[p.number] } : p)) });
 
 // As on the Issues tab: the listing is seconds long, and the row does not wait for it.
 test('a pull request moves group once GitHub has the move, without waiting for the listing to be read again', { skip }, async () => {
@@ -6231,9 +6270,9 @@ test('moving pull request after pull request stays in the group they are moved f
   assert.equal(await fresh.locator(`[data-group="p:none"] ${chipOf(30)}`).isDisabled(), false);
   await focusOn(fresh, chipOf(46));
   // Nor does the listing landing behind them take it.
-  await reads[0]({ ...PULL_TRIAGE, read: NOW });
+  await reads[0]({ ...PULL_TRIAGE, age: 0 });
   await until('the read after the last move', () => reads.length === 2);
-  await reads[1]({ ...PULL_TRIAGE, read: NOW, pulls: PULL_TRIAGE.pulls.map((p) => ({ ...p, title: `${p.title}!`, milestone: { 43: 4, 44: 3 }[p.number] ?? p.milestone })) });
+  await reads[1]({ ...PULL_TRIAGE, age: 0, pulls: PULL_TRIAGE.pulls.map((p) => ({ ...p, title: `${p.title}!`, milestone: { 43: 4, 44: 3 }[p.number] ?? p.milestone })) });
   await fresh.waitForFunction(() => document.querySelector('.item[data-pull="46"] .text').textContent.endsWith('!'));
   await focusOn(fresh, chipOf(46));
   await fresh.close();
@@ -6264,7 +6303,7 @@ test('every control on a pull request\'s row keeps the focus when a listing land
   await noToast(fresh);
   const row = '.item[data-pull="30"]';
   let n = 0;
-  await fresh.route('**/api/pulls', (r) => { n += 1; return r.fulfill({ json: { ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${n}` })) } }); });
+  await fresh.route('**/api/pulls', (r) => { n += 1; return r.fulfill({ json: { ...PULLS, age: 0, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${n}` })) } }); });
   for (const control of ['.tag.pull', '.pr-go', '.pull-ms', '.actions button:nth-child(1)', '.actions button:nth-child(2)', '.pull-closes a']) {
     const before = n;
     // A press on ⟳ would take the focus, so it is clicked from the page.
@@ -6324,7 +6363,7 @@ test('a listing of the pull requests asked for before a move does not put the ro
   await until('the first read', () => reads.length === 1);
   assert.equal(await dropRow(fresh, '[data-group="p:4"] summary', PULL_DRAG, 30), true);
   await fresh.waitForSelector('[data-group="p:4"] .item[data-pull="30"]', { state: 'attached', timeout: 5000 });
-  await reads[0]({ ...PULLS, read: NOW });
+  await reads[0]({ ...PULLS, age: 0 });
   await until('the read asked for after the move', () => reads.length === 2);
   assert.equal(await fresh.locator('[data-group="p:4"] .item[data-pull="30"]').count(), 1, 'the older read has it on none');
   await reads[1](pullsWith({ 30: 3 }));

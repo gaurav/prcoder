@@ -379,6 +379,17 @@ const poll = () => (queuedPoll ??= serial(() => {
 }));
 
 /**
+ * `answer` for a request that arrived at `asked`, with its `read` -- when the
+ * read behind it began, by this machine's clock -- told as `age`: how long
+ * before the request that was, in ms, and 0 for a read the request started.
+ * The page takes it off its own time of asking, so it can say which of two
+ * answers is newer. `read` itself is left out: through an SSH tunnel the
+ * page's clock is another machine's, and a time from this one, compared with
+ * its own, would hide a merge for as long as the two differ.
+ */
+const aged = ({ read, ...answer }, asked) => ({ ...answer, age: Math.max(0, asked - read) });
+
+/**
  * The states on a queue tab's tags (POST /api/queue/states): the references on
  * `tab` whose refKey is in `keys`, which the page sends as the tags it has on
  * screen. Two reads of the same tags share the one already on its way, as
@@ -715,7 +726,8 @@ const routes = {
 
   /**
    * The repository's open pull requests and milestones for the queue's PRs
-   * tab (repoPulls), with `read`, when the listing was read, in ms.
+   * tab (repoPulls), with `age`, how long before this request it was read
+   * (aged).
    * Without `fresh` it is the last listing -- the one on hand, or the one
    * `.prcoder/pulls.json` holds from an earlier run -- so the tab opens at
    * once; GitHub is read only when there is none. With `fresh` it is read now
@@ -725,13 +737,14 @@ const routes = {
    * read that fails throws: the tab keeps what it was showing.
    */
   'POST /api/pulls': async ({ fresh = false } = {}) => {
+    const asked = Date.now();
     if (!fresh) {
       const held = pulls ?? await readPulls(repo, (await repoFacts()).nameWithOwner);
       // ??=: a fresh read that landed while the file was read is newer.
-      if (held) return (pulls ??= held);
-      return freshPulls.pending() ?? freshPulls();
+      if (held) return aged((pulls ??= held), asked);
+      return aged(await (freshPulls.pending() ?? freshPulls()), asked);
     }
-    return freshPulls();
+    return aged(await freshPulls(), asked);
   },
 
   /**
