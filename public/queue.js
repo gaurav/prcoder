@@ -129,10 +129,19 @@ function loadStates() {
  * what a quicker one asked later has said. Nor may a read older than the
  * listing that made a tag stale (learnOpen) call it open again; one that says
  * merged or closed agrees with that listing, and is kept.
+ *
+ * Merged is kept whatever the times say, and nothing replaces it. GitHub need
+ * not answer in the order it was asked -- a status poll waits behind the
+ * server's lock, where a listing does not -- and a merge is never undone, so
+ * of two answers that disagree the merged one is the later.
  */
 function keepState(key, state, at) {
   const held = states.get(key);
-  if (held?.at > at || (state.state === 'OPEN' && held?.stale > at)) return;
+  if (state.state === 'MERGED') {
+    states.set(key, { ...state, at });
+    return;
+  }
+  if (held?.state === 'MERGED' || held?.at > at || (state.state === 'OPEN' && held?.stale > at)) return;
   states.set(key, { ...state, at });
 }
 

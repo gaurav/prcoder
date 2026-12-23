@@ -4163,6 +4163,28 @@ const tagSays = (rows, text) => until(`the tag to say ${text}`, async () => (awa
 const branchPull = (number, state) => ({ number, title: `pull ${number}`, url: `https://github.com/gaurav/prcoder/pull/${number}`, state, isDraft: false,
   headRefName: 'topic', baseRefName: 'main' });
 
+// Reads are ordered by when they were asked for, but GitHub answers a poll that
+// waited behind the server's lock later than a listing asked for after it. A
+// merge is the one state that settles which is right: it is never undone.
+test('a merge is kept from a poll asked for before the listing that said open, and nothing later undoes it', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')], { clock: true, states: {} });
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([listedPull(41)]) }));
+  const polls = await holdRoute(fresh, '**/api/status');
+  await fresh.clock.fastForward(61_000);
+  await until('the poll to be asked for', () => polls.length);
+  await fresh.clock.fastForward(1000);
+  await reloadPulls(fresh);
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  await polls[0]({ ...status, nameWithOwner: 'gaurav/prcoder', queue: [about(41, 'pull')], branchPrs: [...status.branchPrs, branchPull(41, 'MERGED')] });
+  await tagSays(rows, 'PR #41 · merged');
+  // A listing asked for since, from a GitHub that has not caught up.
+  await fresh.clock.fastForward(1000);
+  await reloadPulls(fresh);
+  await fresh.waitForTimeout(100);
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #41 · merged');
+  await fresh.close();
+});
+
 // Through an SSH tunnel the server's clock is another machine's. The answer has
 // a `read` here, which the route leaves out, because a listing dated by one is
 // the bug: it hides whatever the page learns next.
