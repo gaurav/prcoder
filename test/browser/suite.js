@@ -1987,9 +1987,9 @@ test('a poll that leaves the branch with no pull request shuts the open mileston
 // the row keeps one. Read off computed style because that is the whole change;
 // there is no markup here to assert against.
 test('the repository is drawn as a chip, not as a fifth link', { skip }, async () => {
-  const styles = (sel) => page.$eval(sel, (el) => {
-    const s = getComputedStyle(el);
-    return { border: parseFloat(s.borderTopWidth), line: s.textDecorationLine };
+  const styles = async (sel) => ({
+    border: parseFloat(await styleOf(page, sel, 'border-top-width')),
+    line: await styleOf(page, sel, 'text-decoration-line'),
   });
   const repo = await styles('#pr-head .pr-repo');
   const way = await styles('#pr-head .pr-links a:not(.primary, .pr-repo)');
@@ -2004,12 +2004,9 @@ test('the repository is drawn as a chip, not as a fifth link', { skip }, async (
 // of the state and the branches. Order is asserted by position in the DOM,
 // which is HEAD_ORDER in pr.js; change the two together.
 test('the pull request is a filled button on the row under the title', { skip }, async () => {
-  const pr = page.locator('#pr-head .pr-links a.primary');
-  assert.equal(await pr.textContent(), 'PR #12');
-  const s = await pr.evaluate((el) => {
-    const c = getComputedStyle(el);
-    return { bg: c.backgroundColor, line: c.textDecorationLine };
-  });
+  const pr = '#pr-head .pr-links a.primary';
+  assert.equal(await page.locator(pr).textContent(), 'PR #12');
+  const s = { bg: await styleOf(page, pr, 'background-color'), line: await styleOf(page, pr, 'text-decoration-line') };
   assert.notEqual(s.bg, 'rgba(0, 0, 0, 0)', `the button should be filled, ${JSON.stringify(s)}`);
   assert.equal(s.line, 'none');
   const order = await page.$$eval('#pr-head > *', (els) => els.map((e) => e.className));
