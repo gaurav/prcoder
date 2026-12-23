@@ -155,6 +155,32 @@ test('states are read for the two tabs that draw them and nothing else the page 
   assert.deepEqual(await calls(), before);
 });
 
+// Two tabs asking about the same tags share one read, and the second to ask
+// must not take the answer for one as new as its own question: a pull request
+// merged in between is still open in it. `age` is how long before the request
+// its read began, so the page can date it by its own clock (loadStates).
+test('a request that joins a read already under way is told how long before it that read began', { skip }, async () => {
+  await queue([{ text: 'a', done: false, issue: 7, repo: 'o/r', kind: 'pull', deleted: false }]);
+  await withGh((d) => `echo x >> "${d}/calls"\nwhile [ ! -e "${d}/go" ]; do sleep 0.05; done\n`
+    + `echo '{"data":{"repository":{"i7":{"__typename":"PullRequest","title":"t","url":"https://github.com/o/r/pull/7","state":"OPEN","isDraft":false}}}}'`, async (d) => {
+    const first = states('local');
+    while (!await fs.access(path.join(d, 'calls')).then(() => true, () => false)) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 300));
+    const second = states('local');
+    await new Promise((r) => setTimeout(r, 100));
+    await fs.writeFile(path.join(d, 'go'), '');
+    const [[, a], [, b]] = await Promise.all([first, second]);
+    assert.equal(await fs.readFile(path.join(d, 'calls'), 'utf8'), 'x\n', 'one read for both');
+    assert.deepEqual(b.states, a.states);
+    assert.equal(b.states['o/r#7'].state, 'OPEN');
+    // The read began for the first request, and at least the wait before the second.
+    assert.equal(a.age, 0);
+    assert.ok(b.age >= 300 && b.age < 5000, `age ${b.age}`);
+    // A time by this clock is no use to a page on another machine's.
+    assert.equal('read' in b, false);
+  });
+});
+
 // Last in the file: it gives the server its repository's name, for good.
 test('the PRs listing says how long before the request it was read, and a fresh one 0', { skip }, async () => {
   const pulls = (fresh) => fetch(`${base}/api/pulls`, {

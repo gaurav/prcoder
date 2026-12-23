@@ -107,7 +107,9 @@ function loadStates() {
   statesReading = true;
   api('/api/queue/states', { tab, keys: due }).then((answer) => {
     for (const [key, state] of Object.entries(answer?.states ?? {})) {
-      keepState(key, state, at);
+      // Less its age: the server may have answered from a read another tab
+      // started, before a merge this one already knows of.
+      keepState(key, state, at - answer.age);
     }
     // Not asked yet, so due again at once.
     for (const key of answer?.skipped ?? []) statesAsked.delete(key);

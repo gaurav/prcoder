@@ -283,7 +283,7 @@ async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', be
   await p.route('**/api/queue/states', (r) => {
     const asked = r.request().postDataJSON();
     (p.statesAsks ??= []).push(asked);
-    const { states = {}, ...rest } = p.states ?? { read: 0, unchecked: null };
+    const { states = {}, ...rest } = p.states ?? { age: 0, unchecked: null };
     return r.fulfill({ json: { ...rest, states: Object.fromEntries(Object.entries(states).filter(([k]) => asked.keys?.includes(k))) } });
   });
   await p.route('**/api/issues', (r) => r.fulfill({ json: EMPTY_ISSUES }));
@@ -3839,7 +3839,7 @@ test('adding from another tab stays on it and flashes Local', { skip }, async ()
 // with the shape POST /api/queue/ref gives (github.test.js has the lookup).
 async function refPage(answer, queue = [], { states = null, ...opts } = {}) {
   const fresh = await newPage(opts);
-  if (states) fresh.states = { read: 0, states, unchecked: null };
+  if (states) fresh.states = { age: 0, states, unchecked: null };
   const typed = [];
   await fresh.routeWebSocket('**/pty', (ws) => ws.onMessage((m) => {
     const msg = JSON.parse(m);
@@ -4110,7 +4110,7 @@ test('a tag held open that a newer PRs listing leaves out is asked about again',
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .item .tag.open');
   fresh.statesAsks = [];
-  fresh.states = { read: 0, unchecked: null, states: { [there(5)]: { ...OPEN, state: 'MERGED' } } };
+  fresh.states = { age: 0, unchecked: null, states: { [there(5)]: { ...OPEN, state: 'MERGED' } } };
   // Merged since: ⟳ on the PRs tab reads a listing without it.
   pulls = [];
   await fresh.locator('#queue-body .tab', { hasText: 'PRs' }).click();
@@ -4136,7 +4136,7 @@ test('a tag the switcher\'s list leaves out is asked about, though the last stat
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .item .tag.open');
   fresh.statesAsks = [];
-  fresh.states = { read: 0, unchecked: null, states: { [there(41)]: { ...OPEN, state: 'MERGED' } } };
+  fresh.states = { age: 0, unchecked: null, states: { [there(41)]: { ...OPEN, state: 'MERGED' } } };
   // Merged since. Opening the Stack tab reads the list again.
   prs = [];
   await fresh.locator('#pr-head .tab', { hasText: 'Stack' }).click();
@@ -4184,6 +4184,25 @@ for (const [which, skew] of [['ahead of', 5 * 60_000], ['behind', -5 * 60_000]])
   });
 }
 
+// The server lets a second tab join a read the first one started, so an answer
+// can be older than the question, by `age`.
+test('a states answer from a read that began before a listing left the tag out does not make it open again', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')], { clock: true, states: { [there(41)]: OPEN } });
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([]) }));
+  fresh.statesAsks = [];
+  fresh.states = { age: 30_000, unchecked: null, states: { [there(41)]: OPEN } };
+  await fresh.clock.fastForward(31_000);
+  await reloadPulls(fresh);
+  await asksAre(fresh, ['local']);
+  // Still due, so the next poll asks again rather than ten minutes on.
+  fresh.states = { age: 0, unchecked: null, states: { [there(41)]: { ...OPEN, state: 'CLOSED' } } };
+  await fresh.clock.fastForward(61_000);
+  await asksAre(fresh, ['local', 'local']);
+  await tagSays(rows, 'PR #41 · closed');
+  await fresh.close();
+});
+
 // The clock is stopped once the listing is asked for, so that no poll repaints
 // the tags for it.
 test('a tag about a mention in the description is drawn in its state as the Issues listing lands', { skip }, async () => {
@@ -4205,7 +4224,7 @@ test('a read GitHub did not answer leaves the tags as they were, and says nothin
   const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')],
     { clock: true, states: { [there(1)]: OPEN } });
   await fresh.waitForSelector('#queue-body .item .tag.open');
-  fresh.states = { read: 0, states: {}, unchecked: 'gaurav/prcoder: error connecting to api.github.com' };
+  fresh.states = { age: 0, states: {}, unchecked: 'gaurav/prcoder: error connecting to api.github.com' };
   await fresh.clock.fastForward(STALE);
   await asksAre(fresh, ['local', 'local']);
   // A failed request is the same as an answer with nothing in it, and is
@@ -4226,7 +4245,7 @@ test('a read GitHub did not answer leaves the tags as they were, and says nothin
 // The states land on the tags in place. A repaint of the list would do it too,
 // and take the caret and the unsaved words with it.
 test('states arriving while an item is being edited change its tag and leave the edit alone', { skip }, async () => {
-  const state = (s) => ({ read: 0, unchecked: null, states: { [there(1)]: { state: s, isDraft: false, stateReason: null, kind: 'pull' } } });
+  const state = (s) => ({ age: 0, unchecked: null, states: { [there(1)]: { state: s, isDraft: false, stateReason: null, kind: 'pull' } } });
   const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')], { clock: true, states: state('OPEN').states });
   await fresh.waitForSelector('#queue-body .item .tag.open');
   const text = rows().locator('.text');
@@ -4256,7 +4275,7 @@ test('rows drawn before the repository is known are drawn in their states once i
   await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: home, queue } }));
   await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
   const merged = { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' };
-  fresh.states = { read: 0, unchecked: null, states: { [there(3)]: merged, 'cli/cli#9': { ...merged, kind: 'issue', state: 'CLOSED' } } };
+  fresh.states = { age: 0, unchecked: null, states: { [there(3)]: merged, 'cli/cli#9': { ...merged, kind: 'issue', state: 'CLOSED' } } };
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .item .tag.pull');
   // Nothing is asked while a reference's repository would be a guess.

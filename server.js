@@ -392,8 +392,9 @@ const aged = ({ read, ...answer }, asked) => ({ ...answer, age: Math.max(0, aske
 /**
  * The states on a queue tab's tags (POST /api/queue/states): the references on
  * `tab` whose refKey is in `keys`, which the page sends as the tags it has on
- * screen. Two reads of the same tags share the one already on its way, as
- * status polls share `queuedPoll`.
+ * screen. Two reads of the same tags share the one already on its way, and
+ * `read` is when that began, not when it lands: what it says of a pull
+ * request may be from before the second was asked for.
  *
  * Which references to ask about is read from the queue file here; `keys` only
  * narrows that list and never adds to it, so nothing the page says reaches
@@ -414,6 +415,7 @@ const queueStates = (tab, keys) => {
   const id = `${tab} ${wanted.join(' ')}`;
   if (!readingStates.has(id)) {
     readingStates.set(id, (async () => {
+      const read = Date.now();
       const home = info?.nameWithOwner;
       const want = new Set(wanted);
       const items = (await readQueue(repo, home)).filter(TABS[tab]).filter((i) => i.issue);
@@ -421,7 +423,7 @@ const queueStates = (tab, keys) => {
       const asked = items.map((i) => ({ repo: i.repo ?? home, number: i.issue }))
         .filter((r) => r.repo && want.has(refKey({ repo: r.repo, issue: r.number })));
       const { states, unchecked, skipped } = asked.length ? await refStates(repo, asked) : { states: {}, unchecked: null, skipped: [] };
-      return { read: Date.now(), states, unchecked, skipped };
+      return { read, states, unchecked, skipped };
     })().finally(() => readingStates.delete(id)));
   }
   return readingStates.get(id);
@@ -1005,7 +1007,8 @@ const routes = {
   /**
    * The GitHub state of the issues and pull requests the items on `tab` are
    * about -- `local` or `done`, the two tabs that draw it on their tags --
-   * that `keys` names, as `{ read, states, unchecked, skipped }`: `states`
+   * that `keys` names, as `{ age, states, unchecked, skipped }`: `age` is
+   * how long before this request the read began (aged), `states` is
    * keyed by refKey, and `skipped` the keys past refStates' call ceiling, as
    * refStates returns them. The pane asks only about the tags on screen whose
    * state it has not got or has had too long (dueKeys in public/items.js).
@@ -1016,10 +1019,11 @@ const routes = {
    * for what was not read, so the pane keeps the states it had: an error here
    * would be a line in the server's terminal every minute someone is offline.
    */
-  'POST /api/queue/states': ({ tab, keys } = {}) => {
+  'POST /api/queue/states': async ({ tab, keys } = {}) => {
+    const asked = Date.now();
     if (!STATE_TABS.has(tab)) throw new Error('states are read for the queue\'s local or done tab');
     if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string')) throw new Error('states are read for the tags the page names in `keys`');
-    return queueStates(tab, keys.slice(0, REF_STATES_MOST));
+    return aged(await queueStates(tab, keys.slice(0, REF_STATES_MOST)), asked);
   },
 
   /**
