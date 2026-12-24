@@ -64,3 +64,27 @@ test('adding, ticking, reordering and deleting queue items runs neither gh nor g
   const stored = JSON.parse(await fs.readFile(path.join(dir, '.prcoder', 'queue.json'), 'utf8'));
   assert.equal(stored.items.length, 2);
 });
+
+// What the prcoder in a worktree sends as the worktree is removed (moveQueue
+// in worktrees.js): added after what is there, told to every open page, and
+// no more gh or git than any other write of the list.
+test('items added from another working copy go on the end, and every page is told', { skip }, async () => {
+  await queue([{ text: 'here already' }]);
+  const page = new WebSocket(`${base.replace('http', 'ws')}/page`);
+  await new Promise((res, rej) => { page.onopen = res; page.onerror = rej; });
+  const told = new Promise((res) => { page.onmessage = (e) => res(JSON.parse(e.data)); });
+  const add = (body) => fetch(`${base}/api/queue/add`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }).then(async (r) => [r.status, await r.json()]);
+  try {
+    assert.deepEqual(await add({ items: 'x' }), [500, { error: 'the items to add must be sent as {items}' }]);
+    assert.deepEqual(await add({ items: [{ text: 'moved', issue: 9, repo: 'other/repo', kind: 'pull' }, { text: 'and this' }] }), [200, { added: 2 }]);
+    const [, items] = await queue();
+    assert.deepEqual(items.map((i) => i.text), ['here already', 'moved', 'and this']);
+    assert.deepEqual([items[1].issue, items[1].repo, items[1].kind], [9, 'other/repo', 'pull']);
+    assert.deepEqual(await told, { queued: items.slice(1) });
+    assert.deepEqual(await calls(), []);
+  } finally {
+    page.close();
+  }
+});

@@ -15,9 +15,10 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { worktreeLoss, commitsOnlyHere, removeWorktree, linkedWorktree, workTreeTop, worktrees, currentBranch } from './git.js';
-import { readRunning, alive, madeHere } from './store.js';
-import { readQueue } from './queue.js';
-import { worktreeLosses, removalClauses } from './cli.js';
+import { readRunning, readStore, alive, madeHere } from './store.js';
+import { readQueue, writeQueue } from './queue.js';
+import { removalCost, removalClauses, stays, queueItems } from './cli.js';
+import { TABS } from './public/items.js';
 
 /** Where `--worktree` makes its worktrees: PRCODER_WORKTREES, or ~/.prcoder/worktrees. */
 export const worktreesRoot = () => (process.env.PRCODER_WORKTREES
@@ -75,17 +76,58 @@ export async function inUse(where) {
  */
 export const sameLoss = (shown, now) => Boolean(now) && JSON.stringify(now.lose) === JSON.stringify(shown);
 
+// How long moveQueue waits for the prcoder in the main working copy to take the
+// items: its writes queue behind whatever gh or git call it is on.
+export const MOVE_TIMEOUT = 10_000;
+
+/**
+ * Moves what is on Local in the queue of the worktree at `from` to the end of
+ * the queue of `main`, the main working copy, as the worktree is about to be
+ * removed, and answers how many went. Completed and Deleted are left: they
+ * are done with, and go with the worktree.
+ *
+ * Through the prcoder in `main` when one is running there, never its file:
+ * a page open on it saves its own whole list, and one not told of the items
+ * would erase them with its next edit (POST /api/queue/add in server.js). A
+ * throw is a queue that was not moved, and the caller must then keep the
+ * worktree, which has the only copy.
+ *
+ * Written there first and taken off here after, as moveOut in server.js does:
+ * what fails in between leaves two copies rather than none. Taken off at all,
+ * though the worktree is going, because git can still refuse the removal.
+ */
+export async function moveQueue(from, main) {
+  const { items } = (await readStore(from)).store;
+  const moving = items.filter(TABS.local);
+  if (!moving.length) return 0;
+  const there = await prcoderIn(main);
+  if (there) {
+    const res = await fetch(`${there.url}/api/queue/add`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: moving }), signal: AbortSignal.timeout(MOVE_TIMEOUT),
+    }).catch((e) => {
+      throw new Error(e.name === 'TimeoutError' ? `${there.url} did not answer, and may still add the items` : `${there.url}: ${e.message}`);
+    });
+    if (res.status === 404) throw new Error(`${there.url} is an older prcoder that cannot take them; restart it`);
+    if (!res.ok) throw new Error(await res.json().then((r) => r.error, () => `${there.url} answered ${res.status}`));
+  } else {
+    await writeQueue(main, [...await readQueue(main), ...moving]);
+  }
+  await writeQueue(from, items.filter((i) => !moving.includes(i)));
+  return moving.length;
+}
+
 /**
  * What removing the worktree at `where` would cost, as a quit counts it
- * (leaving in server.js): `{ lose, unpushed, force }`. The queue is the
- * worktree's own, in its `.prcoder/`. There is no poll here to give the pull
+ * (leaving in server.js): `{ lose, moves, unpushed, force }`. The queue is the
+ * worktree's own, in its `.prcoder/`, and `main` is where its items go
+ * (removalCost). There is no poll here to give the pull
  * request's head, so a branch checked out from `refs/pull/<n>/head` counts
  * no commits as unpushed (commitsOnlyHere).
  */
-export async function survey(where) {
+export async function survey(where, main) {
   const [loss, commits, queue] = await Promise.all([worktreeLoss(where), commitsOnlyHere(where), readQueue(where)]);
   return {
-    lose: worktreeLosses({ ...loss, orphaned: commits.orphaned, queue }),
+    ...removalCost({ ...loss, orphaned: commits.orphaned, queue, main }),
     unpushed: commits.unpushed,
     force: loss.changed + loss.untracked > 0,
   };
@@ -129,7 +171,8 @@ async function quitThere(w, { answer, say }) {
       r = await quitAt(now.url, { force: true, tabs: 0, ...(worktree && { worktree, lose: r.worktree.lose }) });
     }
     if (r.error) return say(`not quit: ${r.error}`);
-    say(`quit the prcoder at ${now.url}${r.removed ? `, which removes ${r.removed} as it goes` : ''}`);
+    say(`quit the prcoder at ${now.url}${r.removed ? `, which removes ${r.removed} as it goes` : ''}`
+      + `${r.moves ? `, moving its ${queueItems(r.moves.items)} to the queue in ${r.moves.to}` : ''}`);
   } catch (e) {
     say(`not quit: ${now.url} did not answer (${e.message})`);
   }
@@ -142,7 +185,8 @@ const subdirs = async (dir) => (await fs.readdir(dir, { withFileTypes: true }).c
 /**
  * One directory under the root, as cleanup sees it: `{ path, kind }`, where
  * `kind` is `made` (a worktree prcoder made, with `common`, its repository's
- * shared git directory, and `path` as git spells it), `gone` (one prcoder
+ * shared git directory, `main`, its main working copy or null, and `path` as
+ * git spells it), `gone` (one prcoder
  * made whose repository is no longer there: its `.git` names a git directory
  * that is not) or `other` (anything else, left alone and only counted).
  *
@@ -157,7 +201,7 @@ async function classify(dir) {
   if (!existsSync(path.resolve(dir, gitdir))) return { path: dir, kind: 'gone' };
   const linked = await linkedWorktree(dir).catch(() => null);
   if (!linked) return { path: dir, kind: 'other' };
-  return { path: await workTreeTop(dir), kind: 'made', common: linked.common };
+  return { path: await workTreeTop(dir), kind: 'made', common: linked.common, main: linked.main };
 }
 
 /**
@@ -210,7 +254,8 @@ export function idleLine(idle) {
  * removing it deletes. Every removal reads the worktree again first and goes
  * ahead only if nothing has been added since it was listed (sameLoss), and a
  * prcoder that has started in it since stops it; anything else is asked about
- * afresh. One whose repository is gone is listed with the `rm -rf` that
+ * afresh. Its queue's items are moved to the main working copy's first
+ * (moveQueue), and one whose items cannot be is not removed. One whose repository is gone is listed with the `rm -rf` that
  * would delete it, and not touched: git has none of it, so nothing could get
  * it back. A `<repository>-<hash>` directory left empty -- a quit's removal
  * leaves one too -- is removed.
@@ -225,7 +270,7 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
   for (const w of made) {
     w.branch = await currentBranch(w.path).catch(() => '');
     w.busy = await inUse(w.path);
-    if (!w.busy) Object.assign(w, await survey(w.path));
+    if (!w.busy) Object.assign(w, await survey(w.path, w.main));
   }
   const on = (w) => (w.branch ? ` (${w.branch})` : '');
   const others = found.filter((f) => f.kind === 'other').length;
@@ -241,7 +286,7 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
   for (const w of made.filter((m) => m.busy)) {
     say(`  in use   ${w.path}${on(w)}: ${w.busy === 'starting' ? 'a prcoder is starting there' : `prcoder at ${w.busy.url}${tabs(w.busy.tabs)}`}, so left alone`);
   }
-  for (const w of clean) say(`  clean    ${w.path}${on(w)}: nothing git lacks`);
+  for (const w of clean) say(`  clean    ${w.path}${on(w)}: ${['nothing git lacks', ...stays(w)].join('; ')}`);
   for (const w of holding) say(`  holds    ${w.path}${on(w)}: ${removalClauses(w).join('; ')}`);
   for (const g of found.filter((f) => f.kind === 'gone')) say(`  orphan   ${g.path}: its repository is gone, so git has none of it; \`rm -rf ${g.path}\` deletes it`);
   if (others) say(`${others} other director${others > 1 ? 'ies' : 'y'} there ${others > 1 ? 'are' : 'is'} not prcoder's worktree${others > 1 ? 's' : ''}, and left alone`);
@@ -262,11 +307,18 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
       say(`not removed: a prcoder has started in ${w.path} since`);
       return true;
     }
-    const now = await survey(w.path);
+    const now = await survey(w.path, w.main);
     if (!sameLoss(shown.lose, now) || (now.unpushed && !shown.unpushed)) {
       Object.assign(w, now);
       say(`${w.path} has changed since it was listed`);
       return false;
+    }
+    try {
+      const moved = w.main ? await moveQueue(w.path, w.main) : 0;
+      if (moved) say(`moved ${queueItems(moved)} from ${w.path} to the queue in ${w.main}`);
+    } catch (e) {
+      say(`not removed: its queue could not be moved to ${w.main}: ${e.message}\n  it is still at ${w.path}, with its queue`);
+      return true;
     }
     try {
       await removeWorktree(w.common, w.path, { force: now.force });

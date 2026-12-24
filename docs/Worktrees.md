@@ -130,8 +130,16 @@ does not have:
   choosing to remove passes `--force`, and they are deleted.
 - **ignored files.** git deletes these without a word, forced or not: `node_modules`, an `.env`,
   build output. Up to three are named.
-- **the queue.** `.prcoder/` is in the worktree and ignored, so `.prcoder/queue.json` goes with it;
-  the items still on Local are counted. A queue kept elsewhere with `--queue` stays.
+
+The queue is in the worktree too, in its ignored `.prcoder/`, but its items are not deleted: the
+ones still on Local move to the end of the main working copy's queue as the worktree goes, and the
+question says how many and where. Completed and Deleted go with the worktree. If a prcoder is
+running in the main working copy the items go through it, and its open tabs show them at once;
+otherwise they are written to its `.prcoder/queue.json`. If they cannot be moved -- that prcoder is
+too old to take them, or does not answer in ten seconds -- the worktree is not removed, and the
+terminal says why. Keeping the worktree keeps its queue where it is, a queue kept elsewhere with
+`--queue` stays there, and in a repository with no main working copy, a bare one, there is nowhere
+to move the items: they are deleted with the worktree and counted among the rest.
 
 Commits on a branch are never among them. A worktree's branch stays when the worktree goes, with
 every commit on it, pushed or not, and can be checked out again anywhere. Two things about commits
@@ -145,7 +153,7 @@ that nothing else names; those do go with it, and are listed first.
 One case is not asked about. A worktree that `--worktree` made, with nothing in it that git lacks,
 no commit on its branch that is on this machine alone, and nothing else at stake in the quit, is
 removed as prcoder goes, and the terminal and the page
-say so: the directory is one this command made and can make again in a second. prcoder knows its
+say so. Items in its queue do not make it ask, since they move: the directory is one this command made and can make again in a second. prcoder knows its
 own by `.prcoder/worktree.json`, written as it makes one. A worktree made by hand is always asked
 about, however clean.
 
@@ -187,6 +195,8 @@ in every repository:
 
 A directory there that prcoder did not make is counted and left alone. Every removal reads the
 worktree again first, and one that has gained something since it was listed is asked about again
-rather than removed, as at a quit; one a prcoder has started in since is left. The branch stays.
+rather than removed, as at a quit; one a prcoder has started in since is left. Its queue's items
+move to its main working copy's queue first, as at a quit, and one whose items cannot be moved is
+not removed. The branch stays.
 A `<repository>-<hash>` directory left empty, which a quit's removal leaves too, goes as well. With
 no one to answer -- the input at its end -- nothing is removed.

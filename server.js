@@ -17,9 +17,9 @@ import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
 import { readQueue, writeQueue, quote } from './queue.js';
 import { readHistory } from './history.js';
-import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
+import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, removalCost, queueItems, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
-import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
+import { whoami, prcoderIn, sameLoss, moveQueue, MOVE_TIMEOUT, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
 import { toggleTask, refs, wholeRef, resolveRef } from './public/tasks.js';
 import { grammars } from './public/diff.js';
@@ -614,14 +614,14 @@ const routes = {
       throw new Error(`${pages.size} tab${pages.size > 1 ? 's are' : ' is'} open on this prcoder now`);
     }
     if ((!force && !unasked && (risk.length || wt)) || changed) {
-      return { risk, ...(wt && { worktree: { name: wt.name, path: wt.path, lose: wt.lose, unpushed: wt.unpushed } }) };
+      return { risk, ...(wt && { worktree: { name: wt.name, path: wt.path, lose: wt.lose, unpushed: wt.unpushed, ...(wt.moves && { moves: wt.moves }) } }) };
     }
     if (worktree === 'remove' && !wt) throw new Error('this working copy is not a worktree prcoder can remove');
     const remove = worktree === 'remove' || (unasked && worktree === undefined) ? wt : null;
     // Deferred so the reply goes out first: process.exit doesn't wait for it.
     setTimeout(() => quit({ remove }), 100);
-    // `removed`, for the page to say: nothing else would, once it has gone.
-    return { quit: true, ...(remove && { removed: remove.path }) };
+    // `removed` and `moves`, for the page to say: nothing else would, once it has gone.
+    return { quit: true, ...(remove && { removed: remove.path }), ...(remove?.moves && { moves: remove.moves }) };
   },
 
   /**
@@ -904,6 +904,24 @@ const routes = {
   'PUT /api/queue': ({ items }) => saveQueue(items),
 
   /**
+   * Items put on the end of the queue, whatever is in it: what a prcoder in a
+   * worktree sends to this one, in the main working copy, as its worktree is
+   * removed (moveQueue in worktrees.js). Not a GET and a PUT from there, which
+   * would drop anything saved here in between.
+   *
+   * Every open page is told down its own socket, not left to its next poll,
+   * up to a minute off: a page saves the whole of the list it holds, so one
+   * that did not know of these would take them out with its next edit.
+   */
+  'POST /api/queue/add': async ({ items } = {}) => {
+    if (!Array.isArray(items)) throw new Error('the items to add must be sent as {items}');
+    const was = await readQueue(repo, info?.nameWithOwner);
+    const queued = (await saveQueue([...was, ...items])).slice(was.length);
+    for (const ws of pages) ws.send(JSON.stringify({ queued }));
+    return { added: queued.length };
+  },
+
+  /**
    * The first issue or pull request `text` refers to, looked up so the queue
    * can add an item about it: its title for an input that is nothing but the
    * reference, and the number, repo and kind for the item's tag. `{ref: null}`
@@ -1102,7 +1120,8 @@ const ptys = new Set();
 // agent exiting closes its socket, and the page stays at the exit bar, with its
 // Start and Continue, counting as nobody. A quit closes these with QUIT_CODE
 // too (tellTabs), which is how a page at the exit bar learns at once that
-// prcoder has gone.
+// prcoder has gone. The one thing sent down them is the items another working
+// copy adds to the queue (POST /api/queue/add).
 const pages = new Set();
 
 /**
@@ -1650,8 +1669,9 @@ function tellTabs(ms) {
 // own (tellTabs, `stopped`); stdout is waited on after the removal, not
 // before, since a reader that never catches up must not hold the removal
 // back either.
-// Five seconds past git's own limit, for the line that says how it went.
-const REMOVAL_STOP = REMOVAL_TIMEOUT + 5000;
+// Past git's own limit by the queue's move before it, and by ten seconds for
+// finding who to move it to and the line that says how it went.
+const REMOVAL_STOP = REMOVAL_TIMEOUT + MOVE_TIMEOUT + 10_000;
 let quitting = false;
 function quit({ remove = null } = {}) {
   if (quitting) return;
@@ -1683,7 +1703,7 @@ function quit({ remove = null } = {}) {
 
 /**
  * What a quit can do about the worktree this prcoder is in: `{ name, path,
- * lose, unpushed, force, made }`, or null when there is nothing to offer -- the repository's
+ * lose, moves, unpushed, force, made }`, or null when there is nothing to offer -- the repository's
  * main working copy, a worktree another prcoder is also running in, or one
  * someone locked. `lose` is what removing it would delete that git does not
  * have (worktreeLosses), and `force` whether git has to be told `--force`,
@@ -1691,8 +1711,10 @@ function quit({ remove = null } = {}) {
  * `unpushed` is the commits on its branch that no remote has: kept, with the
  * branch, but worth the question. `made` is whether prcoder made it.
  *
- * The queue is in `lose` only while its file is in the worktree: one moved
- * with --queue stays where it is. It is read from the file, not from the last
+ * The queue counts only while its file is in the worktree: one moved
+ * with --queue stays where it is. Its items on Local are in `moves`, on their
+ * way to the main working copy's queue, or in `lose` with none to go to
+ * (removalCost). It is read from the file, not from the last
  * poll's copy: that copy is empty until a status poll has worked (gh offline,
  * or failing) and stale after a change since the last one, and either way a
  * quit counted nothing to lose and removed the queue without asking. A
@@ -1710,7 +1732,7 @@ async function leaving() {
     const { unpushed, orphaned } = await commitsOnlyHere(top, { onGitHub: [pr?.headRefOid] });
     return {
       name: path.basename(top), path: top, force: loss.changed + loss.untracked > 0,
-      lose: worktreeLosses({ ...loss, orphaned, queue: movedQueue() ? [] : await readQueue(repo, info?.nameWithOwner) }),
+      ...removalCost({ ...loss, orphaned, main: linked.main, queue: movedQueue() ? [] : await readQueue(repo, info?.nameWithOwner) }),
       // Not said twice: ahead of its pull request, they are among the risks.
       unpushed: last?.ahead ? 0 : unpushed,
       made: await madeHere(top),
@@ -1729,11 +1751,22 @@ async function leaving() {
  * the line says so, since "removed" beside a branch's name reads otherwise.
  * A refusal -- a file made since the question, a submodule -- is git's words
  * and the command that would do it, and the worktree is left as it is.
+ *
+ * Its queue's items are moved to the main working copy's first (moveQueue),
+ * now rather than as the question was answered, so that anything added until
+ * the server closed goes too. If they cannot be moved nothing is removed, and
+ * the line has no command to do it anyway: that would delete them.
  */
 async function removeHere({ path: where, force }) {
   const branch = await currentBranch(top).catch(() => '');
   releaseStart(top);
   dropRunning(top);
+  try {
+    const moved = linked.main && !movedQueue() ? await moveQueue(repo, linked.main) : 0;
+    if (moved) console.log(`moved ${queueItems(moved)} to the queue in ${linked.main}`);
+  } catch (e) {
+    return void console.error(`worktree not removed: its queue could not be moved to ${linked.main}: ${e.message.trim()}\nit is still at ${where}, with its queue`);
+  }
   try {
     process.chdir(linked.common);
     await removeWorktree(linked.common, where, { force });

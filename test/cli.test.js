@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { execSync } from 'node:child_process';
-import { openRepoArgs, OPEN_REPO_VARS, REPO_ENV, parseCli, usage, AGENTS, VERSION, portFor, portCandidates, PORT_BASE, PORT_SPAN, statusLines, ago, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeTarget, worktreeDir, agentWorktree, agentEnv, ownerColour, OWNER_COLOURS } from '../cli.js';
+import { openRepoArgs, OPEN_REPO_VARS, REPO_ENV, parseCli, usage, AGENTS, VERSION, portFor, portCandidates, PORT_BASE, PORT_SPAN, statusLines, ago, queueSummary, quitRisks, worktreeLosses, removalCost, leaveQuestion, worktreeTarget, worktreeDir, agentWorktree, agentEnv, ownerColour, OWNER_COLOURS } from '../cli.js';
 import { queueChanges } from '../queue.js';
 import { plain } from '../term.js';
 
@@ -617,18 +617,21 @@ test('--worktree starts in a worktree it makes, on the branch or pull request, a
         assert.equal(git('symbolic-ref --short HEAD'), 'main', 'the working copy it was started in has not moved');
         assert.equal(typeof JSON.parse(await fs.readFile(path.join(wt, '.prcoder', 'worktree.json'), 'utf8')).made, 'string');
         assert.deepEqual((await ask(s.base, '/api/worktrees')).map((w) => [w.name, w.branch, w.here]), [['main', 'main', false], ['topic', 'topic', true]]);
-        // A queue item is something git lacks, though no status poll has
-        // worked here to report it (gh fails them all): the quit reads the
-        // file, and asks. Before, it counted the last poll's copy, found
-        // nothing, and removed the worktree with the item in it.
+        // A queue item is something git lacks, and is not lost: it goes to
+        // the main working copy's queue. The quit reads the file for it, since
+        // no status poll has worked here to report it (gh fails them all).
         const queue = (items) => fetch(`http://${s.base}/api/queue`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }) })
           .then((r) => assert.ok(r.ok, `queue write: ${r.status}`));
         await queue([{ text: 'still to do' }]);
-        assert.deepEqual(await ask(s.base, '/api/quit', {}), { risk: [], worktree: { name: 'topic', path: wt, lose: ['1 queue item'], unpushed: 0 } });
-        await queue([]);
-        // prcoder's own, and nothing in it git lacks: gone with the quit, unasked.
-        assert.deepEqual(await ask(s.base, '/api/quit', {}), { quit: true, removed: wt });
+        // Said in the question, when there is something else to ask about.
+        await fs.writeFile(path.join(wt, 'notes.txt'), 'x');
+        assert.deepEqual(await ask(s.base, '/api/quit', {}),
+          { risk: [], worktree: { name: 'topic', path: wt, lose: ['1 untracked file'], unpushed: 0, moves: { items: 1, to: main } } });
+        await fs.rm(path.join(wt, 'notes.txt'));
+        // prcoder's own, and nothing in it that would be lost: gone with the quit, unasked.
+        assert.deepEqual(await ask(s.base, '/api/quit', {}), { quit: true, removed: wt, moves: { items: 1, to: main } });
         assert.equal((await s.exited)[0], 0);
+        assert.deepEqual(JSON.parse(await fs.readFile(path.join(main, '.prcoder', 'queue.json'), 'utf8')).items.map((i) => i.text), ['still to do']);
       } finally {
         s.server.kill();
       }
@@ -667,6 +670,86 @@ test('--worktree starts in a worktree it makes, on the branch or pull request, a
         await third.exited;
       }
     });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A quit whose worktree's queue has somewhere to go, and the ways it does not.
+// Through a running prcoder in the main working copy; not at all when the
+// worktree is kept; and, when that prcoder will not take the items, no removal
+// either. With no main working copy (a bare repository) they are still lost
+// with the worktree, and asked about.
+test('a quit that removes a worktree moves its queue first, and one that keeps it does not', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-wtqueue-')));
+  const main = path.join(dir, 'main');
+  const git = (args, cwd = main) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`,
+    { cwd, env: gitless(), encoding: 'utf8' }).trim();
+  const exists = (p) => fs.access(p).then(() => true, () => false);
+  const ask = (at, method, route, body) => fetch(`http://${at}${route}`, { method, headers: { 'content-type': 'application/json' }, body: body && JSON.stringify(body) }).then((r) => r.json());
+  const put = (at, ...items) => ask(at, 'PUT', '/api/queue', { items: items.map((text) => ({ text })) });
+  const inFile = async (where) => JSON.parse(await fs.readFile(path.join(where, '.prcoder', 'queue.json'), 'utf8')).items.map((i) => i.text);
+  try {
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m x');
+    const home = await serve(main, { agent: '/usr/bin/false' });
+    try {
+      await put(home.base, 'in main');
+      for (const answer of ['keep', 'remove']) {
+        const wt = path.join(dir, answer);
+        git(`worktree add -q -b ${answer} ../${answer}`);
+        const s = await serve(wt, { agent: '/usr/bin/false' });
+        try {
+          await put(s.base, `from ${answer}`);
+          const { worktree } = await ask(s.base, 'POST', '/api/quit', {});
+          assert.deepEqual(worktree, { name: answer, path: wt, lose: [], unpushed: 0, moves: { items: 1, to: main } });
+          // One more while the question is up is moved with the rest, not asked about again.
+          await put(s.base, `from ${answer}`, 'added since');
+          assert.equal((await ask(s.base, 'POST', '/api/quit', { force: true, worktree: answer, lose: worktree.lose })).quit, true);
+          await s.exited;
+        } finally {
+          s.server.kill();
+        }
+        assert.equal(await exists(wt), answer === 'keep');
+        if (answer === 'keep') assert.deepEqual(await inFile(wt), ['from keep', 'added since']);
+      }
+      assert.deepEqual((await ask(home.base, 'GET', '/api/queue')).map((i) => i.text), ['in main', 'from remove', 'added since']);
+
+      // A queue main's prcoder cannot write: the worktree stays, queue and all.
+      const stuck = path.join(dir, 'stuck');
+      git('worktree add -q -b stuck ../stuck');
+      const s = await serve(stuck, { agent: '/usr/bin/false' });
+      try {
+        await put(s.base, 'nowhere to go');
+        await fs.rm(path.join(main, '.prcoder', 'queue.json'));
+        await fs.mkdir(path.join(main, '.prcoder', 'queue.json', 'x'), { recursive: true });
+        await ask(s.base, 'POST', '/api/quit', { force: true, worktree: 'remove', lose: [] });
+        await s.exited;
+      } finally {
+        s.server.kill();
+      }
+      assert.deepEqual(await inFile(stuck), ['nowhere to go']);
+    } finally {
+      home.server.kill();
+      await home.exited;
+    }
+
+    const bare = path.join(dir, 'bare');
+    git(`clone -q --bare ${main} ${bare}`);
+    git('worktree add -q -b lone ../lone', bare);
+    const s = await serve(path.join(dir, 'lone'), { agent: '/usr/bin/false' });
+    try {
+      await put(s.base, 'only here');
+      const { worktree } = await ask(s.base, 'POST', '/api/quit', {});
+      assert.deepEqual([worktree.lose, worktree.moves], [['1 queue item'], undefined]);
+    } finally {
+      s.server.kill();
+      await s.exited;
+    }
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
@@ -1195,6 +1278,12 @@ test('the quit question in a worktree says what removing it would delete', () =>
     'quit, and [r]emove worktree topic or [k]eep it? [N]  1 unpushed commit; removing it deletes 1 untracked file, 1 queue item ');
   // The keys are inside the first of an 80-column line, whatever follows.
   assert.equal(leaveQuestion([], { name: 'topic', lose: [] }), 'quit, and [r]emove worktree topic or [k]eep it? [N]  it has nothing git lacks ');
+  // The queue's items go to the main working copy, when there is one to go to.
+  assert.deepEqual(removalCost({ untracked: 1, queue, main: '/r/main' }), { lose: ['1 untracked file'], moves: { items: 2, to: '/r/main' } });
+  assert.deepEqual(removalCost({ untracked: 1, queue, main: null }), { lose: ['1 untracked file', '2 queue items'], moves: null });
+  assert.deepEqual(removalCost({ main: '/r/main' }), { lose: [], moves: null });
+  assert.equal(leaveQuestion([], { name: 'topic', lose: ['1 untracked file'], moves: { items: 2, to: '/r/main' } }),
+    'quit, and [r]emove worktree topic or [k]eep it? [N]  removing it deletes 1 untracked file; its 2 queue items move to the queue in /r/main ');
 });
 
 // `prcoder cleanup` for real, from a directory that is no checkout at all

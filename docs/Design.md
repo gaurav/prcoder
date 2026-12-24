@@ -250,7 +250,11 @@ argument for settling it rather than for continuing. It is a security boundary a
 one — [Security.md](Security.md) says why.
 
 **The queue is machine-local**, which is the trade for not writing your files. Filing an item as an
-issue is how you carry it to another machine, and separate worktrees keep separate queues. There is no conflict detection between two tabs racing on one repo — last write wins on the
+issue is how you carry it to another machine, and separate worktrees keep separate queues until one
+is removed, when what is left on its Local moves to the main working copy's
+([Worktrees.md](Worktrees.md#quitting-in-a-worktree)). That goes through the prcoder running there,
+if one is, and not into its file: a page saves its whole list, so its pages have to be told of the
+items before their next save. There is no conflict detection between two tabs racing on one repo — last write wins on the
 whole list. A write-side guard was written and cut: it misses the case that actually
 happens (two tabs on one server, where the mtime matches because the same process wrote it), and
 merging on conflict needs item identity, which text is not. The upgrade, if a lost item is ever

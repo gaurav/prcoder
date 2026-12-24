@@ -7,7 +7,7 @@ import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, shellWord, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
-import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
+import { initQueue, addItem, setAddTo, setItems, queued, paintPulls, primeIssues } from './queue.js';
 import { historyStale, setHistoryOn, showHistory, historyThere } from './history.js';
 import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping, mac } from './keys.js';
@@ -473,12 +473,13 @@ exitForm.onsubmit = (e) => {
 // being asked. A click on something left on the page after the box is closed
 // fails as any request to a server that is not there does, with a toast.
 let dead = false;
-function gone(removed = null) {
+function gone(removed = null, moves = null) {
   // Before the guard: the socket's close can get here first, with nothing to
   // say about a worktree, and the quit's own answer comes after it.
   if (removed) {
     const line = document.getElementById('dead-worktree');
-    line.textContent = `Its worktree, ${removed}, was removed with it. The branch and its commits are kept.`;
+    line.textContent = `Its worktree, ${removed}, was removed with it. The branch and its commits are kept.`
+      + (moves ? ` ${itemsMove(moves)}` : '');
     line.hidden = false;
   }
   if (dead) return;
@@ -502,13 +503,17 @@ function gone(removed = null) {
   document.querySelector('main').classList.add('dead');
   box.showModal();
 }
+/** What becomes of a removed worktree's queue: `{ items, to }` from the server (removalCost in cli.js). */
+const itemsMove = ({ items, to }) => `Its ${items} queue item${items > 1 ? 's go' : ' goes'} to the queue in ${to}.`;
+
 /**
  * The quit question in a worktree, which has three answers where the usual
  * one has two: quitting can take the worktree away with it. Resolves
  * `'remove'`, `'keep'`, or null for no quit at all (the third button, or
  * Escape). `worktree` is the server's account of it: its name, its path, and
  * `lose`, what removing it would delete that git does not have -- ignored
- * files and the queue included, which git itself removes without a word --
+ * files included, which git itself removes without a word -- `moves`, the
+ * queue's items and the working copy they go to instead of being deleted,
  * and `unpushed`, how many commits on its branch no remote has.
  * A box of our own because the browser's confirm() has two buttons.
  */
@@ -519,9 +524,10 @@ function askLeave({ risk = [], worktree }) {
   // the worktree was the one place that showed them as unfinished.
   const n = worktree.unpushed ?? 0;
   const stays = n ? `Its branch stays, with ${n} commit${n > 1 ? 's' : ''} that ${n > 1 ? 'are' : 'is'} on no remote.` : 'Its branch and commits stay.';
+  const kept = worktree.moves ? `${itemsMove(worktree.moves)} ${stays}` : stays;
   document.getElementById('leave-lose').textContent = worktree.lose.length
-    ? `Removing ${worktree.path} deletes what git does not have: ${worktree.lose.join(', ')}. ${stays}`
-    : `${worktree.path} has nothing git does not have. ${stays}`;
+    ? `Removing ${worktree.path} deletes what git does not have: ${worktree.lose.join(', ')}. ${kept}`
+    : `${worktree.path} has nothing git does not have. ${kept}`;
   box.returnValue = '';
   return new Promise((resolve) => {
     box.addEventListener('close', () => resolve(box.returnValue || null), { once: true });
@@ -546,7 +552,7 @@ async function quitPrcoder() {
       if (!confirm(`Quit prcoder? ${r.risk.join('; ')}.`)) return;
       r = await api('/api/quit', { force: true });
     }
-    gone(r.removed);
+    gone(r.removed, r.moves);
   } catch (e) {
     toast(e.message, true);
   }
@@ -624,10 +630,17 @@ connect();
 // server counts tabs (`pages` in server.js): the agent's socket closes when
 // the agent exits, and a page at the exit bar is still someone's, with a
 // Start or Continue that `prcoder cleanup` must not quit out from under them.
-// It carries nothing but the quit's QUIT_CODE, which reaches a page at the
-// exit bar through it at once. Not reopened when it drops for any other
-// reason: prcoder is local, so that is prcoder gone, and the poll finds that.
-new WebSocket(`ws://${location.host}/page`).onclose = (e) => { if (e.code === QUIT_CODE) gone(); };
+// It carries two things: the quit's QUIT_CODE, which reaches a page at the
+// exit bar through it at once, and items a worktree's prcoder added to this
+// queue (POST /api/queue/add), which cannot wait for the poll. Not reopened
+// when it drops for any other reason: prcoder is local, so that is prcoder
+// gone, and the poll finds that.
+const own = new WebSocket(`ws://${location.host}/page`);
+own.onclose = (e) => { if (e.code === QUIT_CODE) gone(); };
+own.onmessage = (e) => {
+  const { queued: list } = JSON.parse(e.data);
+  if (list) queued(list);
+};
 
 term.onData((d) => send({ type: 'input', data: d }));
 new ResizeObserver(sync).observe(document.getElementById('term-host'));
@@ -1384,6 +1397,8 @@ function paint(status) {
   const replaced = last && (last.pr?.url !== status.pr?.url
     || last.pr?.state !== status.pr?.state);
   const first = !last;
+  // A repaint of the status already here, for something else that landed.
+  const again = last === status;
   last = status;
   // A milestone picked in the viewer is kept while its pull request is on
   // screen, and no longer: one come back to opens on its own milestone again.
@@ -1469,7 +1484,9 @@ function paint(status) {
       { fresh: true });
   }
   // Reading its checklist into the PR #N tab needs only a PR on screen.
-  if (status.queue) setItems(status.queue, status.pr);
+  // Not the list again on a repaint: it is as old as its poll, and the queue
+  // pane's own copy has every change saved since.
+  if (status.queue) setItems(again ? null : status.queue, status.pr);
   // The issues, once, a few seconds on, for the Issues tab's count: after the
   // first status and not in loadStatus's catch, since a failed first poll has
   // given the server no pull request to look the mentions up for.

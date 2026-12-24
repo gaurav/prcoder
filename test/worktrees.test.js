@@ -8,7 +8,7 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { PassThrough, Writable } from 'node:stream';
-import { cleanup, idleIn, idleLine, madeWorktrees } from '../worktrees.js';
+import { cleanup, idleIn, idleLine, madeWorktrees, moveQueue } from '../worktrees.js';
 import { worktreeDir } from '../cli.js';
 import { markMade } from '../store.js';
 
@@ -87,10 +87,11 @@ async function starting(where) {
 // A prcoder running in `where`, as far as cleanup can tell: a live process's
 // record with a port, and `whoami` on that port answering from `where` with
 // `tabs` open (a function, called on each ask, for a count that changes).
-// Resolves what to stop; anything but whoami is a 500.
-async function running(where, tabs) {
+// Resolves what to stop; anything but whoami is `other`'s, or a 500.
+async function running(where, tabs, other) {
   const server = http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
+    if (other && req.url !== '/api/whoami') return void other(req, res);
     if (req.url !== '/api/whoami') return void res.writeHead(500).end('{"error":"not whoami"}');
     res.end(JSON.stringify({ prcoder: true, repo: where, top: where, tabs: typeof tabs === 'function' ? tabs() : tabs }));
   }).listen(0, '127.0.0.1');
@@ -137,6 +138,106 @@ test('cleanup lists what prcoder made, removes the clean ones on one yes, and as
     assert.match((await run(main, 'branch', '--list', 'clean', 'holds')).stdout, /clean[\s\S]*holds/, 'the branches stay');
   } finally {
     child.kill();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+const queueOf = (where) => fs.readFile(path.join(where, '.prcoder', 'queue.json'), 'utf8').then((t) => JSON.parse(t).items, () => null);
+const texts = async (where) => (await queueOf(where))?.map((i) => i.text) ?? null;
+async function putQueue(where, items) {
+  await fs.mkdir(path.join(where, '.prcoder'), { recursive: true });
+  await fs.writeFile(path.join(where, '.prcoder', 'queue.json'), JSON.stringify({ version: 1, items }));
+}
+const QUEUE = [{ text: 'to do', issue: 'https://github.com/other/repo/pull/9' }, { text: 'finished', done: true, doneAt: 5 },
+  { text: 'thrown out', deleted: true, deletedAt: 6 }, { text: 'also to do' }];
+
+// Only what is on Local, in its order, after what is there; taken off the
+// worktree's list as well, so a removal git then refuses leaves one copy.
+test('a queue moved with no prcoder in the main working copy is written to its file', async () => {
+  const { dir, main, at } = await fixture();
+  try {
+    await putQueue(at.clean, QUEUE);
+    assert.equal(await moveQueue(at.clean, main), 2, 'into a working copy with no queue yet');
+    assert.deepEqual(await texts(main), ['to do', 'also to do']);
+    assert.equal((await queueOf(main))[0].issue, 'https://github.com/other/repo/pull/9');
+    assert.deepEqual(await texts(at.clean), ['finished', 'thrown out']);
+    assert.equal(await moveQueue(at.clean, main), 0, 'nothing left to move');
+    await putQueue(at.holds, [{ text: 'last' }]);
+    assert.equal(await moveQueue(at.holds, main), 1);
+    assert.deepEqual(await texts(main), ['to do', 'also to do', 'last']);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// With one running there the file is not written behind its back: a page open
+// on it would save its own list over the items (POST /api/queue/add).
+test('a queue moved while a prcoder is in the main working copy goes through it, or not at all', async () => {
+  const { dir, main, at } = await fixture();
+  let sent;
+  let reply = (res) => res.end('{"added":2}');
+  const stop = await running(main, 1, async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    sent = { route: `${req.method} ${req.url}`, items: JSON.parse(body).items.map((i) => i.text) };
+    reply(res);
+  });
+  try {
+    await putQueue(at.clean, QUEUE);
+    // One that refuses, and one from before the route: nothing moves.
+    reply = (res) => res.writeHead(500).end('{"error":"disk full"}');
+    await assert.rejects(moveQueue(at.clean, main), /disk full/);
+    reply = (res) => res.writeHead(404).end('no such route');
+    await assert.rejects(moveQueue(at.clean, main), /older prcoder.*restart it/);
+    assert.deepEqual(await texts(at.clean), QUEUE.map((i) => i.text));
+    reply = (res) => res.end('{"added":2}');
+    assert.equal(await moveQueue(at.clean, main), 2);
+    assert.deepEqual(sent, { route: 'POST /api/queue/add', items: ['to do', 'also to do'] });
+    assert.equal(await queueOf(main), null, 'its file is its own to write');
+    assert.deepEqual(await texts(at.clean), ['finished', 'thrown out']);
+  } finally {
+    stop();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('cleanup moves a worktree\'s queue before removing it, and keeps the worktree if it cannot', async () => {
+  const { dir, root, main, at } = await fixture();
+  try {
+    await putQueue(at.clean, QUEUE);
+    await putQueue(at.holds, [{ text: 'held' }]);
+    const clean = dialog();
+    const done = cleanup({ root, input: clean.input, output: clean.output });
+    // The items are no reason to ask on their own: nothing is lost.
+    await clean.until('remove the 2 clean worktrees? [y/N] ');
+    assert.match(clean.text, new RegExp(`clean +${at.clean} \\(clean\\): nothing git lacks; its 2 queue items move to the queue in ${main}`));
+    clean.type('y');
+    await clean.until(`remove ${at.grows}? [y/N]`);
+    clean.type('n');
+    await clean.until(`remove ${at.holds}? [y/N]  removing it deletes 1 untracked file; its 1 queue item moves to the queue in ${main} `);
+    clean.type('n');
+    await done;
+    assert.match(clean.text, new RegExp(`moved 2 queue items from ${at.clean} to the queue in ${main}`));
+    assert.equal(await exists(at.clean), false);
+    assert.equal(await exists(at.holds), true);
+    assert.deepEqual(await texts(main), ['to do', 'also to do']);
+
+    const stop = await running(main, 1);   // answers 500 to anything but whoami
+    try {
+      const refused = dialog();
+      const again = cleanup({ root, input: refused.input, output: refused.output });
+      await refused.until(`remove ${at.grows}? [y/N]`);
+      refused.type('n');
+      await refused.until(`remove ${at.holds}? [y/N]`);
+      refused.type('y');
+      await again;
+      assert.match(refused.text, new RegExp(`not removed: its queue could not be moved to ${main}: not whoami`));
+      assert.deepEqual(await texts(at.holds), ['held']);
+      assert.ok(await exists(path.join(at.holds, 'notes.txt')));
+    } finally {
+      stop();
+    }
+  } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
