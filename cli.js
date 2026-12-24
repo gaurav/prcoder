@@ -395,6 +395,26 @@ export function worktreeLosses({ changed = 0, untracked = 0, ignored = [], queue
 }
 
 /**
+ * What removing a worktree costs, as `{ lose, moves }`, from worktreeLosses's
+ * counts and the worktree's own queue. With a main working copy (`main`, its
+ * path) to go to, the items on Local are moved to its queue on the way out
+ * (moveQueue in worktrees.js), so they are not lost: `moves` is how many and
+ * where to, `{ items, to }`, or null for none. A bare repository has no
+ * main working copy, and there they are among what is lost. The one place
+ * that is decided, for the quit and for `prcoder cleanup`.
+ */
+export function removalCost({ queue = [], main = null, ...loss }) {
+  const items = counts(queue).local;
+  return {
+    lose: worktreeLosses({ ...loss, queue: main ? [] : queue }),
+    moves: main && items ? { items, to: main } : null,
+  };
+}
+
+/** `1 queue item`, `2 queue items`. */
+export const queueItems = (n) => `${n} queue item${n > 1 ? 's' : ''}`;
+
+/**
  * The terminal's question for a quit in worktree `wt` (`{ name, lose,
  * unpushed }`, `lose` being worktreeLosses): the three answers, then the usual risks and
  * what goes with the worktree. Any other key is no. The answers come first
@@ -407,12 +427,17 @@ export function leaveQuestion(risk, wt) {
 }
 
 /**
- * What removing worktree `wt` (`{ lose, unpushed }`) deletes and what it
- * leaves, as clauses: the quit's question says them after its risks, and
+ * What removing worktree `wt` (`{ lose, moves, unpushed }`) deletes, what goes
+ * to the main working copy's queue and what it leaves, as clauses: the quit's question says them after its risks, and
  * `prcoder cleanup` (worktrees.js) after each worktree it lists and asks about.
  */
 export const removalClauses = (wt) => [
-  wt.lose.length ? `removing it deletes ${wt.lose.join(', ')}` : 'it has nothing git lacks', ...onlyHere(wt)];
+  wt.lose.length ? `removing it deletes ${wt.lose.join(', ')}` : 'it has nothing git lacks', ...stays(wt)];
+
+/** The clauses for what a removal does not delete: the items it moves, and onlyHere's. */
+export const stays = (wt) => [
+  ...(wt.moves ? [`its ${queueItems(wt.moves.items)} move${wt.moves.items > 1 ? '' : 's'} to the queue in ${wt.moves.to}`] : []),
+  ...onlyHere(wt)];
 
 /**
  * The clause for a worktree's `unpushed` commits (commitsOnlyHere in git.js),

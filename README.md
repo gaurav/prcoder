@@ -119,8 +119,8 @@ ask GitHub about them directly instead of searching. It is a cache; deleting it 
 
 `prcoder --worktree` is the one command that writes outside it, and only what it was asked for: a
 git worktree under `~/.prcoder/worktrees` (or `PRCODER_WORKTREES`), and a branch when the one named
-is new. A quit in a worktree can remove the worktree, after saying what would go with it; it never
-deletes a branch ([docs/Worktrees.md](docs/Worktrees.md#quitting-in-a-worktree)).
+is new. A quit in a worktree can remove the worktree, after saying what would go with it, and moves
+what is left on its queue to the main working copy's `.prcoder/`; it never deletes a branch ([docs/Worktrees.md](docs/Worktrees.md#quitting-in-a-worktree)).
 
 On GitHub, it writes only when you act on something that says it will: ticking a description
 checkbox flips that one line of the description, ticking a file marks it viewed, the milestone
@@ -129,9 +129,10 @@ issue onto a milestone or clicking Move in its opened row sets its milestone, an
 request pushes the branch and opens GitHub's compare page.
 
 The queue is one list per working copy, whatever branch is checked out, and it stays on this
-machine. A git worktree is a working copy, so each has a queue of its own, which goes when the
-worktree is removed. `queue.json` is safe for something else to edit, but while prcoder is running the server
-is the better way in: `GET /api/queue`, then `PUT /api/queue` with `{items}`.
+machine. A git worktree is a working copy, so each has a queue of its own; when prcoder removes the
+worktree, what is still on Local moves to the main working copy's queue. `queue.json` is safe for something else to edit, but while prcoder is running the server
+is the better way in: `GET /api/queue`, then `PUT /api/queue` with `{items}`,
+or `POST /api/queue/add` with `{items}` to put some on the end.
 Quitting prints what is still on Local, since nothing but this machine has it.
 [docs/Design.md](docs/Design.md#the-queue-is-yours) has the reasons for all of this.
 

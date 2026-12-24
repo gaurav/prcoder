@@ -293,7 +293,8 @@ off with it.
   directory, so the page can choose that this prcoder's worktree goes and nothing else about it.
   `remove` has to come with `lose`, the list the page was shown, and removes only while that is
   still all it would delete; the page sends back what the server told it, so a page cannot widen
-  a removal past what is in the directory, only be asked again. `prcoder cleanup` is a client of
+  a removal past what is in the directory, only be asked again. The queue's items go to the main
+  working copy git names, never to a path from the page. `prcoder cleanup` is a client of
   this route too, quitting another prcoder that has no tab open: it sends no `Origin`, as `curl`
   does, and gets nothing a page could not, since the decisions stay with the server it quits. It
   sends `tabs: 0`, and the server refuses a quit while more tabs than `tabs` are open, so a tab

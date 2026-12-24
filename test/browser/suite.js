@@ -8401,6 +8401,22 @@ test('a quit in a worktree asks whether to remove it, keep it, or not quit', { s
   assert.equal(await u.locator('#leave-lose').textContent(),
     '/w/topic has nothing git does not have. Its branch stays, with 2 commits that are on no remote.');
   await u.close();
+  // The queue's items are not deleted with it, and the box and the page left
+  // behind both say where they go.
+  const m = await newPage({ pty: (ws) => ws.close() });
+  await m.locator('#term-exit').waitFor({ state: 'visible' });
+  const moves = { items: 2, to: '/r/main' };
+  await m.route('**/api/quit', (r) => r.fulfill({ json: r.request().postDataJSON().force
+    ? { quit: true, removed: '/w/topic', moves } : { risk: [], worktree: { ...worktree, lose: ['1 untracked file'], moves } } }));
+  await m.click('#term-quit');
+  await m.waitForSelector('#leave:modal');
+  assert.equal(await m.locator('#leave-lose').textContent(),
+    'Removing /w/topic deletes what git does not have: 1 untracked file. Its 2 queue items go to the queue in /r/main. Its branch and commits stay.');
+  await m.locator('#leave button', { hasText: 'Quit and remove the worktree' }).click();
+  await m.waitForSelector('#dead:modal');
+  assert.equal(await m.locator('#dead-worktree').textContent(),
+    'Its worktree, /w/topic, was removed with it. The branch and its commits are kept. Its 2 queue items go to the queue in /r/main.');
+  await m.close();
   // The page that has just lost its server says what went with it.
   assert.equal(await q.locator('#dead-worktree').textContent(), 'Its worktree, /w/topic, was removed with it. The branch and its commits are kept.');
   assert.equal(await p.isClosed(), true);

@@ -154,7 +154,8 @@ first.kill();
 // directory. In a throwaway repository under data/, not a worktree of this
 // one: the answers are k, which must leave it, and r, which must take it and
 // leave its branch, unless more is in it by then than the question named. An untracked file is in it, so the question has something
-// to name and r has to pass --force. gh has no repository to find there, so
+// to name and r has to pass --force. An item is in its queue, which r has to
+// move to the main working copy's and the others leave alone. gh has no repository to find there, so
 // the block is empty and a `status:` error is in the log; neither is the point.
 const scratch = path.join(repo, 'data', 'cli-worktree');
 const wt = path.join(scratch, 'topic');
@@ -169,6 +170,11 @@ git('init -q -b main');
 git('commit -q --allow-empty -m x');
 git('worktree add -q -b topic ../topic');
 writeFileSync(path.join(wt, 'notes.txt'), 'not committed\n');
+mkdirSync(path.join(wt, '.prcoder'));
+writeFileSync(path.join(wt, '.prcoder', 'queue.json'), JSON.stringify({ version: 1, items: [{ text: 'left on Local' }] }));
+const queueIn = (where) => {
+  try { return JSON.parse(readFileSync(path.join(where, '.prcoder', 'queue.json'), 'utf8')).items.map((i) => i.text).join(', ') || 'empty'; } catch { return 'none'; }
+};
 await free(port + 1);
 // Ctrl-C twice, quickly: the second lands while the question is still being
 // put together (leaving() probes ports), and must get out at once, as a
@@ -211,6 +217,8 @@ for (const [answer, want] of [['n', 'still running'], ['k', 'kept'], ['grown', '
   await wait(3000);
   console.log('  after:    ', gone ? 'exited' : 'still running', '|', existsSync(wt) ? 'worktree kept' : 'worktree removed',
     '|', there.line('removed the worktree') ?? there.line('not removed') ?? 'nothing said about it', `(want ${want})`);
+  console.log('  queue:    ', 'worktree:', queueIn(wt), '| main:', queueIn(path.join(scratch, 'main')), '|', there.line('queue item') ?? 'nothing said about it',
+    answer === 'r' ? '(want none, left on Local, and moved)' : '(want left on Local, none)');
   there.kill();
   await wait(300);
 }
