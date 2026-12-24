@@ -272,12 +272,13 @@ export const REF_STATES_RETRY = 30_000;
 /**
  * Which of `keys` (the refKeys of the tags on screen) to ask GitHub about at
  * `now`, given the `states` on hand (refKey to `{ state, at }`, or
- * `{ missing }`) and when each key was last `asked` (refKey to ms): one with
- * no state, or open and either read REF_STATES_FRESH_FOR ago or more or made
- * `stale` by a listing it was missing from (learnOpen in queue.js), unless asked
- * within REF_STATES_RETRY. Never one merged, closed or missing: the tags are
- * a convenience, and asking about what will not change again is spending the
- * GraphQL budget the PR pane needs for nothing. A reload asks afresh.
+ * `{ missing }`) and when each key's last read ended (`asked`, refKey to ms):
+ * one with no state, or open and either read REF_STATES_FRESH_FOR ago or more
+ * or made `stale` by a listing it was missing from (learnOpen in queue.js),
+ * unless a read of it ended within REF_STATES_RETRY. Never one merged, closed
+ * or missing: the tags are a convenience, and asking about what will not change
+ * again is spending the GraphQL budget the PR pane needs for nothing. A reload
+ * asks afresh.
  */
 export function dueKeys(keys, states, asked, now) {
   return [...new Set(keys)].filter((key) => {

@@ -3980,6 +3980,28 @@ test('only the tags on screen are asked about, and the rest as they are scrolled
   await fresh.close();
 });
 
+// A network that drops packets says nothing until gh's 60 s timeout, twice the
+// wait between asks: counted from when the read was sent, that wait is over
+// before the read is, and one gh follows another for as long as it is offline.
+for (const [how, status, answer] of [
+  ['ends unanswered', 200, { age: 0, states: {}, unchecked: 'gaurav/prcoder: gh timed out' }],
+  ['fails', 500, { error: 'gh timed out' }]]) {
+  test(`a states read that ${how} after a minute is not asked again until a later poll`, { skip }, async () => {
+    const { fresh } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')], { clock: true, states: {} });
+    await asksAre(fresh, ['local']);
+    const reads = await holdRoute(fresh, '**/api/queue/states');
+    await fresh.clock.fastForward(61_000);
+    await until('the poll to ask', () => reads.length);
+    await fresh.clock.fastForward(60_000);
+    await reads[0](answer, status);
+    await fresh.waitForTimeout(500);
+    assert.equal(reads.length, 1, 'asked again as soon as the read ended');
+    await fresh.clock.fastForward(61_000);
+    await until('a later poll to ask', () => reads.length === 2);
+    await fresh.close();
+  });
+}
+
 // The server takes REF_STATES_MOST keys a read and drops the rest without a
 // word, so the page has to split a taller screenful itself.
 test('a screen of more tags than one read takes is asked about in several, straight after each other', { skip }, async () => {

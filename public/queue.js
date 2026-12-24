@@ -41,7 +41,8 @@ let saving = 0;
 // convenience and the GraphQL budget a read spends is the PR pane's too.
 const states = new Map();
 const STATE_TABS = new Set(['local', 'done']);
-// When each key was last asked about, for dueKeys.
+// When each key was last asked about, for dueKeys: when the read was sent, and
+// then when it ended (loadStates).
 const statesAsked = new Map();
 let statesReading = false;
 // The repository the tags were last painted for, or null before a status has
@@ -122,6 +123,12 @@ function loadStates() {
     paintStates();
   }, (e) => debug('queue states not read:', e.message)).finally(() => {
     statesReading = false;
+    // The wait before a tag is asked about again runs from the end of the read,
+    // because a GitHub that hangs holds one for longer than the wait: from the
+    // start, the same tags are due the moment it gives up, and one gh follows
+    // another with no pause. A skipped key has no entry left to move.
+    const ended = Date.now();
+    for (const key of due) if (statesAsked.has(key)) statesAsked.set(key, ended);
     loadStates();
   });
 }
