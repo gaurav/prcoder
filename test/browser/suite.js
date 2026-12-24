@@ -215,6 +215,26 @@ let browser;
 let page;
 const posted = [];
 
+/**
+ * Runs in the page: `window.statesOut` is how many reads of the tags' states
+ * it has sent and not yet taken the answer to. The count falls in the same
+ * turn as the page's own handling of the answer, so anything that then looks
+ * from outside sees both or neither (asksAre).
+ */
+function countStatesReads() {
+  const real = window.fetch;
+  window.statesOut = 0;
+  window.fetch = async (...args) => {
+    if (!String(args[0]).endsWith('/api/queue/states')) return real.apply(window, args);
+    const landed = () => { window.statesOut -= 1; };
+    window.statesOut += 1;
+    const res = await real.apply(window, args).catch((e) => { landed(); throw e; });
+    const json = res.json.bind(res);
+    res.json = () => json().finally(landed);
+    return res;
+  };
+}
+
 // A page with every route answered, so a test that needs a module map of its
 // own -- Prism loads once per page -- can open a second one. `prs` is the
 // switcher's list, empty unless a test is about it, and null for a fetch that
@@ -249,6 +269,7 @@ async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', be
   whoami = { model: '', effort: '' }, folds = null, init = null, clock = false, history = null, worktrees = [], platform = 'Linux x86_64' } = {}) {
   const p = await browser.newPage();
   await p.addInitScript(pinPlatform, platform);
+  await p.addInitScript(countStatesReads);
   if (init) await p.addInitScript(init);
   if (clock) await p.clock.install(clock === true ? undefined : { time: clock });
   if (folds) {
@@ -3875,12 +3896,18 @@ test('a pull request closed while a draft says closed in its head, not draft', {
 const about = (issue, kind, o = {}) => ({ text: `item ${issue}`, done: false, issue, repo: null, kind, deleted: false,
   issueUrl: `https://github.com/gaurav/prcoder/${kind === 'pull' ? 'pull' : 'issues'}/${issue}`, ...o });
 const there = (n) => `gaurav/prcoder#${n}`;
-// What was asked, once it settles on `want`: the asks happen in the page's own
-// time, and a test under a stopped clock cannot wait on the page for them.
+// What was asked, once it settles on `want` and the page has the answers: the
+// asks happen in the page's own time, and a test under a stopped clock cannot
+// wait on the page for them. The answers too, because the wait before a tag is
+// asked about again runs from when its read ended: a test that moves the clock
+// on with one still out has it end after the jump, and the next ask, due by
+// the test's count, is not made (seen in CI, 2026-12-24).
 const asksAre = async (p, want) => {
   const tabs = () => (p.statesAsks ?? []).map((a) => a.tab);
-  for (let n = 0; n < 150 && JSON.stringify(tabs()) !== JSON.stringify(want); n++) await new Promise((r) => setTimeout(r, 20));
+  const out = () => p.evaluate(() => window.statesOut);
+  for (let n = 0; n < 150 && (JSON.stringify(tabs()) !== JSON.stringify(want) || await out()); n++) await new Promise((r) => setTimeout(r, 20));
   assert.deepEqual(tabs(), want);
+  assert.equal(await out(), 0, 'a states read was never answered');
 };
 
 test('a tag on Local is drawn in its reference\'s state: the badge\'s colours, and the word for all but open', { skip }, async () => {
