@@ -181,7 +181,7 @@ test('a request that joins a read already under way is told how long before it t
   });
 });
 
-// Last in the file: it gives the server its repository's name, for good.
+// Last in the file, with the one after it: they give the server its repository's name, for good.
 test('the PRs listing says how long before the request it was read, and a fresh one 0', { skip }, async () => {
   const pulls = (fresh) => fetch(`${base}/api/pulls`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fresh }),
@@ -197,5 +197,13 @@ test('the PRs listing says how long before the request it was read, and a fresh 
     const [, held] = await pulls(false);
     assert.ok(held.age >= 300 && held.age < 5000, `age ${held.age}`);
     assert.equal('read' in held, false);
+  });
+});
+
+test('the open pull requests are answered with the repository they are in, so that an empty list still says whose it is', { skip }, async () => {
+  await withGh(() => `case "$1" in\nrepo) echo '{"nameWithOwner":"o/r","defaultBranchRef":{"name":"main"}}';;\n*) echo '[]';;\nesac`, async (d) => {
+    await fs.writeFile(path.join(d, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const r = await fetch(`${base}/api/prs`);
+    assert.deepEqual([r.status, await r.json()], [200, { repo: 'o/r', prs: [] }]);
   });
 });

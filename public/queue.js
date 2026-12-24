@@ -178,8 +178,13 @@ const urlKey = (url) => {
  * the listing's own time and `at` is left alone, so that a read older than the
  * listing cannot pass for news: a repaint learns the last poll's pull requests
  * again straight after the switcher's list lands (loadPrs in app.js).
+ *
+ * What a listing covers is the repositories its rows are in and `repo`, the one
+ * it was read from. An empty listing has only that, so a listing that can land
+ * before the first status has to bring its own: until then the page's
+ * repository, the default, is unknown.
  */
-function learnOpen(rows, kind, read) {
+function learnOpen(rows, kind, read, repo = deps.home?.()) {
   if (!read || !Array.isArray(rows)) return;
   const listed = new Set();
   for (const r of rows) {
@@ -188,9 +193,8 @@ function learnOpen(rows, kind, read) {
     listed.add(key);
     learnState(key, { state: 'OPEN', isDraft: r.isDraft, kind }, read);
   }
-  const home = deps.home?.();
   const covered = new Set([...listed].map((k) => k.split('#')[0]));
-  if (home) covered.add(home.toLowerCase());
+  if (repo) covered.add(repo.toLowerCase());
   for (const [key, s] of states) {
     if (s.kind === kind && s.state === 'OPEN' && s.at < read && covered.has(key.split('#')[0]) && !listed.has(key)) states.set(key, { ...s, stale: read });
   }
@@ -217,10 +221,10 @@ export function learnPrs(list, read) {
 
 /**
  * The switcher's list of this repository's open pull requests, which the
- * Stack tab draws from, read at `read` (ms): each open (learnOpen), and one
- * held open that has dropped out of it made stale.
+ * Stack tab draws from, read at `read` (ms) from `repo`: each open (learnOpen),
+ * and one held open that has dropped out of it made stale.
  */
-export const learnPulls = (list, read) => learnOpen(list, 'pull', read);
+export const learnPulls = (list, read, repo) => learnOpen(list, 'pull', read, repo);
 
 /**
  * A tag drawn in its reference's state: the colour, the word after the label

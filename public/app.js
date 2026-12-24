@@ -957,13 +957,13 @@ const loadPrs = (why, { fresh = false } = {}) => {
   // poll; an open switcher takes the new rows where it is (picker.js). The
   // whole status, because the branch-only pane reads this list too; `last` is
   // already the branch this fetch was for, so nothing asks for it again.
-  asking = api('/api/prs', undefined, 'GET').then((l) => {
+  asking = api('/api/prs', undefined, 'GET').then(({ repo, prs: l }) => {
     if (n !== asks) return debug('PR list dropped: a later fetch was asked for', why);
     debug('PR list landed:', () => l.map((p) => p.number).join(',') || '(empty)');
     prs = l;
     listedAt = Date.now();
     // Open, every one: the queue's tags about them need no read of their own.
-    learnPulls(l, sent);
+    learnPulls(l, sent, repo);
     // The list is what says which branches have a pull request, so what git
     // said under the others is asked again against it, in place.
     asked.clear();

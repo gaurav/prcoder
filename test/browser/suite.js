@@ -164,6 +164,8 @@ const status = {
 /** The status with `long.txt` as a third added file, for a page about long lines. */
 const withLong = (st) => ({ ...st, pr: { ...st.pr, files: [...files, fileRow('long.txt', files.length)] } });
 
+/** What /api/prs answers: the open pull requests, and the repository they are in. */
+const prsAnswer = (prs, repo = status.nameWithOwner) => ({ repo, prs });
 // What /api/issues answers for a repository with nothing: the Issues tab is
 // always there, so every page gets this unless a test routes its own.
 const EMPTY_ISSUES = { milestones: [], issues: [], total: 0, listed: 0, repo: 'heal-data-stewards/heal-vlmd-AI-pipeline', mentions: [] };
@@ -265,7 +267,7 @@ async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', be
   await p.route('**/api/history', (r) => (typeof history === 'function'
     ? history(r) : r.fulfill({ json: history ? { enabled: true, ...history } : { enabled: false } })));
   await p.route('**/api/status', (r) => r.fulfill({ json: st }));
-  await p.route('**/api/prs', (r) => (prs ? r.fulfill({ json: prs }) : r.abort()));
+  await p.route('**/api/prs', (r) => (prs ? r.fulfill({ json: prsAnswer(prs) }) : r.abort()));
   // Mocked like the rest, and empty unless a test gives some: the real route
   // would list this clone's own worktrees, and a driver's `data/wt-<n>` left
   // from a run would put a worktree line in every head here.
@@ -4106,7 +4108,7 @@ test('a switcher\'s list asked for before a tag\'s own read does not undo it whe
   const held = new Promise((r) => { land = r; });
   await fresh.route('**/api/prs', async (r) => {
     await held;
-    await r.fulfill({ json: [{ number: 40, title: 'forty', headRefName: 'forty', baseRefName: 'main', isDraft: false, url: at, isCrossRepository: false }] });
+    await r.fulfill({ json: prsAnswer([{ number: 40, title: 'forty', headRefName: 'forty', baseRefName: 'main', isDraft: false, url: at, isCrossRepository: false }], 'gaurav/prcoder') });
   });
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .item .tag.done');
@@ -4151,7 +4153,7 @@ test('a tag the switcher\'s list leaves out is asked about, though the last stat
   await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: 'gaurav/prcoder', queue: [about(41, 'pull')],
     branchPrs: [...status.branchPrs, { ...row, state: 'OPEN' }] } }));
   let prs = [{ ...row, isCrossRepository: false }];
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prs }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(prs, 'gaurav/prcoder') }));
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .item .tag.open');
   fresh.statesAsks = [];
@@ -4264,6 +4266,32 @@ test('states learnt before the repository is known are drawn by the status that 
   await polls[0](bare);
   await fresh.waitForSelector('#queue-body .item .tag.open', { timeout: 5000 });
   await asksAre(fresh, []);
+  await fresh.close();
+});
+
+// With no open pull request left there is no row to say which repository the
+// switcher's list is of, and at page load no status has said it either.
+test('a tag the last PRs listing had open is asked about when the switcher\'s list is empty, though it lands before the repository is known', { skip }, async () => {
+  const bare = { ...status, nameWithOwner: 'gaurav/prcoder', pr: null, branchPrs: [], queue: [about(5, 'pull')] };
+  const fresh = await newPage({ st: bare, ready: '#pr-head .pr-branch-name' });
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: bare.queue }));
+  // Read five minutes ago, when #5 was open.
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([listedPull(5)], { age: 5 * 60_000 }) }));
+  await holdRoute(fresh, '**/api/issues');
+  const lists = await holdRoute(fresh, '**/api/prs');
+  const polls = await holdRoute(fresh, '**/api/status');
+  fresh.statesAsks = [];
+  fresh.states = { age: 0, unchecked: null, states: { [there(5)]: { ...OPEN, state: 'MERGED' } } };
+  await fresh.reload();
+  await fresh.waitForFunction(() => document.querySelector('#queue-body .tab[data-tab="pulls"]')?.textContent === 'PRs (1)');
+  const landed = fresh.waitForResponse('**/api/prs');
+  await until('the list to be asked for', () => lists.length);
+  await lists[0](prsAnswer([], 'gaurav/prcoder'));
+  await landed;
+  await fresh.waitForTimeout(100);
+  await polls[0](bare);
+  await fresh.waitForSelector('#queue-body .item .tag.done', { timeout: 5000 });
+  assert.deepEqual(fresh.statesAsks.map((q) => q.keys), [[there(5)]]);
   await fresh.close();
 });
 
@@ -8226,7 +8254,7 @@ test('Alt+. opens the switcher from the terminal, and the focus goes back there'
 // Opening the tab fetches it again; a route added later answers first.
 test('opening the Stack tab picks up a PR stacked since the page loaded', { skip }, async () => {
   const fresh = await newPage({ prs: STACK.slice(0, 1) });
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: STACK }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(STACK) }));
   const tab = fresh.locator('#pr-head .tab', { hasText: 'Stack' });
   assert.equal(await tab.textContent(), 'Stack');
   const fetched = fresh.waitForResponse('**/api/prs');
@@ -8258,7 +8286,7 @@ test('an open switcher takes a new list where it is, and stays open', { skip }, 
   await fresh.waitForSelector('#pr-switch[data-listed]');
   await openPicker(fresh, 'pr-switch');
   await fresh.keyboard.press('ArrowDown');
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: MERGED }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(MERGED) }));
   await fresh.route('**/api/status', (r) => r.fulfill({ json: merged }));
   // Clicked from script, so the list is not dismissed by the click.
   const landed = fresh.waitForResponse('**/api/prs');
@@ -8332,7 +8360,7 @@ test('a poll that finds the PR on screen merged fetches the PR list, and no othe
   await fresh.waitForSelector('#pr-switch[data-listed]');
   const poll = await pollCounting(fresh);
   assert.equal(await poll(), 0, 'nothing changed, so no fetch');
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: MERGED }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(MERGED) }));
   assert.equal(await poll(merged), 1, 'the merge fetched the list');
   // #12 stays, as the PR on screen, but #13 is no longer built on it.
   assert.deepEqual(await switcherLabels(fresh), [
@@ -8373,12 +8401,12 @@ test('a PR list that lands after a later fetch was asked for is dropped', { skip
   const asked = fresh.waitForRequest('**/api/prs');
   await fresh.locator('#pr-head .tab', { hasText: 'Stack' }).click();
   await asked;
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: MERGED }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(MERGED) }));
   await fresh.route('**/api/status', (r) => r.fulfill({ json: merged }));
   await fresh.click('#pr-refresh');
   await unnested(fresh);
   const late = fresh.waitForResponse('**/api/prs');
-  await held.fulfill({ json: STACK });
+  await held.fulfill({ json: prsAnswer(STACK) });
   await late;
   await fresh.waitForTimeout(200);
   assert.deepEqual(await switcherLabels(fresh), [
@@ -8457,7 +8485,7 @@ test('opening the Stack tab while a PR list fetch is out joins it', { skip }, as
   await fresh.locator('#pr-head .tab', { hasText: 'Stack' }).click();
   await fresh.waitForTimeout(300);
   assert.equal(lists, 1, 'the tab joined the fetch the merge asked for');
-  await held.fulfill({ json: MERGED });
+  await held.fulfill({ json: prsAnswer(MERGED) });
   await unnested(fresh);
   await fresh.keyboard.press('Escape');
   assert.deepEqual(await fresh.locator('#pr-body .pr-into .pr-num').allTextContents(), [], 'nothing is built on #12 now');

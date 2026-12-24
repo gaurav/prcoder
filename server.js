@@ -624,7 +624,16 @@ const routes = {
     return { enabled: true, ...h };
   },
 
-  'GET /api/prs': () => listPrs(repo),
+  /**
+   * The repository's open pull requests, for the switcher and the Stack tab,
+   * as `{ repo, prs }`. `repo` is what an empty list is a list of: the page
+   * can have this before the first status names the repository, and has no row
+   * to read it from (learnOpen in public/queue.js).
+   */
+  'GET /api/prs': async () => {
+    const [{ nameWithOwner }, prs] = await Promise.all([repoFacts(), listPrs(repo)]);
+    return { repo: nameWithOwner, prs };
+  },
 
   // The pane's worktree line: every working copy of this repository, and
   // where the prcoder running in each one is (workingCopies).
