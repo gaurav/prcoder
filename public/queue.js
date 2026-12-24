@@ -86,7 +86,11 @@ function watchTag(tag) {
  * past that without a word, so one sent and marked as asked would stay plain
  * until a later poll. Those left over, and what the server skipped for its
  * call ceiling, are asked about straight after, if still on screen: the screen
- * is the bound.
+ * is the bound. Not after a read GitHub said nothing to: a GitHub that hangs
+ * holds each one until gh gives up, so those wait for the next call from
+ * outside, the page's poll at the latest. A read that learnt some of what it
+ * asked goes on, whatever it could not learn: one repository that never
+ * answers this account must not hold back the others.
  *
  * Not while the repository is unknown and a tag on screen is about it: the key
  * would be a guess. The first status brings the name, and setItems comes back.
@@ -109,7 +113,9 @@ function loadStates() {
   if (!due.length) return;
   for (const key of due) statesAsked.set(key, at);
   statesReading = true;
+  let answered = false;
   api('/api/queue/states', { tab, keys: due }).then((answer) => {
+    answered = !answer?.unchecked || Object.keys(answer.states ?? {}).length > 0;
     for (const [key, state] of Object.entries(answer?.states ?? {})) {
       // Less its age: the server may have answered from a read another tab
       // started, before a merge this one already knows of.
@@ -129,7 +135,7 @@ function loadStates() {
     // another with no pause. A skipped key has no entry left to move.
     const ended = Date.now();
     for (const key of due) if (statesAsked.has(key)) statesAsked.set(key, ended);
-    loadStates();
+    if (answered) loadStates();
   });
 }
 

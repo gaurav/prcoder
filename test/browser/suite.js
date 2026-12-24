@@ -4006,21 +4006,53 @@ for (const [how, status, answer] of [
 
 // A key past the server's ceiling on gh calls was not asked about at all, so
 // the 30 s wait after a read is not for it. No clock is moved on here.
-test('a tag the server skipped is asked about again straight after the read that skipped it', { skip }, async () => {
-  const { fresh } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull'), about(2, 'pull')], { states: {} });
-  await asksAre(fresh, ['local']);
-  const reads = await holdRoute(fresh, '**/api/queue/states');
-  const sent = [];
-  fresh.on('request', (r) => { if (r.url().endsWith('/api/queue/states')) sent.push(r.postDataJSON().keys); });
-  await fresh.reload();
-  await until('the first read', () => reads.length === 1);
-  await reads[0]({ age: 0, states: {}, unchecked: null, skipped: [there(2)] });
-  await until('the read of what was skipped', () => reads.length === 2);
-  assert.deepEqual(sent, [[there(1), there(2)], [there(2)]]);
-  await reads[1]({ age: 0, states: { [there(2)]: { ...OPEN, state: 'MERGED' } }, unchecked: null, skipped: [] });
-  await fresh.waitForSelector('#queue-body .item .tag.done');
-  await fresh.close();
-});
+// Nor is it held back by one repository GitHub never answers for, which is not
+// GitHub being away: the read said something about another.
+for (const [how, first] of [
+  ['', { states: {}, unchecked: null }],
+  [', though GitHub did not answer about all of the rest', { states: { [there(1)]: OPEN }, unchecked: 'other/repo: Resource protected by organization SAML enforcement' }]]) {
+  test(`a tag the server skipped is asked about again straight after the read that skipped it${how}`, { skip }, async () => {
+    const { fresh } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull'), about(2, 'pull')], { states: {} });
+    await asksAre(fresh, ['local']);
+    const reads = await holdRoute(fresh, '**/api/queue/states');
+    const sent = [];
+    fresh.on('request', (r) => { if (r.url().endsWith('/api/queue/states')) sent.push(r.postDataJSON().keys); });
+    await fresh.reload();
+    await until('the first read', () => reads.length === 1);
+    await reads[0]({ age: 0, ...first, skipped: [there(2)] });
+    await until('the read of what was skipped', () => reads.length === 2);
+    assert.deepEqual(sent, [[there(1), there(2)], [there(2)]]);
+    await reads[1]({ age: 0, states: { [there(2)]: { ...OPEN, state: 'MERGED' } }, unchecked: null, skipped: [] });
+    await fresh.waitForSelector('#queue-body .item .tag.done');
+    await fresh.close();
+  });
+}
+
+// The tags left over from a read are asked about straight after it, but not
+// when GitHub said nothing at all: each read would then wait out gh's timeout
+// in turn, one behind another for as long as there were tags to ask about.
+for (const [how, status, answer] of [
+  ['ends unanswered', 200, { age: 0, states: {}, unchecked: 'gaurav/prcoder: gh timed out' }],
+  ['fails', 500, { error: 'gh timed out' }]]) {
+  test(`the tags left over from a states read that ${how} wait for a later poll`, { skip }, async () => {
+    const queue = Array.from({ length: 120 }, (_, i) => about(i + 1, 'pull'));
+    const { fresh } = await refPage(() => ({ json: { ref: null } }), queue, { clock: true, states: {} });
+    await asksAre(fresh, ['local']);
+    const reads = await holdRoute(fresh, '**/api/queue/states');
+    // Tall enough for more tags than one read takes, as in the test below.
+    await fresh.setViewportSize({ width: 1280, height: 6000 });
+    await fresh.locator('main').evaluate((m) => m.style.setProperty('--h-queue', '5500px'));
+    const sent = fresh.waitForRequest('**/api/queue/states');
+    assert.equal((await sent).postDataJSON().keys.length, REF_STATES_MOST);
+    await until('the read to be held', () => reads.length);
+    await reads[0](answer, status);
+    await fresh.waitForTimeout(500);
+    assert.equal(reads.length, 1, 'the rest asked about as soon as the read ended');
+    await fresh.clock.fastForward(61_000);
+    await until('a later poll to ask', () => reads.length === 2);
+    await fresh.close();
+  });
+}
 
 // The server takes REF_STATES_MOST keys a read and drops the rest without a
 // word, so the page has to split a taller screenful itself.
