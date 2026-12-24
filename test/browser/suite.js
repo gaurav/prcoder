@@ -3795,6 +3795,43 @@ test('a queue change the server refuses is taken back off the screen', { skip },
   await fresh.close();
 });
 
+// The page redraws from the last status for reasons that have nothing to do with
+// the queue: the working copies landing as you come back to the tab is one. That
+// status's queue is as old as its poll, so an item added since went off the
+// screen, and the next edit saved the list without it. Two items, because the
+// first is not lost: until a save is answered the pane's list is the status's
+// own array, and only a change made after that is in the pane's alone.
+test('a redraw from the last poll keeps the queue items added since', { skip }, async () => {
+  const fresh = await newPage();
+  let queue = [{ text: 'from the poll', done: false, issue: null, deleted: false }];
+  const polled = structuredClone(queue);
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue: polled } }));
+  await fresh.route('**/api/queue', (r) => {
+    if (r.request().method() === 'PUT') queue = r.request().postDataJSON().items;
+    return r.fulfill({ json: queue });
+  });
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item');
+  await fresh.waitForSelector('#pr-head .pr-title');
+  for (const text of ['added since', 'and another']) {
+    await fresh.locator('#queue-input').fill(text);
+    await fresh.locator('#queue-input').press('Enter');
+    await fresh.locator('#queue-body .item .text', { hasText: text }).waitFor();
+    await settle(fresh);
+  }
+  // Coming back also polls, and that poll's list would be news: left unanswered.
+  await holdRoute(fresh, '**/api/status');
+  // Two working copies now, so the worktree line being drawn says the redraw came.
+  await fresh.route('**/api/worktrees', (r) => r.fulfill({ json: [
+    { path: '/r/main', name: 'main', branch: 'main', main: true, here: true, prunable: false, url: null },
+    { path: '/r/topic', name: 'topic', branch: 'topic', main: false, here: false, prunable: false, url: null }] }));
+  await fresh.clock.install({ time: Date.now() + 11_000 });
+  await fresh.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await fresh.waitForSelector('#pr-head .pr-worktree');
+  assert.deepEqual(await fresh.locator('#queue-body .item .text').allTextContents(), ['from the poll', 'added since', 'and another']);
+  await fresh.close();
+});
+
 // Adding used to switch to Local, which threw away whatever tab you were
 // reading. It stays put now, and the Local tab flashes to say where it went.
 test('adding from another tab stays on it and flashes Local', { skip }, async () => {

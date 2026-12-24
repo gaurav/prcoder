@@ -1384,6 +1384,8 @@ function paint(status) {
   const replaced = last && (last.pr?.url !== status.pr?.url
     || last.pr?.state !== status.pr?.state);
   const first = !last;
+  // A repaint of the status already here, for something else that landed.
+  const again = last === status;
   last = status;
   // A milestone picked in the viewer is kept while its pull request is on
   // screen, and no longer: one come back to opens on its own milestone again.
@@ -1469,7 +1471,9 @@ function paint(status) {
       { fresh: true });
   }
   // Reading its checklist into the PR #N tab needs only a PR on screen.
-  if (status.queue) setItems(status.queue, status.pr);
+  // Not the list again on a repaint: it is as old as its poll, and the queue
+  // pane's own copy has every change saved since.
+  if (status.queue) setItems(again ? null : status.queue, status.pr);
   // The issues, once, a few seconds on, for the Issues tab's count: after the
   // first status and not in loadStatus's catch, since a failed first poll has
   // given the server no pull request to look the mentions up for.

@@ -24,7 +24,8 @@ let deps = {};
 let saving = 0;
 
 /**
- * Replace the list, and the PR its source tabs read, from the server. Skipped
+ * Replace the list, and the PR its source tabs read, from the server; null for
+ * `next` is only the PR, and the list stays as it is. Skipped
  * while a save is in flight (above); while an item is being edited, because the
  * text is contentEditable and only saves on blur, so a poll landing mid-typing
  * would throw the edit away; and while a row is being dragged, because the
@@ -74,11 +75,11 @@ export function setItems(next, prOnScreen = null) {
   // So is the dirty-tree guard: Switch on a Local item and on the PRs tab is
   // disabled by it when the row is drawn, and a poll that changes nothing but
   // the working tree left a click refused, or a button that would work grey.
-  if (samePr && guard() === drawnGuard && JSON.stringify(next) === JSON.stringify(items)) {
-    confirmed = structuredClone(next);
+  if (samePr && guard() === drawnGuard && (!next || JSON.stringify(next) === JSON.stringify(items))) {
+    if (next) confirmed = structuredClone(next);
     return;
   }
-  settle(next);
+  if (next) settle(next);
   render();
 }
 
