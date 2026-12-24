@@ -220,8 +220,8 @@ const posted = [];
 // `pty` is the mock socket's handler, for a test that needs the agent to do
 // something. A regex, not `**/pty`: a glob has to match the whole URL, so the
 // exit bar's `/pty?model=...` slipped past it to the real server. `pageSocket`
-// is the handler for the page's own socket (`/page`), which carries nothing
-// but a quit's close: mocked and left open unless a test is about it. `whoami` is
+// is the handler for the page's own socket (`/page`), which carries a quit's
+// close and the items another working copy adds to the queue: mocked and left open unless a test is about it. `whoami` is
 // the model and effort prcoder's command line started the agent with, which
 // the exit bar is filled with -- or a function given the route, for a test
 // that answers it late. `folds` serves index.html with that list in place of
@@ -3829,6 +3829,94 @@ test('a redraw from the last poll keeps the queue items added since', { skip }, 
   await fresh.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await fresh.waitForSelector('#pr-head .pr-worktree');
   assert.deepEqual(await fresh.locator('#queue-body .item .text').allTextContents(), ['from the poll', 'added since', 'and another']);
+  await fresh.close();
+});
+
+// Items from a worktree's queue, which the server adds to this one as the
+// worktree is removed and tells the page about down its own socket: nothing
+// else has them any more. The page saves its whole list, so what these check
+// is that no save goes out without them, whatever the user was in the middle
+// of. `puts` is every list saved, and `answer` is what a save is answered with.
+async function arrivalsPage(answer = (sent, reply) => reply(sent)) {
+  let own;
+  const fresh = await newPage({ pageSocket: (ws) => { own = ws; } });
+  const it = (text) => ({ text, done: false, issue: null, repo: null, kind: null, deleted: false, doneAt: null, deletedAt: null, issueUrl: null });
+  let queue = [it('one'), it('two')];
+  const puts = [];
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue } }));
+  await fresh.route('**/api/queue', (r) => {
+    if (r.request().method() !== 'PUT') return r.fulfill({ json: queue });
+    const { items } = r.request().postDataJSON();
+    puts.push(items.map((i) => i.text));
+    return answer(items, (list) => { queue = list; return r.fulfill({ json: list }); });
+  });
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item');
+  await fresh.waitForSelector('#pr-head .pr-title');
+  await settle(fresh);
+  return {
+    fresh, puts, texts: () => fresh.locator('#queue-body .item .text').allTextContents(),
+    // As the server does it: into its list first, then told.
+    arrive: async (...names) => {
+      const items = names.map(it);
+      queue = [...queue, ...items];
+      own.send(JSON.stringify({ queued: items }));
+      await settle(fresh);
+    },
+  };
+}
+
+test('items from a removed worktree show at once, and not twice when a poll has them', { skip }, async () => {
+  const { fresh, texts, arrive } = await arrivalsPage();
+  await arrive('moved', 'and this');
+  assert.deepEqual(await texts(), ['one', 'two', 'moved', 'and this']);
+  await fresh.locator('#pr-refresh').click();
+  await settle(fresh);
+  assert.deepEqual(await texts(), ['one', 'two', 'moved', 'and this']);
+  await fresh.close();
+});
+
+test('items that arrive while a row is edited are in the save the edit makes', { skip }, async () => {
+  const { fresh, puts, texts, arrive } = await arrivalsPage();
+  const row = fresh.locator('#queue-body .item .text').first();
+  await row.click();
+  await fresh.keyboard.press('End');
+  await fresh.keyboard.type(' more');
+  await arrive('moved');
+  assert.deepEqual(await texts(), ['one more', 'two'], 'the row being typed in is not redrawn');
+  await row.blur();
+  await settle(fresh);
+  assert.deepEqual(puts, [['one more', 'two', 'moved']]);
+  assert.deepEqual(await texts(), ['one more', 'two', 'moved']);
+  // An edit that changes nothing saves nothing, so the next poll draws them,
+  // though its list is by then the one the page already holds.
+  await row.click();
+  await arrive('later');
+  await row.blur();
+  await fresh.locator('#pr-refresh').click();
+  await settle(fresh);
+  assert.deepEqual(await texts(), ['one more', 'two', 'moved', 'later']);
+  await fresh.close();
+});
+
+// The save was sent before the page knew of them, and the server ran it after
+// it had added them: its answer is a list without them, and so is the file.
+test('items that arrive while a save is out are saved again if it lost them', { skip }, async () => {
+  let release;
+  const held = new Promise((res) => { release = res; });
+  let first = true;
+  const { fresh, puts, texts, arrive } = await arrivalsPage(async (sent, reply) => {
+    if (first) { first = false; await held; }
+    return reply(sent);
+  });
+  await fresh.locator('#queue-input').fill('three');
+  await fresh.locator('#queue-input').press('Enter');
+  await settle(fresh);
+  await arrive('moved');
+  release();
+  await settle(fresh);
+  assert.deepEqual(puts, [['one', 'two', 'three'], ['one', 'two', 'three', 'moved']]);
+  assert.deepEqual(await texts(), ['one', 'two', 'three', 'moved']);
   await fresh.close();
 });
 

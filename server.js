@@ -904,6 +904,24 @@ const routes = {
   'PUT /api/queue': ({ items }) => saveQueue(items),
 
   /**
+   * Items put on the end of the queue, whatever is in it: what a prcoder in a
+   * worktree sends to this one, in the main working copy, as its worktree is
+   * removed (moveQueue in worktrees.js). Not a GET and a PUT from there, which
+   * would drop anything saved here in between.
+   *
+   * Every open page is told down its own socket, not left to its next poll,
+   * up to a minute off: a page saves the whole of the list it holds, so one
+   * that did not know of these would take them out with its next edit.
+   */
+  'POST /api/queue/add': async ({ items } = {}) => {
+    if (!Array.isArray(items)) throw new Error('the items to add must be sent as {items}');
+    const was = await readQueue(repo, info?.nameWithOwner);
+    const queued = (await saveQueue([...was, ...items])).slice(was.length);
+    for (const ws of pages) ws.send(JSON.stringify({ queued }));
+    return { added: queued.length };
+  },
+
+  /**
    * The first issue or pull request `text` refers to, looked up so the queue
    * can add an item about it: its title for an input that is nothing but the
    * reference, and the number, repo and kind for the item's tag. `{ref: null}`
@@ -1102,7 +1120,8 @@ const ptys = new Set();
 // agent exiting closes its socket, and the page stays at the exit bar, with its
 // Start and Continue, counting as nobody. A quit closes these with QUIT_CODE
 // too (tellTabs), which is how a page at the exit bar learns at once that
-// prcoder has gone.
+// prcoder has gone. The one thing sent down them is the items another working
+// copy adds to the queue (POST /api/queue/add).
 const pages = new Set();
 
 /**

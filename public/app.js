@@ -7,7 +7,7 @@ import { fileFrom, nextUnviewed, revealFile } from './filelist.js';
 import { h, api, toast, notice, dismissNotice, shellWord, pref, setPref, debug, QUIT_CODE } from './ui.js';
 import { viewingFor, kindsFrom, kindsText, KINDS_KEY } from './milestone.js';
 import { openDiff, closeDiff, selectedPath, setViewed, showViewed, canTickViewed, toggleViewed, toggleWrap, canWrap, openMention } from './diff.js';
-import { initQueue, addItem, setAddTo, setItems, paintPulls, primeIssues } from './queue.js';
+import { initQueue, addItem, setAddTo, setItems, queued, paintPulls, primeIssues } from './queue.js';
 import { historyStale, setHistoryOn, showHistory, historyThere } from './history.js';
 import { opensUnasked, printable } from './tasks.js';
 import { bindKeys, keyLabel, isTyping, mac } from './keys.js';
@@ -624,10 +624,17 @@ connect();
 // server counts tabs (`pages` in server.js): the agent's socket closes when
 // the agent exits, and a page at the exit bar is still someone's, with a
 // Start or Continue that `prcoder cleanup` must not quit out from under them.
-// It carries nothing but the quit's QUIT_CODE, which reaches a page at the
-// exit bar through it at once. Not reopened when it drops for any other
-// reason: prcoder is local, so that is prcoder gone, and the poll finds that.
-new WebSocket(`ws://${location.host}/page`).onclose = (e) => { if (e.code === QUIT_CODE) gone(); };
+// It carries two things: the quit's QUIT_CODE, which reaches a page at the
+// exit bar through it at once, and items a worktree's prcoder added to this
+// queue (POST /api/queue/add), which cannot wait for the poll. Not reopened
+// when it drops for any other reason: prcoder is local, so that is prcoder
+// gone, and the poll finds that.
+const own = new WebSocket(`ws://${location.host}/page`);
+own.onclose = (e) => { if (e.code === QUIT_CODE) gone(); };
+own.onmessage = (e) => {
+  const { queued: list } = JSON.parse(e.data);
+  if (list) queued(list);
+};
 
 term.onData((d) => send({ type: 'input', data: d }));
 new ResizeObserver(sync).observe(document.getElementById('term-host'));

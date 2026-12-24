@@ -298,6 +298,11 @@ off with it.
   does, and gets nothing a page could not, since the decisions stay with the server it quits. It
   sends `tabs: 0`, and the server refuses a quit while more tabs than `tabs` are open, so a tab
   opened while cleanup's question waited is not closed under someone.
+- **A write into another working copy's queue** (`POST /api/queue/add`) is sent by the prcoder in a
+  worktree to the one in the main working copy, as the worktree is removed. It is a request with no
+  `Origin`, like cleanup's, and can do nothing `PUT /api/queue` could not: the items go through the
+  same `pick()` that every write does, so a link in one is held to GitHub's shape. The pages are
+  told of them down their own sockets, and draw them as they draw any item, as text.
 - **A new kind of asset** — a font, an image, a worker, anything loaded rather than inlined — has to
   be allowed by the CSP beside `serveFile`, which is otherwise silent about what it blocks. The
   Prism grammars under `/vendor/prism/` are same-origin script, which `script-src 'self'` already

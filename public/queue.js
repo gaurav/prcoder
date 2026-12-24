@@ -22,6 +22,45 @@ let deps = {};
 // its list is the one the change was made to, and painting it would take the
 // change back until the save's own answer put it back again.
 let saving = 0;
+// Items another working copy's prcoder added here while a save was out
+// (queued), kept until no save is: one sent before the page knew of them can
+// be run after they were added, and it replaces the list without them.
+let late = [];
+// Whether queued() put items in the list without drawing them, so that the
+// next poll does, though it brings the list the page already holds.
+let undrawn = false;
+
+/**
+ * Whether a redraw would lose something under the user's hand: an item being
+ * edited, a search or a choice half made (setItems says why each), or a row
+ * being dragged.
+ */
+const inHand = () => Boolean(document.activeElement?.closest?.('#queue-body .text[contenteditable], #queue-search, #queue-pull-search, #queue-body .move-to, #queue-body .pull-controls select')
+  || document.querySelector('#queue-body .item.dragging'));
+
+/** The ones of `list` that `items` has none like: by what an item is about, not its state, so one ticked since is not missing. */
+const lacking = (list) => {
+  const key = (i) => JSON.stringify([i.text, i.issue ?? null, i.repo ?? null]);
+  const have = new Set(items.map(key));
+  return list.filter((i) => !have.has(key(i)));
+};
+
+/**
+ * Items the server has just added to this queue from a worktree's, which is
+ * being removed: this list is now the only one with them. So they go into the
+ * page's copy at once, in the middle of an edit or a drag included, where a
+ * poll's list would be put off -- the page saves its whole list, and the save
+ * that edit ends in would otherwise take them back out of the file. Only the
+ * drawing waits. Ones a poll has already brought are not added twice.
+ */
+export function queued(list) {
+  if (saving) late.push(...list);
+  const news = lacking(list);
+  items.push(...structuredClone(news));
+  confirmed.push(...structuredClone(news));
+  if (inHand()) undrawn = true;
+  else render();
+}
 
 /**
  * Replace the list, and the PR its source tabs read, from the server; null for
@@ -46,8 +85,7 @@ export function setItems(next, prOnScreen = null) {
   // mid-choice. Not a pull request's row: focus left on its Switch must not
   // keep the checkout's poll from landing, and its milestone chip is a picker,
   // whose list is on <body> and outlives a repaint (pullMilestone).
-  if (saving || document.activeElement?.closest?.('#queue-body .text[contenteditable], #queue-search, #queue-pull-search, #queue-body .move-to, #queue-body .pull-controls select')) return;
-  if (document.querySelector('#queue-body .item.dragging')) return;
+  if (saving || inHand()) return;
   // What the PR and Issues tabs draw from: a tick on github.com changes the
   // PR #N tab without changing the list, so it has to count as news too.
   const source = (p) => (p ? JSON.stringify([p.number, p.body, p.issues]) : '');
@@ -75,7 +113,7 @@ export function setItems(next, prOnScreen = null) {
   // So is the dirty-tree guard: Switch on a Local item and on the PRs tab is
   // disabled by it when the row is drawn, and a poll that changes nothing but
   // the working tree left a click refused, or a button that would work grey.
-  if (samePr && guard() === drawnGuard && (!next || JSON.stringify(next) === JSON.stringify(items))) {
+  if (samePr && !undrawn && guard() === drawnGuard && (!next || JSON.stringify(next) === JSON.stringify(items))) {
     if (next) confirmed = structuredClone(next);
     return;
   }
@@ -202,7 +240,8 @@ export async function initQueue(d) {
 const save = async (url = '/api/queue', method = 'PUT', body = { items }) => {
   const undo = (message) => {
     toast(message, true);
-    items = structuredClone(confirmed);
+    items = structuredClone(confirmed);   // the late ones included (queued)
+    if (!saving) late = [];
     render();
     return false;
   };
@@ -210,7 +249,11 @@ const save = async (url = '/api/queue', method = 'PUT', body = { items }) => {
   saving++;
   try { data = await api(url, body, method); } catch (e) { return undo(e.message); } finally { saving--; }
   settle(Array.isArray(data) ? data : items);
+  const lost = lacking(late);
+  if (!saving) late = [];
+  items.push(...structuredClone(lost));
   render();
+  if (lost.length) await save();
   return true;
 };
 
@@ -344,6 +387,7 @@ function placeScroll(list, top, was = null) {
 }
 
 function render() {
+  undrawn = false;
   drawnGuard = guard();
   const head = document.getElementById('queue-head');
   const list = document.getElementById('queue-list');
