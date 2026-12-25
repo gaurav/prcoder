@@ -161,9 +161,21 @@ test('a tag on screen is asked about when it has no state or an open one gone st
   states.set('o/r#9', { state: 'OPEN', at: 0 });
   const keys = ['o/r#1', 'o/r#2', 'o/r#3', 'o/r#4', 'o/r#5', 'o/r#6', 'o/r#7', 'o/r#8', 'o/r#9', 'o/r#10', 'o/r#1'];
   // #7 has no state but was just asked, #9 is stale but was just asked: an
-  // unanswered read waits its retry, not every render. #1 is asked once.
-  assert.deepEqual(dueKeys(keys, states, asked, now), ['o/r#1', 'o/r#6', 'o/r#8', 'o/r#10']);
+  // unanswered read waits its retry, not every render. #1 is asked once, and
+  // #8, the one asked about before, comes last.
+  assert.deepEqual(dueKeys(keys, states, asked, now), ['o/r#1', 'o/r#6', 'o/r#10', 'o/r#8']);
   assert.deepEqual(dueKeys([], states, asked, now), []);
+});
+
+// One read makes only a few gh calls, for the first repositories it is given,
+// and the page stops after one that learnt nothing. In the tags' own order,
+// four repositories that always refuse (SAML enforcement) were the first four
+// at every poll, and a fifth was never asked about (the review of #232).
+test('the tags due are in the order they were last asked about, never asked first', () => {
+  const now = 100 * 60_000;
+  const asked = new Map([['a/r#1', now - 60_000], ['b/r#1', now - 90_000], ['c/r#1', now - 60_000]]);
+  assert.deepEqual(dueKeys(['a/r#1', 'b/r#1', 'c/r#1', 'd/r#1', 'e/r#1'], new Map(), asked, now),
+    ['d/r#1', 'e/r#1', 'b/r#1', 'a/r#1', 'c/r#1']);
 });
 
 test('a state is a colour and a word: open has no word, and a state not read is nothing', () => {

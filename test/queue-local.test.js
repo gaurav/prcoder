@@ -140,6 +140,22 @@ test('the keys the page sends narrow the file\'s references and never add one', 
   assert.deepEqual(await asked([]), []);
 });
 
+// The page puts the tags it asked about longest ago first (dueKeys), and past
+// the ceiling on gh calls that is what gets every repository its turn: in the
+// file's order, four that always refuse were asked about at every poll and
+// the fifth never was (the review of #232).
+test('past the ceiling on calls, the repositories asked about are the first the page names, whatever the file\'s order', { skip }, async () => {
+  const repos = ['o/a', 'o/b', 'o/c', 'o/d', 'o/e'];
+  for (const [tab, done] of [['local', false], ['done', true]]) {
+    await queue(repos.map((repo) => ({ text: repo, done, issue: 1, repo, kind: 'pull', deleted: false })));
+    const from = (await calls()).length;
+    const [status, answer] = await states(tab, ['O/E#1', 'o/d#1', 'o/c#1', 'o/b#1', 'o/a#1']);
+    assert.equal(status, 200);
+    assert.deepEqual(answer.skipped, ['o/a#1'], tab);
+    assert.deepEqual((await calls()).slice(from).map((l) => l.match(/-f repo=(\w+)$/)[1]).sort(), ['b', 'c', 'd', 'e'], tab);
+  }
+});
+
 test('states are read for the two tabs that draw them and nothing else the page names', { skip }, async () => {
   const before = await calls();
   for (const tab of ['deleted', 'issues', '', undefined, 7, ['local']]) {

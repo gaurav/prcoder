@@ -398,11 +398,12 @@ const aged = ({ read, ...answer }, asked) => ({ ...answer, age: Math.max(0, aske
  *
  * Which references to ask about is read from the queue file here; `keys` only
  * narrows that list and never adds to it, so nothing the page says reaches
- * gh's arguments. Completed is asked newest first, as the tab lists it, so
- * that past refStates' ceilings it is the oldest ticks that wait. An item
- * that names no repository is this one's, which only a file from before items
- * stored links has; with the repository not known either, it is not asked
- * about.
+ * gh's arguments. The order is the page's too, and not the file's: past
+ * refStates' ceiling on calls the last named wait, and the page puts first
+ * what it asked about longest ago (dueKeys), so every repository gets its
+ * turn. An item that names no repository is this one's, which only a file from
+ * before items stored links has; with the repository not known either, it is
+ * not asked about.
  *
  * With nothing to ask about, nothing is spawned: a queue of plain text, or a
  * page with no tag on screen, never reaches GitHub, which
@@ -411,17 +412,15 @@ const aged = ({ read, ...answer }, asked) => ({ ...answer, age: Math.max(0, aske
 const STATE_TABS = new Set(['local', 'done']);
 const readingStates = new Map();
 const queueStates = (tab, keys) => {
-  const wanted = [...new Set(keys.map((k) => k.toLowerCase()))].sort();
-  const id = `${tab} ${wanted.join(' ')}`;
+  const wanted = [...new Set(keys.map((k) => k.toLowerCase()))];
+  const id = `${tab} ${wanted.toSorted().join(' ')}`;
   if (!readingStates.has(id)) {
     readingStates.set(id, (async () => {
       const read = Date.now();
       const home = info?.nameWithOwner;
-      const want = new Set(wanted);
-      const items = (await readQueue(repo, home)).filter(TABS[tab]).filter((i) => i.issue);
-      if (tab === 'done') items.sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
-      const asked = items.map((i) => ({ repo: i.repo ?? home, number: i.issue }))
-        .filter((r) => r.repo && want.has(refKey({ repo: r.repo, issue: r.number })));
+      const items = (await readQueue(repo, home)).filter(TABS[tab]).filter((i) => i.issue && (i.repo ?? home));
+      const held = new Map(items.map((i) => [refKey(i, home), { repo: i.repo ?? home, number: i.issue }]));
+      const asked = wanted.map((key) => held.get(key)).filter(Boolean);
       const { states, unchecked, skipped } = asked.length ? await refStates(repo, asked) : { states: {}, unchecked: null, skipped: [] };
       return { read, states, unchecked, skipped };
     })().finally(() => readingStates.delete(id)));

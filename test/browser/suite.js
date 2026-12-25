@@ -4055,6 +4055,36 @@ for (const [how, first] of [
   });
 }
 
+// Repositories that refuse this account every time must not have the only
+// calls at every poll: what they kept from being asked about goes first at
+// the next ask (dueKeys). Whenever that comes: a redraw or a status answer
+// landing just after the read asks about the skipped tag alone, and rightly,
+// so only the first key is held to here.
+test('a tag skipped by a read GitHub said nothing to is the first asked about after it', { skip }, async () => {
+  const at = (repo) => about(1, 'pull', { repo, issueUrl: `https://github.com/${repo}/pull/1` });
+  const repos = ['o/a', 'o/b', 'o/c', 'o/d', 'o/e'];
+  const { fresh } = await refPage(() => ({ json: { ref: null } }), repos.map(at), { clock: true, states: {} });
+  await asksAre(fresh, ['local']);
+  const reads = await holdRoute(fresh, '**/api/queue/states');
+  const sent = [];
+  fresh.on('request', (r) => { if (r.url().endsWith('/api/queue/states')) sent.push(r.postDataJSON().keys); });
+  await fresh.clock.fastForward(61_000);
+  await until('the poll to ask', () => reads.length === 1);
+  const landed = fresh.waitForResponse('**/api/queue/states').then((r) => r.finished());
+  await reads[0]({ age: 0, states: {}, unchecked: 'o/a: Resource protected by organization SAML enforcement', skipped: ['o/e#1'] });
+  await landed;
+  // The wait before the refused are due again runs from when the page has the
+  // answer, so the clock is not moved on until it does (asksAre).
+  await until('the page to take the answer', async () => reads.length > 1 || await fresh.evaluate(() => window.statesOut) === 0);
+  await fresh.clock.fastForward(61_000);
+  await until('the next ask', () => reads.length === 2);
+  assert.deepEqual(sent[0], repos.map((r) => `${r}#1`));
+  assert.equal(sent[1][0], 'o/e#1', sent[1].join(' '));
+  await reads[1]({ age: 0, states: { 'o/e#1': { ...OPEN, state: 'MERGED' } }, unchecked: null, skipped: [] });
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  await fresh.close();
+});
+
 // The tags left over from a read are asked about straight after it, but not
 // when GitHub said nothing at all: each read would then wait out gh's timeout
 // in turn, one behind another for as long as there were tags to ask about.

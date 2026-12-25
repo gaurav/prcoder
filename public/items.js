@@ -279,6 +279,12 @@ export const REF_STATES_RETRY = 30_000;
  * or missing: the tags are a convenience, and asking about what will not change
  * again is spending the GraphQL budget the PR pane needs for nothing. A reload
  * asks afresh.
+ *
+ * In the order they were last asked about, never asked first, since a read
+ * reaches only the first REF_STATES_CALLS repositories of what it is given and
+ * the page stops after one that learnt nothing. In the tags' own order, four
+ * repositories that always refuse this account would be those first four at
+ * every poll, and one that would answer never asked about.
  */
 export function dueKeys(keys, states, asked, now) {
   return [...new Set(keys)].filter((key) => {
@@ -286,7 +292,7 @@ export function dueKeys(keys, states, asked, now) {
     const s = states.get(key);
     if (!s) return true;
     return s.state === 'OPEN' && (!!s.stale || now - (s.at ?? 0) >= REF_STATES_FRESH_FOR);
-  });
+  }).sort((a, b) => (asked.get(a) ?? 0) - (asked.get(b) ?? 0));
 }
 // How many references one read of those states asks about, and in how many
 // gh calls (a repository each, fifty numbers to a call), which are all that
