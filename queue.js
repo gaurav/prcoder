@@ -2,8 +2,11 @@
 //
 // The queue is yours and lives only in `.prcoder/queue.json` (store.js). This
 // file's imports are the evidence: nothing here reaches GitHub or git, and
-// test/queue-local.test.js checks the routes that call it the same way, from
-// outside.
+// test/queue-local.test.js checks the routes that read and write the list the
+// same way, from outside. The one route that reads the queue and then GitHub
+// -- the states on the tags, queueStates in server.js -- is deliberately not
+// here: it changes nothing in the list, and it asks nothing for a queue with
+// no reference in it.
 
 import { readStore, writeStore, replaceItems, issueUrl } from './store.js';
 import * as term from './term.js';

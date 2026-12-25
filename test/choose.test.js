@@ -6,11 +6,11 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { PassThrough } from 'node:stream';
-import { chooseLines, choosePr } from '../choose.js';
+import { chooseLines, choosePr, githubPulls } from '../choose.js';
 import { writePulls } from '../store.js';
 import { startOnPr } from '../git.js';
 import { plain, styled, sink } from '../term.js';
-import { withGh } from './stub-gh.js';
+import { withGh, unix } from './stub-gh.js';
 
 // The one test here that runs git does it in a throwaway repo, and a git
 // hook's GIT_DIR would aim it at the clone the suite runs in (test/CLAUDE.md).
@@ -244,4 +244,18 @@ test('a pick refused for another prcoder running here is asked again', { skip: p
   assert.equal(asked, 1);
   assert.ok(said.some((l) => l.startsWith('another prcoder is already running in this directory, at http://localhost:1 on main (#3); use that one') &&
     l.endsWith('prcoder --worktree 5')), said.join('\n'));
+});
+
+// The queue's tags keep the newer of two reads by it: stamped as it landed, a
+// slow listing would say a pull request merged meanwhile was open again.
+test('a listing read from GitHub is stamped with when it was asked for, not when it landed', { skip: unix }, async (t) => {
+  const repo = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-choose-'));
+  t.after(() => fs.rm(repo, { recursive: true, force: true }));
+  const none = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] };
+  const page = { data: { repository: { milestones: none, pullRequests: { ...none, totalCount: 0 } } } };
+  await withGh((dir) => `[ -e "${dir}/asked" ] || touch "${dir}/asked"\ncat <<'JSON'\n${JSON.stringify(page)}\nJSON`, async (dir) => {
+    const { read } = await githubPulls(repo, 'o/r');
+    const { mtimeMs } = await fs.stat(path.join(dir, 'asked'));
+    assert.ok(read <= mtimeMs, `stamped ${read - mtimeMs}ms after gh was running`);
+  });
 });

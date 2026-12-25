@@ -51,6 +51,7 @@ import { rollup } from '../../github.js';
 import { firefoxEnv, pinPlatform } from '../../tools/driver.mjs';
 import { QUIT_CODE } from '../../public/ui.js';
 import { HINT_MS } from '../../public/keys.js';
+import { REF_STATES_MOST } from '../../public/items.js';
 
 // If a socket ever gets past the mock, the in-process server spawns this (read
 // at connect time) rather than a real `claude` in this repo -- which is what the
@@ -163,6 +164,8 @@ const status = {
 /** The status with `long.txt` as a third added file, for a page about long lines. */
 const withLong = (st) => ({ ...st, pr: { ...st.pr, files: [...files, fileRow('long.txt', files.length)] } });
 
+/** What /api/prs answers: the open pull requests, and the repository they are in. */
+const prsAnswer = (prs, repo = status.nameWithOwner) => ({ repo, prs });
 // What /api/issues answers for a repository with nothing: the Issues tab is
 // always there, so every page gets this unless a test routes its own.
 const EMPTY_ISSUES = { milestones: [], issues: [], total: 0, listed: 0, repo: 'heal-data-stewards/heal-vlmd-AI-pipeline', mentions: [] };
@@ -203,13 +206,34 @@ const viewOf = (number) => {
   };
 };
 // And /api/pulls, which the page asks for the last listing as it opens, for
-// the PRs tab's count, and the tab asks for a fresh one on a visit. `read` is
-// when, in ms.
-const EMPTY_PULLS = { milestones: [], pulls: [], total: 0, listed: 0, read: 0 };
+// the PRs tab's count, and the tab asks for a fresh one on a visit. `age` is
+// how long before the request it was read, in ms: a day, so it says nothing
+// about a tag that anything else has.
+const EMPTY_PULLS = { milestones: [], pulls: [], total: 0, listed: 0, age: 86_400_000 };
 
 let browser;
 let page;
 const posted = [];
+
+/**
+ * Runs in the page: `window.statesOut` is how many reads of the tags' states
+ * it has sent and not yet taken the answer to. The count falls in the same
+ * turn as the page's own handling of the answer, so anything that then looks
+ * from outside sees both or neither (asksAre).
+ */
+function countStatesReads() {
+  const real = window.fetch;
+  window.statesOut = 0;
+  window.fetch = async (...args) => {
+    if (!String(args[0]).endsWith('/api/queue/states')) return real.apply(window, args);
+    const landed = () => { window.statesOut -= 1; };
+    window.statesOut += 1;
+    const res = await real.apply(window, args).catch((e) => { landed(); throw e; });
+    const json = res.json.bind(res);
+    res.json = () => json().finally(landed);
+    return res;
+  };
+}
 
 // A page with every route answered, so a test that needs a module map of its
 // own -- Prism loads once per page -- can open a second one. `prs` is the
@@ -245,6 +269,7 @@ async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', be
   whoami = { model: '', effort: '' }, folds = null, init = null, clock = false, history = null, worktrees = [], platform = 'Linux x86_64' } = {}) {
   const p = await browser.newPage();
   await p.addInitScript(pinPlatform, platform);
+  await p.addInitScript(countStatesReads);
   if (init) await p.addInitScript(init);
   if (clock) await p.clock.install(clock === true ? undefined : { time: clock });
   if (folds) {
@@ -263,7 +288,7 @@ async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', be
   await p.route('**/api/history', (r) => (typeof history === 'function'
     ? history(r) : r.fulfill({ json: history ? { enabled: true, ...history } : { enabled: false } })));
   await p.route('**/api/status', (r) => r.fulfill({ json: st }));
-  await p.route('**/api/prs', (r) => (prs ? r.fulfill({ json: prs }) : r.abort()));
+  await p.route('**/api/prs', (r) => (prs ? r.fulfill({ json: prsAnswer(prs) }) : r.abort()));
   // Mocked like the rest, and empty unless a test gives some: the real route
   // would list this clone's own worktrees, and a driver's `data/wt-<n>` left
   // from a run would put a worktree line in every head here.
@@ -273,6 +298,17 @@ async function newPage({ prs = [], st = status, ready = '#pr-head .pr-title', be
     return below ? r.fulfill({ json: below }) : r.abort();
   });
   await p.route('**/api/queue', (r) => r.fulfill({ json: [] }));
+  // The states on the queue's tags. `**/api/queue` above does not match it,
+  // and unmocked it reaches the real route: this clone's own queue file, and
+  // real gh for whatever it refers to. Nothing read unless a test sets
+  // `p.states`, and of that only the keys asked about, as the route answers;
+  // what was asked is kept on the page, as `belowAsked` is.
+  await p.route('**/api/queue/states', (r) => {
+    const asked = r.request().postDataJSON();
+    (p.statesAsks ??= []).push(asked);
+    const { states = {}, ...rest } = p.states ?? { age: 0, unchecked: null };
+    return r.fulfill({ json: { ...rest, states: Object.fromEntries(Object.entries(states).filter(([k]) => asked.keys?.includes(k))) } });
+  });
   await p.route('**/api/issues', (r) => r.fulfill({ json: EMPTY_ISSUES }));
   await p.route('**/api/milestones', (r) => r.fulfill({ json: MILESTONES }));
   // The viewer's read of one milestone, with what was asked kept on the page.
@@ -656,6 +692,10 @@ test('the PR #N tab holds the checklist, the mentions and what it closes, and co
   assert.deepEqual(await closes.evaluateAll((ls) => ls.map((l) => [l.classList.contains('closes'), l.querySelector('.text').textContent, l.querySelector('.grip')?.getAttribute('draggable') ?? null, l.querySelector('.tag').textContent])),
     [[true, 'Lock per route', null, '#8']]);
   assert.equal(await fresh.locator('[data-group="mentioned"] .item.closed .text').textContent(), 'An old one · closed');
+  // The tags take their state's colour and tooltip, as Local's do, and not
+  // the word: the title has already said it.
+  assert.deepEqual(await fresh.locator('[data-group="mentioned"] .item .tag').evaluateAll((ts) => ts.map((t) => [t.textContent, t.className, t.title])),
+    [['#7', 'tag issue open', 'open'], ['#9', 'tag issue done', 'closed as completed']]);
   // A fold closed stays closed across the poll's repaint.
   await fresh.locator('[data-group="closes"] summary').click();
   await fresh.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -1970,9 +2010,9 @@ test('a poll that leaves the branch with no pull request shuts the open mileston
 // the row keeps one. Read off computed style because that is the whole change;
 // there is no markup here to assert against.
 test('the repository is drawn as a chip, not as a fifth link', { skip }, async () => {
-  const styles = (sel) => page.$eval(sel, (el) => {
-    const s = getComputedStyle(el);
-    return { border: parseFloat(s.borderTopWidth), line: s.textDecorationLine };
+  const styles = async (sel) => ({
+    border: parseFloat(await styleOf(page, sel, 'border-top-width')),
+    line: await styleOf(page, sel, 'text-decoration-line'),
   });
   const repo = await styles('#pr-head .pr-repo');
   const way = await styles('#pr-head .pr-links a:not(.primary, .pr-repo)');
@@ -1987,12 +2027,9 @@ test('the repository is drawn as a chip, not as a fifth link', { skip }, async (
 // of the state and the branches. Order is asserted by position in the DOM,
 // which is HEAD_ORDER in pr.js; change the two together.
 test('the pull request is a filled button on the row under the title', { skip }, async () => {
-  const pr = page.locator('#pr-head .pr-links a.primary');
-  assert.equal(await pr.textContent(), 'PR #12');
-  const s = await pr.evaluate((el) => {
-    const c = getComputedStyle(el);
-    return { bg: c.backgroundColor, line: c.textDecorationLine };
-  });
+  const pr = '#pr-head .pr-links a.primary';
+  assert.equal(await page.locator(pr).textContent(), 'PR #12');
+  const s = { bg: await styleOf(page, pr, 'background-color'), line: await styleOf(page, pr, 'text-decoration-line') };
   assert.notEqual(s.bg, 'rgba(0, 0, 0, 0)', `the button should be filled, ${JSON.stringify(s)}`);
   assert.equal(s.line, 'none');
   const order = await page.$$eval('#pr-head > *', (els) => els.map((e) => e.className));
@@ -3820,8 +3857,9 @@ test('adding from another tab stays on it and flashes Local', { skip }, async ()
 // A reference typed into the queue is looked up before it is added. This is
 // the pane's half: what it does with the route's answer, which is mocked here
 // with the shape POST /api/queue/ref gives (github.test.js has the lookup).
-async function refPage(answer, queue = []) {
-  const fresh = await newPage();
+async function refPage(answer, queue = [], { states = null, ...opts } = {}) {
+  const fresh = await newPage(opts);
+  if (states) fresh.states = { age: 0, states, unchecked: null };
   const typed = [];
   await fresh.routeWebSocket('**/pty', (ws) => ws.onMessage((m) => {
     const msg = JSON.parse(m);
@@ -3843,6 +3881,662 @@ async function refPage(answer, queue = []) {
   };
   return { fresh, add, typed, rows: () => fresh.locator('#queue-body .item') };
 }
+
+// isDraft stays true on a pull request closed while a draft, and the badge
+// read it first: #82's head said `draft`, in grey, where it is closed.
+test('a pull request closed while a draft says closed in its head, not draft', { skip }, async () => {
+  const p = await newPage({ st: { ...status, pr: { ...pr, state: 'CLOSED', isDraft: true } } });
+  assert.deepEqual(await p.locator('#pr-head .badge').first().evaluate((b) => [b.textContent, b.className]), ['closed', 'badge closed']);
+  await p.close();
+});
+
+// The state of what an item is about, on its tag: the pane's half, with
+// POST /api/queue/states mocked in the shape refStates gives (github.test.js
+// has the read, queue-local.test.js the route).
+const about = (issue, kind, o = {}) => ({ text: `item ${issue}`, done: false, issue, repo: null, kind, deleted: false,
+  issueUrl: `https://github.com/gaurav/prcoder/${kind === 'pull' ? 'pull' : 'issues'}/${issue}`, ...o });
+const there = (n) => `gaurav/prcoder#${n}`;
+// What was asked, once it settles on `want` and the page has the answers: the
+// asks happen in the page's own time, and a test under a stopped clock cannot
+// wait on the page for them. The answers too, because the wait before a tag is
+// asked about again runs from when its read ended: a test that moves the clock
+// on with one still out has it end after the jump, and the next ask, due by
+// the test's count, is not made (seen in CI, 2026-12-24).
+const asksAre = async (p, want) => {
+  const tabs = () => (p.statesAsks ?? []).map((a) => a.tab);
+  const out = () => p.evaluate(() => window.statesOut);
+  for (let n = 0; n < 150 && (JSON.stringify(tabs()) !== JSON.stringify(want) || await out()); n++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(tabs(), want);
+  assert.equal(await out(), 0, 'a states read was never answered');
+};
+
+test('a tag on Local is drawn in its reference\'s state: the badge\'s colours, and the word for all but open', { skip }, async () => {
+  const queue = [about(1, 'pull'), about(2, 'pull'), about(3, 'pull'), about(4, 'pull'), about(5, 'issue'), about(6, 'issue'),
+    about(7, 'issue'), about(8, 'issue'), about(9, 'pull', { repo: 'CLI/cli', issueUrl: 'https://github.com/CLI/cli/pull/9' })];
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), queue, { states: {
+    [there(1)]: { state: 'OPEN', isDraft: false, stateReason: null, kind: 'pull' },
+    [there(2)]: { state: 'OPEN', isDraft: true, stateReason: null, kind: 'pull' },
+    [there(3)]: { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' },
+    [there(4)]: { state: 'CLOSED', isDraft: true, stateReason: null, kind: 'pull' },
+    [there(5)]: { state: 'CLOSED', isDraft: false, stateReason: 'COMPLETED', kind: 'issue' },
+    [there(6)]: { state: 'CLOSED', isDraft: false, stateReason: 'NOT_PLANNED', kind: 'issue' },
+    [there(7)]: { missing: true },
+    // Nothing for #8: GitHub was not asked, or did not say. Keyed case-blind.
+    'cli/cli#9': { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' },
+  } });
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  // The pane shows only the first few at this size, and only tags on screen
+  // are asked about: the rest come with a scroll.
+  await fresh.locator('#queue-list').evaluate((l) => { l.scrollTop = l.scrollHeight; });
+  await fresh.waitForSelector('#queue-body .item .tag.done[href*="CLI/cli"]');
+  const tags = await rows().locator('.tag').evaluateAll((all) => all.map((a) =>
+    [a.textContent, ['open', 'draft', 'done', 'closed'].filter((c) => a.classList.contains(c)).join(' '), a.title]));
+  assert.deepEqual(tags, [
+    ['PR #1', 'open', 'open'],
+    ['PR #2 · draft', 'draft', 'draft'],
+    ['PR #3 · merged', 'done', 'merged'],
+    ['PR #4 · closed', 'closed', 'closed without merging'],
+    ['#5 · closed', 'done', 'closed as completed'],
+    ['#6 · closed', 'closed', 'closed as not planned'],
+    ['#7', '', 'not found on GitHub'],
+    ['#8', '', ''],
+    ['PR CLI/cli#9 · merged', 'done', 'merged'],
+  ]);
+  // The state is in the tag, not in the words beside it, which are the owner's.
+  assert.deepEqual(await rows().locator('.text').allTextContents(), queue.map((i) => i.text));
+  // One pull request, one colour: the open tag is the PR pane's open badge.
+  const bg = (sel) => styleOf(fresh, sel, 'background-color');
+  assert.equal(await bg('#queue-body .item .tag.open'), await bg('#pr-head .badge.open'));
+  assert.equal(await bg('#queue-body .item .tag.done'), 'rgb(61, 42, 86)');
+  assert.equal(await bg('#queue-body .item .tag.closed'), 'rgb(77, 31, 36)');
+  // A draft is filled, which a tag with no state is not.
+  assert.notEqual(await bg('#queue-body .item .tag.draft'), await bg('#queue-body .item .tag.issue:not([title])'));
+  await asksAre(fresh, ['local', 'local']);
+  await fresh.close();
+});
+
+// The page's poll is every 60 s, and an open state is used for ten minutes
+// (REF_STATES_FRESH_FOR in items.js), so 601 s on is one poll and one read due.
+const OPEN = { state: 'OPEN', isDraft: false, stateReason: null, kind: 'pull' };
+const STALE = 601_000;
+test('the states are asked for on Local and Completed only, and no oftener than they go stale', { skip }, async () => {
+  const queue = [about(1, 'pull'), about(2, 'pull', { done: true, doneAt: 1000 })];
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), queue,
+    { clock: true, states: { [there(1)]: OPEN, [there(2)]: { ...OPEN, state: 'MERGED' } } });
+  const tab = (name) => fresh.locator('#queue-body .tab', { hasText: name }).click();
+  await asksAre(fresh, ['local']);
+  // Only the tab's own tags: the page names them, and the file's others are not asked.
+  assert.deepEqual(fresh.statesAsks[0].keys, [there(1)]);
+  // On another tab a poll asks nothing.
+  await tab('Issues');
+  await fresh.clock.fastForward(61_000);
+  await asksAre(fresh, ['local']);
+  // Completed is asked on its first visit, and its tags are drawn the same.
+  await tab('Completed');
+  await asksAre(fresh, ['local', 'done']);
+  assert.deepEqual(fresh.statesAsks[1].keys, [there(2)]);
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  assert.deepEqual(await rows().locator('.tag').allTextContents(), ['PR #2 · merged']);
+  // Back on Local, whose open state is a minute old: still fresh.
+  await tab('Local');
+  await fresh.clock.fastForward(61_000);
+  await asksAre(fresh, ['local', 'done']);
+  // Ten minutes on, the next poll reads it again.
+  await fresh.clock.fastForward(STALE);
+  await asksAre(fresh, ['local', 'done', 'local']);
+  // And Completed's merged one is never asked about again.
+  await tab('Completed');
+  await fresh.clock.fastForward(STALE);
+  await asksAre(fresh, ['local', 'done', 'local']);
+  await fresh.close();
+});
+
+// A tag's colour is a convenience: the review of #232 found the first version
+// could ask about two hundred references a read, every 30 s.
+test('only the tags on screen are asked about, and the rest as they are scrolled to', { skip }, async () => {
+  const queue = Array.from({ length: 60 }, (_, i) => about(i + 1, 'pull'));
+  const { fresh } = await refPage(() => ({ json: { ref: null } }), queue, { states: {} });
+  await asksAre(fresh, ['local']);
+  const first = fresh.statesAsks[0].keys;
+  assert.ok(first.length > 0 && first.length < 60, `${first.length} asked`);
+  assert.ok(first.includes(there(1)) && !first.includes(there(60)));
+  await fresh.locator('#queue-list').evaluate((l) => { l.scrollTop = l.scrollHeight; });
+  await asksAre(fresh, ['local', 'local']);
+  const second = fresh.statesAsks[1].keys;
+  assert.ok(second.includes(there(60)) && !second.includes(there(1)), second.join(' '));
+  // Nothing is asked twice: what was answered (or not) waits its turn.
+  assert.deepEqual(first.filter((k) => second.includes(k)), []);
+  await fresh.close();
+});
+
+// A network that drops packets says nothing until gh's 60 s timeout, twice the
+// wait between asks: counted from when the read was sent, that wait is over
+// before the read is, and one gh follows another for as long as it is offline.
+for (const [how, status, answer] of [
+  ['ends unanswered', 200, { age: 0, states: {}, unchecked: 'gaurav/prcoder: gh timed out' }],
+  ['fails', 500, { error: 'gh timed out' }]]) {
+  test(`a states read that ${how} after a minute is not asked again until a later poll`, { skip }, async () => {
+    const { fresh } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')], { clock: true, states: {} });
+    await asksAre(fresh, ['local']);
+    const reads = await holdRoute(fresh, '**/api/queue/states');
+    await fresh.clock.fastForward(61_000);
+    await until('the poll to ask', () => reads.length);
+    await fresh.clock.fastForward(60_000);
+    await reads[0](answer, status);
+    await fresh.waitForTimeout(500);
+    assert.equal(reads.length, 1, 'asked again as soon as the read ended');
+    await fresh.clock.fastForward(61_000);
+    await until('a later poll to ask', () => reads.length === 2);
+    await fresh.close();
+  });
+}
+
+// A key past the server's ceiling on gh calls was not asked about at all, so
+// the 30 s wait after a read is not for it. No clock is moved on here.
+// Nor is it held back by one repository GitHub never answers for, which is not
+// GitHub being away: the read said something about another.
+for (const [how, first] of [
+  ['', { states: {}, unchecked: null }],
+  [', though GitHub did not answer about all of the rest', { states: { [there(1)]: OPEN }, unchecked: 'other/repo: Resource protected by organization SAML enforcement' }]]) {
+  test(`a tag the server skipped is asked about again straight after the read that skipped it${how}`, { skip }, async () => {
+    const { fresh } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull'), about(2, 'pull')], { states: {} });
+    await asksAre(fresh, ['local']);
+    const reads = await holdRoute(fresh, '**/api/queue/states');
+    const sent = [];
+    fresh.on('request', (r) => { if (r.url().endsWith('/api/queue/states')) sent.push(r.postDataJSON().keys); });
+    await fresh.reload();
+    await until('the first read', () => reads.length === 1);
+    await reads[0]({ age: 0, ...first, skipped: [there(2)] });
+    await until('the read of what was skipped', () => reads.length === 2);
+    assert.deepEqual(sent, [[there(1), there(2)], [there(2)]]);
+    await reads[1]({ age: 0, states: { [there(2)]: { ...OPEN, state: 'MERGED' } }, unchecked: null, skipped: [] });
+    await fresh.waitForSelector('#queue-body .item .tag.done');
+    await fresh.close();
+  });
+}
+
+// Repositories that refuse this account every time must not have the only
+// calls at every poll: what they kept from being asked about goes first at
+// the next ask (dueKeys). Whenever that comes: a redraw or a status answer
+// landing just after the read asks about the skipped tag alone, and rightly,
+// so only the first key is held to here.
+test('a tag skipped by a read GitHub said nothing to is the first asked about after it', { skip }, async () => {
+  const at = (repo) => about(1, 'pull', { repo, issueUrl: `https://github.com/${repo}/pull/1` });
+  const repos = ['o/a', 'o/b', 'o/c', 'o/d', 'o/e'];
+  const { fresh } = await refPage(() => ({ json: { ref: null } }), repos.map(at), { clock: true, states: {} });
+  await asksAre(fresh, ['local']);
+  const reads = await holdRoute(fresh, '**/api/queue/states');
+  const sent = [];
+  fresh.on('request', (r) => { if (r.url().endsWith('/api/queue/states')) sent.push(r.postDataJSON().keys); });
+  await fresh.clock.fastForward(61_000);
+  await until('the poll to ask', () => reads.length === 1);
+  const landed = fresh.waitForResponse('**/api/queue/states').then((r) => r.finished());
+  await reads[0]({ age: 0, states: {}, unchecked: 'o/a: Resource protected by organization SAML enforcement', skipped: ['o/e#1'] });
+  await landed;
+  // The wait before the refused are due again runs from when the page has the
+  // answer, so the clock is not moved on until it does (asksAre).
+  await until('the page to take the answer', async () => reads.length > 1 || await fresh.evaluate(() => window.statesOut) === 0);
+  await fresh.clock.fastForward(61_000);
+  await until('the next ask', () => reads.length === 2);
+  assert.deepEqual(sent[0], repos.map((r) => `${r}#1`));
+  assert.equal(sent[1][0], 'o/e#1', sent[1].join(' '));
+  await reads[1]({ age: 0, states: { 'o/e#1': { ...OPEN, state: 'MERGED' } }, unchecked: null, skipped: [] });
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  await fresh.close();
+});
+
+// The tags left over from a read are asked about straight after it, but not
+// when GitHub said nothing at all: each read would then wait out gh's timeout
+// in turn, one behind another for as long as there were tags to ask about.
+for (const [how, status, answer] of [
+  ['ends unanswered', 200, { age: 0, states: {}, unchecked: 'gaurav/prcoder: gh timed out' }],
+  ['fails', 500, { error: 'gh timed out' }]]) {
+  test(`the tags left over from a states read that ${how} wait for a later poll`, { skip }, async () => {
+    const queue = Array.from({ length: 120 }, (_, i) => about(i + 1, 'pull'));
+    const { fresh } = await refPage(() => ({ json: { ref: null } }), queue, { clock: true, states: {} });
+    await asksAre(fresh, ['local']);
+    const reads = await holdRoute(fresh, '**/api/queue/states');
+    // Tall enough for more tags than one read takes, as in the test below.
+    await fresh.setViewportSize({ width: 1280, height: 6000 });
+    await fresh.locator('main').evaluate((m) => m.style.setProperty('--h-queue', '5500px'));
+    const sent = fresh.waitForRequest('**/api/queue/states');
+    assert.equal((await sent).postDataJSON().keys.length, REF_STATES_MOST);
+    await until('the read to be held', () => reads.length);
+    await reads[0](answer, status);
+    await fresh.waitForTimeout(500);
+    assert.equal(reads.length, 1, 'the rest asked about as soon as the read ended');
+    await fresh.clock.fastForward(61_000);
+    await until('a later poll to ask', () => reads.length === 2);
+    await fresh.close();
+  });
+}
+
+// The server takes REF_STATES_MOST keys a read and drops the rest without a
+// word, so the page has to split a taller screenful itself.
+test('a screen of more tags than one read takes is asked about in several, straight after each other', { skip }, async () => {
+  const queue = Array.from({ length: 120 }, (_, i) => about(i + 1, 'pull'));
+  const { fresh } = await refPage(() => ({ json: { ref: null } }), queue, { states: {} });
+  await asksAre(fresh, ['local']);
+  // A tall window with the pane dragged tall: it does not grow with the window.
+  await fresh.setViewportSize({ width: 1280, height: 6000 });
+  await fresh.locator('main').evaluate((m) => m.style.setProperty('--h-queue', '5500px'));
+  const asked = () => fresh.statesAsks.flatMap((a) => a.keys);
+  // Well inside the 30 s before a key asked about once is due again.
+  for (let n = 0; n < 250 && asked().length < 120; n++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(asked().sort(), queue.map((i) => there(i.issue)).sort());
+  const sizes = fresh.statesAsks.map((a) => a.keys.length);
+  assert.equal(Math.max(...sizes), REF_STATES_MOST, sizes.join(' '));
+  await fresh.close();
+});
+
+// A switch made while a scroll's tags wait out the settle: those tags are the
+// old tab's, so the new tab asks only about its own, and the old tab's are
+// asked about on its next visit.
+test('a tab switched to before a scroll settles asks about its own tags, not the ones scrolled to', { skip }, async () => {
+  const queue = [...Array.from({ length: 60 }, (_, i) => about(i + 1, 'pull')), about(61, 'pull', { done: true, doneAt: 1000 })];
+  const { fresh } = await refPage(() => ({ json: { ref: null } }), queue, { clock: true, states: {} });
+  await asksAre(fresh, ['local']);
+  // Stopped, so the settle cannot run out under the switch.
+  await fresh.clock.pauseAt(await fresh.evaluate(() => Date.now() + 100));
+  await fresh.locator('#queue-list').evaluate((l) => { l.scrollTop = l.scrollHeight; });
+  // The observer runs on the page's frames, not its timers: let it see the scroll.
+  await new Promise((r) => setTimeout(r, 300));
+  await fresh.locator('#queue-body .tab', { hasText: 'Completed' }).click();
+  await fresh.waitForSelector('#queue-body .item .tag[data-issue="61"]');
+  await fresh.clock.runFor(1000);
+  await asksAre(fresh, ['local', 'done']);
+  assert.deepEqual(fresh.statesAsks[1].keys, [there(61)]);
+  await fresh.locator('#queue-body .tab', { hasText: 'Local' }).click();
+  // The frames again: the settle is only set once the observer has seen the
+  // rows, and a clock run on before that has nothing to run out.
+  await fresh.waitForSelector('#queue-body .item .tag[data-issue="60"]');
+  await new Promise((r) => setTimeout(r, 300));
+  await fresh.clock.runFor(1000);
+  await asksAre(fresh, ['local', 'done', 'local']);
+  assert.ok(fresh.statesAsks[2].keys.includes(there(60)), fresh.statesAsks[2].keys.join(' '));
+  await fresh.close();
+});
+
+// The page already reads the PR on the PR pane, and this repository's open
+// pull requests and issues: a tag about one of those needs no read of its own.
+test('a tag about the pull request on the PR pane takes its state from the pane, and asks nothing', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }),
+    [about(12, 'pull', { repo: status.nameWithOwner, issueUrl: pr.url })], { states: {} });
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  assert.equal(await rows().locator('.tag').getAttribute('title'), 'open');
+  await new Promise((r) => setTimeout(r, 500));
+  await asksAre(fresh, []);
+  await fresh.close();
+});
+
+test('a tag about an open pull request in the PRs listing takes its state from it, and asks nothing', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(5, 'pull')], { states: {} });
+  const row = { number: 5, title: 'five', url: 'https://github.com/gaurav/prcoder/pull/5', isDraft: true, milestone: null,
+    lines: 1, additions: 1, deletions: 0, changedFiles: 1, labels: [], createdAt: '', updatedAt: '' };
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...EMPTY_PULLS, pulls: [row], total: 1, listed: 1, age: 0 } }));
+  fresh.statesAsks = [];
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.draft');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #5 · draft');
+  await new Promise((r) => setTimeout(r, 500));
+  await asksAre(fresh, []);
+  await fresh.close();
+});
+
+// The switcher's list, which the Stack tab draws from, is this repository's
+// open pull requests; the status's branchPrs carry their states, merged ones
+// too. Both are read anyway, so a tag about one of them asks nothing.
+test('tags about the switcher\'s pull requests and the branch\'s own take their states from them, and ask nothing', { skip }, async () => {
+  const at = (n) => `https://github.com/gaurav/prcoder/pull/${n}`;
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(40, 'pull'), about(41, 'pull')], {
+    states: {},
+    prs: [{ number: 40, title: 'forty', headRefName: 'forty', baseRefName: 'main', isDraft: true, url: at(40), isCrossRepository: false }],
+  });
+  const queue = [about(40, 'pull'), about(41, 'pull')];
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: 'gaurav/prcoder', queue,
+    branchPrs: [...status.branchPrs, { number: 41, title: 'forty-one', url: at(41), state: 'MERGED', isDraft: false, headRefName: 'topic', baseRefName: 'main' }] } }));
+  fresh.statesAsks = [];
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  await fresh.waitForSelector('#queue-body .item .tag.draft');
+  assert.deepEqual(await rows().locator('.tag').allTextContents(), ['PR #40 · draft', 'PR #41 · merged']);
+  await new Promise((r) => setTimeout(r, 500));
+  await asksAre(fresh, []);
+  await fresh.close();
+});
+
+// A listing says what was true when it was asked for. One asked before a
+// merge and landing after the tag's own read said merged is the older word.
+test('a switcher\'s list asked for before a tag\'s own read does not undo it when it lands after', { skip }, async () => {
+  const at = 'https://github.com/gaurav/prcoder/pull/40';
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(40, 'pull')],
+    { states: { [there(40)]: { ...OPEN, state: 'MERGED' } } });
+  let land;
+  const held = new Promise((r) => { land = r; });
+  await fresh.route('**/api/prs', async (r) => {
+    await held;
+    await r.fulfill({ json: prsAnswer([{ number: 40, title: 'forty', headRefName: 'forty', baseRefName: 'main', isDraft: false, url: at, isCrossRepository: false }], 'gaurav/prcoder') });
+  });
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  const landed = fresh.waitForResponse('**/api/prs');
+  land();
+  await landed;
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #40 · merged');
+  await fresh.close();
+});
+
+// Missing from a newer listing is news, but not proof of closed: a listing
+// can be cut short. So the tag is asked about, the next time it is on screen.
+test('a tag held open that a newer PRs listing leaves out is asked about again', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(5, 'pull')], { states: {} });
+  const row = { number: 5, title: 'five', url: 'https://github.com/gaurav/prcoder/pull/5', isDraft: false, milestone: null,
+    lines: 1, additions: 1, deletions: 0, changedFiles: 1, labels: [], createdAt: '', updatedAt: '' };
+  let pulls = [row];
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...EMPTY_PULLS, pulls, total: pulls.length, listed: pulls.length, age: 0 } }));
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  fresh.statesAsks = [];
+  fresh.states = { age: 0, unchecked: null, states: { [there(5)]: { ...OPEN, state: 'MERGED' } } };
+  // Merged since: ⟳ on the PRs tab reads a listing without it.
+  pulls = [];
+  await fresh.locator('#queue-body .tab', { hasText: 'PRs' }).click();
+  await fresh.locator('#queue-body .pull-reload').click();
+  await fresh.waitForFunction(() => /\(0\)/.test(document.querySelector('#queue-body .tab[data-tab="pulls"]')?.textContent ?? ''));
+  await fresh.locator('#queue-body .tab', { hasText: 'Local' }).click();
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #5 · merged');
+  assert.deepEqual(fresh.statesAsks.map((a) => a.keys), [[there(5)]]);
+  await fresh.close();
+});
+
+// The list landing repaints the last status, whose word on the branch's own
+// pull requests is older than the list: it must not make the tag fresh again.
+test('a tag the switcher\'s list leaves out is asked about, though the last status still says open', { skip }, async () => {
+  const url = 'https://github.com/gaurav/prcoder/pull/41';
+  const row = { number: 41, title: 'forty-one', url, isDraft: false, headRefName: 'topic', baseRefName: 'main' };
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')], { states: {} });
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: 'gaurav/prcoder', queue: [about(41, 'pull')],
+    branchPrs: [...status.branchPrs, { ...row, state: 'OPEN' }] } }));
+  let prs = [{ ...row, isCrossRepository: false }];
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(prs, 'gaurav/prcoder') }));
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  fresh.statesAsks = [];
+  fresh.states = { age: 0, unchecked: null, states: { [there(41)]: { ...OPEN, state: 'MERGED' } } };
+  // Merged since. Opening the Stack tab reads the list again.
+  prs = [];
+  await fresh.locator('#pr-head .tab', { hasText: 'Stack' }).click();
+  await asksAre(fresh, ['local']);
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #41 · merged');
+  await fresh.close();
+});
+
+// A row of the PRs tab's listing, and the tab's ⟳ pressed and landed.
+const listedPull = (number, o = {}) => ({ number, title: `pull ${number}`, url: `https://github.com/gaurav/prcoder/pull/${number}`, isDraft: false,
+  milestone: null, lines: 1, additions: 1, deletions: 0, changedFiles: 1, labels: [], createdAt: '', updatedAt: '', ...o });
+const pullsOf = (rows, o = {}) => ({ ...EMPTY_PULLS, pulls: rows, total: rows.length, listed: rows.length, age: 0, ...o });
+const reloadPulls = async (p) => {
+  await p.locator('#queue-body .tab', { hasText: 'PRs' }).click();
+  await p.waitForFunction(() => !/updating/.test(document.querySelector('#queue-body .pull-note')?.textContent ?? 'updating'));
+  const landed = p.waitForResponse('**/api/pulls');
+  await p.locator('#queue-body .pull-reload').click();
+  await landed;
+  await p.waitForFunction(() => !/updating/.test(document.querySelector('#queue-body .pull-note')?.textContent ?? 'updating'));
+  await p.locator('#queue-body .tab', { hasText: 'Local' }).click();
+};
+const tagSays = (rows, text) => until(`the tag to say ${text}`, async () => (await rows().locator('.tag').textContent()) === text);
+const branchPull = (number, state) => ({ number, title: `pull ${number}`, url: `https://github.com/gaurav/prcoder/pull/${number}`, state, isDraft: false,
+  headRefName: 'topic', baseRefName: 'main' });
+
+// Reads are ordered by when they were asked for, but GitHub answers a poll that
+// waited behind the server's lock later than a listing asked for after it. A
+// merge is the one state that settles which is right: it is never undone.
+test('a merge is kept from a poll asked for before the listing that said open, and nothing later undoes it', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')], { clock: true, states: {} });
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([listedPull(41)]) }));
+  const polls = await holdRoute(fresh, '**/api/status');
+  await fresh.clock.fastForward(61_000);
+  await until('the poll to be asked for', () => polls.length);
+  await fresh.clock.fastForward(1000);
+  await reloadPulls(fresh);
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  await polls[0]({ ...status, nameWithOwner: 'gaurav/prcoder', queue: [about(41, 'pull')], branchPrs: [...status.branchPrs, branchPull(41, 'MERGED')] });
+  await tagSays(rows, 'PR #41 · merged');
+  // A listing asked for since, from a GitHub that has not caught up.
+  await fresh.clock.fastForward(1000);
+  await reloadPulls(fresh);
+  await fresh.waitForTimeout(100);
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #41 · merged');
+  await fresh.close();
+});
+
+// Through an SSH tunnel the server's clock is another machine's. The answer has
+// a `read` here, which the route leaves out, because a listing dated by one is
+// the bug: it hides whatever the page learns next.
+for (const [which, skew] of [['ahead of', 5 * 60_000], ['behind', -5 * 60_000]]) {
+  test(`a server whose clock is ${which} the page's does not misdate its PRs listing`, { skip }, async () => {
+    const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')], { clock: true, states: { [there(41)]: OPEN } });
+    await fresh.waitForSelector('#queue-body .item .tag.open');
+    await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([listedPull(41, { isDraft: true })], { read: Date.now() + skew }) }));
+    await fresh.clock.fastForward(1000);
+    await reloadPulls(fresh);
+    // Newer than the open that was held...
+    await tagSays(rows, 'PR #41 · draft');
+    // ...and older than the poll that comes next.
+    await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: 'gaurav/prcoder', queue: [about(41, 'pull')],
+      branchPrs: [...status.branchPrs, branchPull(41, 'CLOSED')] } }));
+    await fresh.clock.fastForward(61_000);
+    await tagSays(rows, 'PR #41 · closed');
+    await fresh.close();
+  });
+}
+
+// The server lets a second tab join a read the first one started, so an answer
+// can be older than the question, by `age`.
+test('a states answer from a read that began before a listing left the tag out does not make it open again', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')], { clock: true, states: { [there(41)]: OPEN } });
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([]) }));
+  fresh.statesAsks = [];
+  fresh.states = { age: 30_000, unchecked: null, states: { [there(41)]: OPEN } };
+  await fresh.clock.fastForward(31_000);
+  await reloadPulls(fresh);
+  await asksAre(fresh, ['local']);
+  // Still due, so the next poll asks again rather than ten minutes on.
+  fresh.states = { age: 0, unchecked: null, states: { [there(41)]: { ...OPEN, state: 'CLOSED' } } };
+  await fresh.clock.fastForward(61_000);
+  await asksAre(fresh, ['local', 'local']);
+  await tagSays(rows, 'PR #41 · closed');
+  await fresh.close();
+});
+
+// Everything that repaints the tags of its own accord is in before the first
+// status, or never comes: what is left is the status naming the repository.
+test('states learnt before the repository is known are drawn by the status that names it, with no pull request on the branch', { skip }, async () => {
+  const bare = { ...status, nameWithOwner: 'gaurav/prcoder', pr: null, branchPrs: [], queue: [about(5, 'pull')] };
+  const fresh = await newPage({ st: bare, ready: '#pr-head .pr-branch-name' });
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: bare.queue }));
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([listedPull(5)]) }));
+  await holdRoute(fresh, '**/api/issues');
+  const polls = await holdRoute(fresh, '**/api/status');
+  fresh.statesAsks = [];
+  const prs = fresh.waitForResponse('**/api/prs');
+  await fresh.reload();
+  await prs;
+  await fresh.waitForFunction(() => document.querySelector('#queue-body .tab[data-tab="pulls"]')?.textContent === 'PRs (1)');
+  await fresh.waitForSelector('#queue-body .item .tag.pull');
+  await fresh.waitForTimeout(100);
+  assert.equal(await fresh.locator('#queue-body .item .tag.open').count(), 0, 'nothing to key it by yet');
+  await polls[0](bare);
+  await fresh.waitForSelector('#queue-body .item .tag.open', { timeout: 5000 });
+  await asksAre(fresh, []);
+  await fresh.close();
+});
+
+// With no open pull request left there is no row to say which repository the
+// switcher's list is of, and at page load no status has said it either.
+test('a tag the last PRs listing had open is asked about when the switcher\'s list is empty, though it lands before the repository is known', { skip }, async () => {
+  const bare = { ...status, nameWithOwner: 'gaurav/prcoder', pr: null, branchPrs: [], queue: [about(5, 'pull')] };
+  const fresh = await newPage({ st: bare, ready: '#pr-head .pr-branch-name' });
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: bare.queue }));
+  // Read five minutes ago, when #5 was open.
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: pullsOf([listedPull(5)], { age: 5 * 60_000 }) }));
+  await holdRoute(fresh, '**/api/issues');
+  const lists = await holdRoute(fresh, '**/api/prs');
+  const polls = await holdRoute(fresh, '**/api/status');
+  fresh.statesAsks = [];
+  fresh.states = { age: 0, unchecked: null, states: { [there(5)]: { ...OPEN, state: 'MERGED' } } };
+  await fresh.reload();
+  await fresh.waitForFunction(() => document.querySelector('#queue-body .tab[data-tab="pulls"]')?.textContent === 'PRs (1)');
+  const landed = fresh.waitForResponse('**/api/prs');
+  await until('the list to be asked for', () => lists.length);
+  await lists[0](prsAnswer([], 'gaurav/prcoder'));
+  await landed;
+  await fresh.waitForTimeout(100);
+  await polls[0](bare);
+  await fresh.waitForSelector('#queue-body .item .tag.done', { timeout: 5000 });
+  assert.deepEqual(fresh.statesAsks.map((q) => q.keys), [[there(5)]]);
+  await fresh.close();
+});
+
+// The word is a span of its own inside the link: replaced between the press and
+// the release, it took the click with it (public/CLAUDE.md, "A redraw can take
+// the focus, and a click"). Every poll repaints the tags.
+test('a click on a tag\'s state survives a poll landing mid-press, which leaves an unchanged tag alone', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(41, 'pull')],
+    { clock: true, states: { [there(41)]: { ...OPEN, state: 'MERGED' } } });
+  await tagSays(rows, 'PR #41 · merged');
+  await fresh.evaluate(() => {
+    const tag = document.querySelector('#queue-body .item .tag');
+    window.clicks = 0;
+    window.changes = 0;
+    tag.addEventListener('click', (e) => { e.preventDefault(); window.clicks += 1; });
+    new MutationObserver((l) => { window.changes += l.length; }).observe(tag, { attributes: true, childList: true, characterData: true, subtree: true });
+  });
+  const word = await rows().locator('.tag .state').boundingBox();
+  await fresh.mouse.move(word.x + word.width / 2, word.y + word.height / 2);
+  await fresh.mouse.down();
+  const poll = fresh.waitForResponse('**/api/status');
+  await fresh.clock.fastForward(61_000);
+  await poll;
+  await fresh.waitForTimeout(200);
+  await fresh.mouse.up();
+  assert.deepEqual(await fresh.evaluate(() => [window.clicks, window.changes]), [1, 0]);
+  await fresh.close();
+});
+
+// The clock is stopped once the listing is asked for, so that no poll repaints
+// the tags for it.
+test('a tag about a mention in the description is drawn in its state as the Issues listing lands', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(60, 'pull')], { clock: true, states: {} });
+  const reads = await holdRoute(fresh, '**/api/issues');
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.pull');
+  await fresh.clock.fastForward(20_000);
+  await until('the issues to be asked for', () => reads.length);
+  await fresh.clock.pauseAt(await fresh.evaluate(() => Date.now() + 100));
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #60');
+  await reads[0]({ ...EMPTY_ISSUES, mentions: [{ number: 60, url: 'https://github.com/gaurav/prcoder/pull/60', title: 'sixty',
+    kind: 'pull', state: 'MERGED', updatedAt: '2026-09-01T00:00:00Z' }] });
+  await until('the tag to say merged', async () => (await rows().locator('.tag').textContent()) === 'PR #60 · merged');
+  await fresh.close();
+});
+
+test('a read GitHub did not answer leaves the tags as they were, and says nothing', { skip }, async () => {
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')],
+    { clock: true, states: { [there(1)]: OPEN } });
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  fresh.states = { age: 0, states: {}, unchecked: 'gaurav/prcoder: error connecting to api.github.com' };
+  await fresh.clock.fastForward(STALE);
+  await asksAre(fresh, ['local', 'local']);
+  // A failed request is the same as an answer with nothing in it, and is
+  // asked again at the next poll, not at the next ten minutes.
+  await fresh.route('**/api/queue/states', (r) => {
+    fresh.statesAsks.push(r.request().postDataJSON());
+    return r.fulfill({ status: 500, json: { error: 'no' } });
+  });
+  await fresh.clock.fastForward(61_000);
+  await asksAre(fresh, ['local', 'local', 'local']);
+  assert.deepEqual(await rows().locator('.tag').allTextContents(), ['PR #1']);
+  assert.equal(await rows().locator('.tag.open').count(), 1);
+  // The toast may hold the page's own news (a reload's does); not this.
+  assert.doesNotMatch(await fresh.locator('#toast').textContent(), /api\.github\.com|^no$/);
+  await fresh.close();
+});
+
+// The states land on the tags in place. A repaint of the list would do it too,
+// and take the caret and the unsaved words with it.
+test('states arriving while an item is being edited change its tag and leave the edit alone', { skip }, async () => {
+  const state = (s) => ({ age: 0, unchecked: null, states: { [there(1)]: { state: s, isDraft: false, stateReason: null, kind: 'pull' } } });
+  const { fresh, rows } = await refPage(() => ({ json: { ref: null } }), [about(1, 'pull')], { clock: true, states: state('OPEN').states });
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  const text = rows().locator('.text');
+  await text.click();
+  await fresh.keyboard.press('End');
+  await fresh.keyboard.type(' and more');
+  fresh.states = state('MERGED');
+  await fresh.clock.fastForward(STALE);
+  await fresh.waitForSelector('#queue-body .item .tag.done');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #1 · merged');
+  assert.equal(await text.textContent(), 'item 1 and more');
+  assert.ok(await text.evaluate((e) => document.activeElement === e), 'the item still has focus');
+  await fresh.keyboard.type('!');
+  assert.equal(await text.textContent(), 'item 1 and more!');
+  await fresh.close();
+});
+
+// The list is drawn before the page knows which repository it is in, when the
+// first status has not said: the rows are there, with nothing to key this
+// repository's references by. The states asked for once it does say have to
+// find those rows. Mocked suites gave the name at once, and the real server,
+// started on a branch with no pull request, did not (2026-12-06).
+test('rows drawn before the repository is known are drawn in their states once it is', { skip }, async () => {
+  const fresh = await newPage({ clock: true });
+  const queue = [about(3, 'pull'), about(9, 'issue', { repo: 'cli/cli', issueUrl: 'https://github.com/cli/cli/issues/9' })];
+  let home = null;
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, nameWithOwner: home, queue } }));
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
+  const merged = { state: 'MERGED', isDraft: false, stateReason: null, kind: 'pull' };
+  fresh.states = { age: 0, unchecked: null, states: { [there(3)]: merged, 'cli/cli#9': { ...merged, kind: 'issue', state: 'CLOSED' } } };
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item .tag.pull');
+  // Nothing is asked while a reference's repository would be a guess.
+  await asksAre(fresh, []);
+  home = 'gaurav/prcoder';
+  await fresh.clock.fastForward(61_000);
+  await fresh.waitForSelector('#queue-body .item .tag.pull.done');
+  assert.deepEqual(await fresh.locator('#queue-body .item .tag').allTextContents(), ['PR #3 · merged', 'cli/cli#9 · closed']);
+  await asksAre(fresh, ['local']);
+  await fresh.close();
+});
+
+test('an item just added is drawn in the state its lookup read, without waiting for the states', { skip }, async () => {
+  const { fresh, add, rows } = await refPage(() => ({ json: { ref: {
+    whole: true, issue: 91, repo: null, kind: 'pull', title: 'Make the queue read references',
+    state: 'MERGED', isDraft: false, stateReason: null } } }));
+  await add('#91');
+  await fresh.waitForSelector('#queue-body .item .tag.pull.done');
+  assert.equal(await rows().locator('.tag').textContent(), 'PR #91 · merged');
+  // The state is the pane's to remember, not the item's to store.
+  const saved = await fresh.evaluate(() => fetch('/api/queue').then((r) => r.json()));
+  assert.deepEqual(Object.keys(saved[0]).filter((k) => /state|draft/i.test(k)), []);
+  await fresh.close();
+});
+
+test('a reference refused as already in the queue still draws the row there in the state its lookup read', { skip }, async () => {
+  const { fresh, add, rows } = await refPage(() => ({ json: { ref: {
+    whole: true, issue: 91, repo: null, kind: 'pull', title: 'Make the queue read references',
+    state: 'MERGED', isDraft: false, stateReason: null } } }), [about(91, 'pull')], { clock: true, states: { [there(91)]: OPEN } });
+  await fresh.waitForSelector('#queue-body .item .tag.open');
+  await fresh.clock.pauseAt(await fresh.evaluate(() => Date.now() + 100));
+  await add('#91');
+  await until('the refusal', async () => (await toastText(fresh)).includes('already in your queue'));
+  assert.deepEqual(await rows().locator('.tag').allTextContents(), ['PR #91 · merged']);
+  await fresh.close();
+});
 
 // The arrow button's choice from the keyboard, for the item being typed: the
 // input is the one place bindKeys never fires, so this is the input's own key.
@@ -5133,7 +5827,7 @@ const PULLS = {
       additions: 1500, deletions: 10, changedFiles: 40, lines: 1510, merge: 'draft', isDraft: true, milestone: null,
       closes: [{ number: 5, url: `${REPO}/issues/5`, title: 'The old thing', milestone: 'Not urgent' }], lead: 'Still **being** written, in `old.js`, for #5. ~Soon.~' }),
   ],
-  total: 3, listed: 3, read: NOW - 3_600_000,
+  total: 3, listed: 3, age: 3_600_000,
 };
 const BELOW = { branch: 'gone', names: ['older'], toDefault: true };
 // The count badge written `(N)`, as groupsOf has it.
@@ -5181,7 +5875,7 @@ async function pullsPage(listing = PULLS, { stale = true } = {}) {
   const asked = [];
   await fresh.route('**/api/pulls', (r) => {
     asked.push(r.request().postDataJSON().fresh);
-    return r.fulfill({ json: stale ? listing : { ...listing, read: NOW } });
+    return r.fulfill({ json: stale ? listing : { ...listing, age: 0 } });
   });
   await fresh.reload();
   await fresh.waitForSelector('#queue-body .tab[data-tab="local"]');
@@ -5391,7 +6085,7 @@ test('a move made while the pull requests are being read is read again after', {
   await fresh.route('**/api/pulls', async (r) => {
     reads.push(r.request().postDataJSON().fresh);
     if (reads.length === 1) await held;
-    return r.fulfill({ json: { ...PULLS, read: NOW } });
+    return r.fulfill({ json: { ...PULLS, age: 0 } });
   });
   await fresh.route('**/api/pull/milestone', (r) => r.fulfill({ json: { ok: true } }));
   await fresh.locator('#queue-body .pull-reload').click();
@@ -5453,7 +6147,7 @@ test('a pull request\'s grip moves it, and its link\'s drag does not', { skip: s
 // can say `here` once the checkout's poll lands.
 test('a pull request listing landing with a row\'s drag in use waits, and one landing with its milestone list open or the focus on Switch does not', { skip }, async () => {
   const { fresh } = await pullsPage(PULLS, { stale: false });
-  const retitled = (tag) => ({ ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${tag}` })) });
+  const retitled = (tag) => ({ ...PULLS, age: 0, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${tag}` })) });
   const title = fresh.locator('.item[data-pull="30"] .text');
   const land = async (tag) => {
     await fresh.route('**/api/pulls', (r) => r.fulfill({ json: retitled(tag) }));
@@ -5541,7 +6235,7 @@ test('a pull request listing landing with a row\'s drag in use waits, and one la
 // folded rather than drawn open among them.
 test('a milestone a later pull request listing brings starts folded', { skip }, async () => {
   const { fresh } = await pullsPage(PULLS, { stale: false });
-  const later = { ...PULLS, read: NOW, milestones: [...PULLS.milestones, { number: 7, title: 'Made since', dueOn: null, description: '', closed: false }],
+  const later = { ...PULLS, age: 0, milestones: [...PULLS.milestones, { number: 7, title: 'Made since', dueOn: null, description: '', closed: false }],
     pulls: PULLS.pulls.map((p) => (p.number === 20 ? { ...p, milestone: 7 } : p)) };
   await fresh.route('**/api/pulls', (r) => r.fulfill({ json: later }));
   const landed = fresh.waitForResponse('**/api/pulls');
@@ -5689,7 +6383,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   assert.deepEqual(moves, [{ number: 30, milestone: 'Needed soon' }]);
   // Then it goes to its new group, which stays folded, and the keyboard is on
   // the line of the one it left, which held nothing else.
-  await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => (p.number === 30 ? { ...p, milestone: 4 } : p)) } }); });
+  await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, age: 0, pulls: PULLS.pulls.map((p) => (p.number === 30 ? { ...p, milestone: 4 } : p)) } }); });
   release();
   await fresh.waitForSelector('[data-group="p:4"]:not([open]) .item[data-pull="30"]', { state: 'attached' });
   await fresh.waitForFunction(() => document.activeElement?.matches?.('[data-group="p:none"] > summary'));
@@ -5709,7 +6403,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   assert.equal(await chip.locator('.picker-value').textContent(), 'Needed soon');
   assert.equal(asked.length, before + 2);
   // A closed milestone is listed only on the row that is on it, and cannot be picked.
-  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...PULLS, read: NOW,
+  await fresh.route('**/api/pulls', (r) => r.fulfill({ json: { ...PULLS, age: 0,
     milestones: [...PULLS.milestones, { number: 9, title: 'v0.9', dueOn: null, description: '', closed: true }],
     pulls: PULLS.pulls.map((p) => (p.number === 20 ? { ...p, milestone: 9 } : p)) } }));
   await fresh.locator('#queue-body .pull-reload').click();
@@ -5722,7 +6416,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   await openChip(fresh, 30);
   assert.deepEqual(await chipRows(fresh), ['(where #5 is)', 'Not urgent', 'No milestone [on]', 'v1.0', 'Needed soon']);
   await fresh.keyboard.press('Escape');
-  await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, read: NOW } }); });
+  await fresh.route('**/api/pulls', (r) => { asked.push(r.request().postDataJSON().fresh); return r.fulfill({ json: { ...PULLS, age: 0 } }); });
   await fresh.locator('#queue-body .pull-reload').click();
   await fresh.waitForFunction(() => !document.querySelector('[data-group="p:9"]'));
   // Dropped onto a group's line, the row moves there; an issue's row is not
@@ -5751,7 +6445,7 @@ test('a milestone picked in a pull request row\'s chip is written at once and on
   await fresh.close();
 });
 
-const pullsWith = (moved) => ({ ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => (p.number in moved ? { ...p, milestone: moved[p.number] } : p)) });
+const pullsWith = (moved) => ({ ...PULLS, age: 0, pulls: PULLS.pulls.map((p) => (p.number in moved ? { ...p, milestone: moved[p.number] } : p)) });
 
 // As on the Issues tab: the listing is seconds long, and the row does not wait for it.
 test('a pull request moves group once GitHub has the move, without waiting for the listing to be read again', { skip }, async () => {
@@ -5820,9 +6514,9 @@ test('moving pull request after pull request stays in the group they are moved f
   assert.equal(await fresh.locator(`[data-group="p:none"] ${chipOf(30)}`).isDisabled(), false);
   await focusOn(fresh, chipOf(46));
   // Nor does the listing landing behind them take it.
-  await reads[0]({ ...PULL_TRIAGE, read: NOW });
+  await reads[0]({ ...PULL_TRIAGE, age: 0 });
   await until('the read after the last move', () => reads.length === 2);
-  await reads[1]({ ...PULL_TRIAGE, read: NOW, pulls: PULL_TRIAGE.pulls.map((p) => ({ ...p, title: `${p.title}!`, milestone: { 43: 4, 44: 3 }[p.number] ?? p.milestone })) });
+  await reads[1]({ ...PULL_TRIAGE, age: 0, pulls: PULL_TRIAGE.pulls.map((p) => ({ ...p, title: `${p.title}!`, milestone: { 43: 4, 44: 3 }[p.number] ?? p.milestone })) });
   await fresh.waitForFunction(() => document.querySelector('.item[data-pull="46"] .text').textContent.endsWith('!'));
   await focusOn(fresh, chipOf(46));
   await fresh.close();
@@ -5853,7 +6547,7 @@ test('every control on a pull request\'s row keeps the focus when a listing land
   await noToast(fresh);
   const row = '.item[data-pull="30"]';
   let n = 0;
-  await fresh.route('**/api/pulls', (r) => { n += 1; return r.fulfill({ json: { ...PULLS, read: NOW, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${n}` })) } }); });
+  await fresh.route('**/api/pulls', (r) => { n += 1; return r.fulfill({ json: { ...PULLS, age: 0, pulls: PULLS.pulls.map((p) => ({ ...p, title: `${p.title} ${n}` })) } }); });
   for (const control of ['.tag.pull', '.pr-go', '.pull-ms', '.actions button:nth-child(1)', '.actions button:nth-child(2)', '.pull-closes a']) {
     const before = n;
     // A press on ⟳ would take the focus, so it is clicked from the page.
@@ -5913,7 +6607,7 @@ test('a listing of the pull requests asked for before a move does not put the ro
   await until('the first read', () => reads.length === 1);
   assert.equal(await dropRow(fresh, '[data-group="p:4"] summary', PULL_DRAG, 30), true);
   await fresh.waitForSelector('[data-group="p:4"] .item[data-pull="30"]', { state: 'attached', timeout: 5000 });
-  await reads[0]({ ...PULLS, read: NOW });
+  await reads[0]({ ...PULLS, age: 0 });
   await until('the read asked for after the move', () => reads.length === 2);
   assert.equal(await fresh.locator('[data-group="p:4"] .item[data-pull="30"]').count(), 1, 'the older read has it on none');
   await reads[1](pullsWith({ 30: 3 }));
@@ -7667,7 +8361,7 @@ test('Alt+. opens the switcher from the terminal, and the focus goes back there'
 // Opening the tab fetches it again; a route added later answers first.
 test('opening the Stack tab picks up a PR stacked since the page loaded', { skip }, async () => {
   const fresh = await newPage({ prs: STACK.slice(0, 1) });
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: STACK }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(STACK) }));
   const tab = fresh.locator('#pr-head .tab', { hasText: 'Stack' });
   assert.equal(await tab.textContent(), 'Stack');
   const fetched = fresh.waitForResponse('**/api/prs');
@@ -7699,7 +8393,7 @@ test('an open switcher takes a new list where it is, and stays open', { skip }, 
   await fresh.waitForSelector('#pr-switch[data-listed]');
   await openPicker(fresh, 'pr-switch');
   await fresh.keyboard.press('ArrowDown');
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: MERGED }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(MERGED) }));
   await fresh.route('**/api/status', (r) => r.fulfill({ json: merged }));
   // Clicked from script, so the list is not dismissed by the click.
   const landed = fresh.waitForResponse('**/api/prs');
@@ -7773,7 +8467,7 @@ test('a poll that finds the PR on screen merged fetches the PR list, and no othe
   await fresh.waitForSelector('#pr-switch[data-listed]');
   const poll = await pollCounting(fresh);
   assert.equal(await poll(), 0, 'nothing changed, so no fetch');
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: MERGED }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(MERGED) }));
   assert.equal(await poll(merged), 1, 'the merge fetched the list');
   // #12 stays, as the PR on screen, but #13 is no longer built on it.
   assert.deepEqual(await switcherLabels(fresh), [
@@ -7814,12 +8508,12 @@ test('a PR list that lands after a later fetch was asked for is dropped', { skip
   const asked = fresh.waitForRequest('**/api/prs');
   await fresh.locator('#pr-head .tab', { hasText: 'Stack' }).click();
   await asked;
-  await fresh.route('**/api/prs', (r) => r.fulfill({ json: MERGED }));
+  await fresh.route('**/api/prs', (r) => r.fulfill({ json: prsAnswer(MERGED) }));
   await fresh.route('**/api/status', (r) => r.fulfill({ json: merged }));
   await fresh.click('#pr-refresh');
   await unnested(fresh);
   const late = fresh.waitForResponse('**/api/prs');
-  await held.fulfill({ json: STACK });
+  await held.fulfill({ json: prsAnswer(STACK) });
   await late;
   await fresh.waitForTimeout(200);
   assert.deepEqual(await switcherLabels(fresh), [
@@ -7898,7 +8592,7 @@ test('opening the Stack tab while a PR list fetch is out joins it', { skip }, as
   await fresh.locator('#pr-head .tab', { hasText: 'Stack' }).click();
   await fresh.waitForTimeout(300);
   assert.equal(lists, 1, 'the tab joined the fetch the merge asked for');
-  await held.fulfill({ json: MERGED });
+  await held.fulfill({ json: prsAnswer(MERGED) });
   await unnested(fresh);
   await fresh.keyboard.press('Escape');
   assert.deepEqual(await fresh.locator('#pr-body .pr-into .pr-num').allTextContents(), [], 'nothing is built on #12 now');

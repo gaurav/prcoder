@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
-import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
+import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, refStates, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
 import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
@@ -22,6 +22,7 @@ import { choosePr, githubPulls } from './choose.js';
 import { whoami, prcoderIn, sameLoss, worktreesRoot, cleanup, idleIn, idleLine } from './worktrees.js';
 import * as term from './term.js';
 import { toggleTask, refs, wholeRef, resolveRef } from './public/tasks.js';
+import { TABS, refKey, REF_STATES_MOST } from './public/items.js';
 import { grammars } from './public/diff.js';
 import { QUIT_CODE } from './public/ui.js';
 
@@ -346,6 +347,9 @@ const repaint = () => term.status(last
  * The queue's reference lookup is a GitHub round trip that reads and writes
  * nothing of prcoder's -- the item is saved by a later PUT, which does take
  * the lock -- so it does not hold up the poll, saves and ticks behind it. The
+ * states on the queue's tags are the same, read for the tags on screen: a
+ * read of the queue file, which is only ever replaced whole by a rename, and
+ * up to four round trips. The
  * Issues tab's listing is the same and much longer: up to five pages of a
  * hundred issues with their bodies, on every visit to the tab. The PR pane's
  * list of milestones to pick from is the same and short, and so is the
@@ -359,7 +363,7 @@ const repaint = () => term.status(last
  * probe of each other working copy's prcoder, which can take its two seconds
  * over a port that never answers -- two seconds the poll should not wait out.
  */
-const UNLOCKED = new Set(['GET /api/whoami', 'GET /api/status', 'POST /api/queue/ref', 'GET /api/issues', 'POST /api/milestones', 'POST /api/milestone', 'POST /api/pulls', 'POST /api/history', 'GET /api/worktrees']);
+const UNLOCKED = new Set(['GET /api/whoami', 'GET /api/status', 'POST /api/queue/ref', 'POST /api/queue/states', 'GET /api/issues', 'POST /api/milestones', 'POST /api/milestone', 'POST /api/pulls', 'POST /api/history', 'GET /api/worktrees']);
 
 /**
  * Status polls that arrive while one is still waiting for the lock share it:
@@ -373,6 +377,56 @@ const poll = () => (queuedPoll ??= serial(() => {
   queuedPoll = null;
   return status();
 }));
+
+/**
+ * `answer` for a request that arrived at `asked`, with its `read` -- when the
+ * read behind it began, by this machine's clock -- told as `age`: how long
+ * before the request that was, in ms, and 0 for a read the request started.
+ * The page takes it off its own time of asking, so it can say which of two
+ * answers is newer. `read` itself is left out: through an SSH tunnel the
+ * page's clock is another machine's, and a time from this one, compared with
+ * its own, would hide a merge for as long as the two differ.
+ */
+const aged = ({ read, ...answer }, asked) => ({ ...answer, age: Math.max(0, asked - read) });
+
+/**
+ * The states on a queue tab's tags (POST /api/queue/states): the references on
+ * `tab` whose refKey is in `keys`, which the page sends as the tags it has on
+ * screen. Two reads of the same tags share the one already on its way, and
+ * `read` is when that began, not when it lands: what it says of a pull
+ * request may be from before the second was asked for.
+ *
+ * Which references to ask about is read from the queue file here; `keys` only
+ * narrows that list and never adds to it, so nothing the page says reaches
+ * gh's arguments. The order is the page's too, and not the file's: past
+ * refStates' ceiling on calls the last named wait, and the page puts first
+ * what it asked about longest ago (dueKeys), so every repository gets its
+ * turn. An item that names no repository is this one's, which only a file from
+ * before items stored links has; with the repository not known either, it is
+ * not asked about.
+ *
+ * With nothing to ask about, nothing is spawned: a queue of plain text, or a
+ * page with no tag on screen, never reaches GitHub, which
+ * test/queue-local.test.js holds it to.
+ */
+const STATE_TABS = new Set(['local', 'done']);
+const readingStates = new Map();
+const queueStates = (tab, keys) => {
+  const wanted = [...new Set(keys.map((k) => k.toLowerCase()))];
+  const id = `${tab} ${wanted.toSorted().join(' ')}`;
+  if (!readingStates.has(id)) {
+    readingStates.set(id, (async () => {
+      const read = Date.now();
+      const home = info?.nameWithOwner;
+      const items = (await readQueue(repo, home)).filter(TABS[tab]).filter((i) => i.issue && (i.repo ?? home));
+      const held = new Map(items.map((i) => [refKey(i, home), { repo: i.repo ?? home, number: i.issue }]));
+      const asked = wanted.map((key) => held.get(key)).filter(Boolean);
+      const { states, unchecked, skipped } = asked.length ? await refStates(repo, asked) : { states: {}, unchecked: null, skipped: [] };
+      return { read, states, unchecked, skipped };
+    })().finally(() => readingStates.delete(id)));
+  }
+  return readingStates.get(id);
+};
 
 // What the Issues tab was last shown (GET /api/issues), for a route that acts
 // on one of its rows: numbers and milestones, without the bodies of up to 500
@@ -569,7 +623,16 @@ const routes = {
     return { enabled: true, ...h };
   },
 
-  'GET /api/prs': () => listPrs(repo),
+  /**
+   * The repository's open pull requests, for the switcher and the Stack tab,
+   * as `{ repo, prs }`. `repo` is what an empty list is a list of: the page
+   * can have this before the first status names the repository, and has no row
+   * to read it from (learnOpen in public/queue.js).
+   */
+  'GET /api/prs': async () => {
+    const [{ nameWithOwner }, prs] = await Promise.all([repoFacts(), listPrs(repo)]);
+    return { repo: nameWithOwner, prs };
+  },
 
   // The pane's worktree line: every working copy of this repository, and
   // where the prcoder running in each one is (workingCopies).
@@ -673,7 +736,8 @@ const routes = {
 
   /**
    * The repository's open pull requests and milestones for the queue's PRs
-   * tab (repoPulls), with `read`, when the listing was read, in ms.
+   * tab (repoPulls), with `age`, how long before this request it was read
+   * (aged).
    * Without `fresh` it is the last listing -- the one on hand, or the one
    * `.prcoder/pulls.json` holds from an earlier run -- so the tab opens at
    * once; GitHub is read only when there is none. With `fresh` it is read now
@@ -683,13 +747,14 @@ const routes = {
    * read that fails throws: the tab keeps what it was showing.
    */
   'POST /api/pulls': async ({ fresh = false } = {}) => {
+    const asked = Date.now();
     if (!fresh) {
       const held = pulls ?? await readPulls(repo, (await repoFacts()).nameWithOwner);
       // ??=: a fresh read that landed while the file was read is newer.
-      if (held) return (pulls ??= held);
-      return freshPulls.pending() ?? freshPulls();
+      if (held) return aged((pulls ??= held), asked);
+      return aged(await (freshPulls.pending() ?? freshPulls()), asked);
     }
-    return freshPulls();
+    return aged(await freshPulls(), asked);
   },
 
   /**
@@ -916,6 +981,10 @@ const routes = {
    *
    * The repo is GitHub's spelling from the answer, not the typed one, so a
    * `CLI/CLI#1` or a renamed repo is stored the way GitHub will link it.
+   *
+   * `state`, `isDraft` and `stateReason` are for the new item's tag, which is
+   * drawn in its state at once rather than at the next read of the states.
+   * The pane keeps them in memory; they are not part of the item it saves.
    */
   'POST /api/queue/ref': async ({ text }) => {
     let home, first, other, number, found;
@@ -937,7 +1006,32 @@ const routes = {
       repo: canonical.toLowerCase() === home?.toLowerCase() ? null : canonical,
       kind: found.kind,
       title: found.title,
+      state: found.state,
+      isDraft: found.isDraft,
+      stateReason: found.stateReason,
     } };
+  },
+
+  /**
+   * The GitHub state of the issues and pull requests the items on `tab` are
+   * about -- `local` or `done`, the two tabs that draw it on their tags --
+   * that `keys` names, as `{ age, states, unchecked, skipped }`: `age` is
+   * how long before this request the read began (aged), `states` is
+   * keyed by refKey, and `skipped` the keys past refStates' call ceiling, as
+   * refStates returns them. The pane asks only about the tags on screen whose
+   * state it has not got or has had too long (dueKeys in public/items.js).
+   * At most REF_STATES_MOST keys are taken.
+   *
+   * A read, of the queue and of GitHub: nothing is ticked, moved or stored.
+   * GitHub not answering is a 200 with the reason in `unchecked` and no entry
+   * for what was not read, so the pane keeps the states it had: an error here
+   * would be a line in the server's terminal every minute someone is offline.
+   */
+  'POST /api/queue/states': async ({ tab, keys } = {}) => {
+    const asked = Date.now();
+    if (!STATE_TABS.has(tab)) throw new Error('states are read for the queue\'s local or done tab');
+    if (!Array.isArray(keys) || !keys.every((k) => typeof k === 'string')) throw new Error('states are read for the tags the page names in `keys`');
+    return aged(await queueStates(tab, keys.slice(0, REF_STATES_MOST)), asked);
   },
 
   /**
