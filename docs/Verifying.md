@@ -127,7 +127,7 @@ measures, with a comment at each check saying which regression the check catches
 - **What it cannot reach.** Every file in PR #1 is one the pull request adds, so the diff pane's
   DIFF and DELETED views, the hunk outline and a `.tsx` file are `tools/diff-views.mjs`'s, below.
   The queue pane is driven against a queue of its own, `data/browser-queue.json` through
-  `--queue`, seeded with an item in every tab, so a run never writes the queue of the working copy
+  `--queue`, seeded with an item in every tab, so a run never writes the queue of the repository
   it runs in.
 - **It reports only a `pageerror`.** A Content-Security-Policy that blocks something is a console
   message, so it shows only as whichever later check needed what did not load
@@ -151,7 +151,7 @@ fault in a later row shows only in the printed list.
 
 **`node tools/queue-states.mjs [label]`** drives the states on the queue's tags against the real
 server and real GitHub, read-only, with a queue file of its own under `data/` (`PRCODER_QUEUE`), so
-it runs from any branch and leaves the working copy's queue alone. It checks the tags of references
+it runs from any branch and leaves the repository's queue alone. It checks the tags of references
 whose state cannot change -- a merged pull request, one closed as a draft, issues closed both ways,
 a number GitHub has none of -- and prints the ones that can. Thirty more items run the list past
 the pane, to check that the first read leaves out the tags below the fold and a scroll asks about
@@ -160,6 +160,13 @@ back to Local, where nothing is asked, so a run is a minute and a half. It print
 asked about. Run it for a change to
 `refStates`, `POST /api/queue/states` or how the pane asks: the browser suite mocks that route, and
 passed while this repository's own tags stayed plain on a first load.
+
+**`node tools/shared-queue.mjs`** drives the queue two prcoders share: real servers in a throwaway
+repository's main working copy and in a worktree of it, each with a page open, `gh` stubbed. It
+checks an edit saved from a list older than what the other did, the worktree's items after a quit
+removes it, a tab that outlived its prcoder, and an old queue moving in. Under half a minute, and it
+exits 1 on a wrong answer. Run it for a change to `mergeQueue`, `save()` in `public/queue.js`, or
+where the queue is kept: the browser suite mocks the server, and the unit tests have no page.
 
 **`node tools/cli.mjs`** drives the terminal half in a real PTY, because the status block, the keys
 and the quit prompt all switch off when stdout is not a tty, which is what every other driver's
