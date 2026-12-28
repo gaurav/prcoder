@@ -1,5 +1,5 @@
-import { h, presses, btn, ext, api, toast, notice, dismissNotice, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
-import { TABS, refLabel, refClass, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
+import { h, presses, btn, ext, api, toast, notice, dismissNotice, debug, pref, setPref, tabBtn, writeThrough, fold, kept, mark, fraction, actions } from './ui.js';
+import { TABS, refLabel, refClass, refKey, refState, dueKeys, REF_STATES_MOST, forClaude, rankMilestones, issueMatches, pullMatches, sortPulls, rootsInOrder, pullWord, sizeChip, age, dueLabel, isNew, PULL_SORTS, REVIEW_WORD, PULLS_FRESH_FOR } from './items.js';
 import { refs, resolveRef, blocks } from './tasks.js';
 import { blockNode, inline, stackUnder, stackOrder } from './pr.js';
 import { tally, pieButton, staleBreakdown, several, milestoneChoices } from './milestone.js';
@@ -23,6 +23,254 @@ let deps = {};
 // change back until the save's own answer put it back again.
 let saving = 0;
 
+// What GitHub last said about the issue or pull request each item is about,
+// by refKey, for the tags on Local and Completed: open, a draft, merged,
+// closed, each with `at`, when it was true by this page's clock. Kept here
+// only -- it is GitHub's fact, not the item's, so it is never saved with the
+// list, and a reload
+// starts with none. Entries are replaced by a later read and never dropped: a
+// read GitHub did not answer says nothing about a reference, and the last
+// answer is better than a bare tag.
+//
+// Filled two ways. Most of it for free, from reads the page makes anyway
+// (learnOpen, learnState): the PRs tab's listing, the Issues tab's, its
+// mentions, the switcher's list the Stack tab draws from, the pull request on
+// the PR pane and the branch's own, and an item's lookup as it is added. The
+// rest from /api/queue/states, asked only about the tags on screen whose
+// state is missing or stale (dueKeys), since a tag's colour is a
+// convenience and the GraphQL budget a read spends is the PR pane's too.
+const states = new Map();
+const STATE_TABS = new Set(['local', 'done']);
+// When each key was last asked about, for dueKeys: when the read was sent, and
+// then when it ended (loadStates).
+const statesAsked = new Map();
+let statesReading = false;
+// The repository the tags were last painted for, or null before a status has
+// named it (setItems).
+let paintedHome = null;
+// The tags on Local or Completed that are on screen now, as the observer last
+// said; one taken off the page is pruned when next looked at (loadStates).
+const tagsInView = new Set();
+let tagWatch = null;
+let tagSettle = null;
+// How long a scroll is left to settle before the tags it brought into view are
+// asked about, so a fling past fifty rows asks about where it stopped.
+const TAG_SETTLE = 300;
+
+/** The refKey a drawn tag is about, now: see dressTag for why not when drawn. */
+const tagKey = (tag) => refKey({ repo: tag.dataset.repo || null, issue: Number(tag.dataset.issue) }, deps.home?.());
+
+/** Watch `tag` for coming on screen, and ask about it once it has, and the scroll has stopped. */
+function watchTag(tag) {
+  tagWatch ??= new IntersectionObserver((entries) => {
+    let came = false;
+    for (const e of entries) {
+      if (e.isIntersecting) { tagsInView.add(e.target); came = true; } else tagsInView.delete(e.target);
+    }
+    if (!came) return;
+    clearTimeout(tagSettle);
+    tagSettle = setTimeout(loadStates, TAG_SETTLE);
+  });
+  tagWatch.observe(tag);
+}
+
+/**
+ * Ask about the tags on screen whose state is due (dueKeys): none at all, or
+ * open and read more than REF_STATES_FRESH_FOR ago. A merged or closed one is
+ * not asked about again while the page is open. Called when tags come into
+ * view, from render(), and from setItems, which the page's poll and a return
+ * to the browser tab both reach -- so nothing is asked with the page hidden,
+ * on any other tab, or about a tag scrolled out of sight.
+ *
+ * One read at a time, of at most REF_STATES_MOST tags: the server drops any
+ * past that without a word, so one sent and marked as asked would stay plain
+ * until a later poll. Those left over, and what the server skipped for its
+ * call ceiling, are asked about straight after, if still on screen: the screen
+ * is the bound. Not after a read GitHub said nothing to: a GitHub that hangs
+ * holds each one until gh gives up, so those wait for the next call from
+ * outside, the page's poll at the latest. A read that learnt some of what it
+ * asked goes on, whatever it could not learn: one repository that never
+ * answers this account must not hold back the others.
+ *
+ * Not while the repository is unknown and a tag on screen is about it: the key
+ * would be a guess. The first status brings the name, and setItems comes back.
+ */
+function loadStates() {
+  if (!STATE_TABS.has(tab) || statesReading || document.visibilityState !== 'visible') return;
+  const keys = [];
+  for (const tag of tagsInView) {
+    if (!tag.isConnected) {
+      tagsInView.delete(tag);
+      tagWatch?.unobserve(tag);
+      continue;
+    }
+    const key = tagKey(tag);
+    if (!key) return;
+    keys.push(key);
+  }
+  const at = Date.now();
+  const due = dueKeys(keys, states, statesAsked, at).slice(0, REF_STATES_MOST);
+  if (!due.length) return;
+  for (const key of due) statesAsked.set(key, at);
+  statesReading = true;
+  let answered = false;
+  api('/api/queue/states', { tab, keys: due }).then((answer) => {
+    answered = !answer?.unchecked || Object.keys(answer.states ?? {}).length > 0;
+    for (const [key, state] of Object.entries(answer?.states ?? {})) {
+      // Less its age: the server may have answered from a read another tab
+      // started, before a merge this one already knows of.
+      keepState(key, state, at - answer.age);
+    }
+    // Not asked yet, so due again at once.
+    for (const key of answer?.skipped ?? []) statesAsked.delete(key);
+    // No toast: the tags keeping what they had is the whole of what being
+    // offline should look like here.
+    if (answer?.unchecked) debug('queue states not read:', answer.unchecked);
+    paintStates();
+  }, (e) => debug('queue states not read:', e.message)).finally(() => {
+    statesReading = false;
+    // The wait before a tag is asked about again runs from the end of the read,
+    // because a GitHub that hangs holds one for longer than the wait: from the
+    // start, the same tags are due the moment it gives up, and one gh follows
+    // another with no pause. A skipped key has no entry left to move.
+    const ended = Date.now();
+    for (const key of due) if (statesAsked.has(key)) statesAsked.set(key, ended);
+    if (answered) loadStates();
+  });
+}
+
+/**
+ * A state from a read asked for at `at`, kept unless the one on hand is newer.
+ * When it was asked for, not when it landed: a slow read must not overwrite
+ * what a quicker one asked later has said. Nor may a read older than the
+ * listing that made a tag stale (learnOpen) call it open again; one that says
+ * merged or closed agrees with that listing, and is kept.
+ *
+ * Merged is kept whatever the times say, and nothing replaces it. GitHub need
+ * not answer in the order it was asked -- a status poll waits behind the
+ * server's lock, where a listing does not -- and a merge is never undone, so
+ * of two answers that disagree the merged one is the later.
+ */
+function keepState(key, state, at) {
+  const held = states.get(key);
+  if (state.state === 'MERGED') {
+    states.set(key, { ...state, at });
+    return;
+  }
+  if (held?.state === 'MERGED' || held?.at > at || (state.state === 'OPEN' && held?.stale > at)) return;
+  states.set(key, { ...state, at });
+}
+
+/** One state learnt from a read made for something else, asked for at `at` (keepState). */
+function learnState(key, state, at) {
+  if (!key || !state?.state) return;
+  keepState(key, { state: state.state, isDraft: !!state.isDraft, stateReason: state.stateReason ?? null, kind: state.kind }, at);
+}
+
+/** The refKey of a github.com issue or pull request link, or null. */
+const urlKey = (url) => {
+  const [, repo, number] = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/(?:pull|issues)\/(\d+)/.exec(url ?? '') ?? [];
+  return repo ? refKey({ repo, issue: Number(number) }) : null;
+};
+
+/**
+ * A listing of this repository's open issues or pull requests, read at `read`
+ * (ms), as states: each row open. Keyed by each row's link, not by the
+ * repository the page is in, which the page-load read of the PRs listing can
+ * land before the first status has named. One held open from before the
+ * listing, in a repository the listing covers, and not in it has changed
+ * since, so it is made stale and asked about the next time its tag is on
+ * screen -- not taken for closed, since a listing can be cut short. `stale` is
+ * the listing's own time and `at` is left alone, so that a read older than the
+ * listing cannot pass for news: a repaint learns the last poll's pull requests
+ * again straight after the switcher's list lands (loadPrs in app.js).
+ *
+ * What a listing covers is the repositories its rows are in and `repo`, the one
+ * it was read from. An empty listing has only that, so a listing that can land
+ * before the first status has to bring its own: until then the page's
+ * repository, the default, is unknown.
+ */
+function learnOpen(rows, kind, read, repo = deps.home?.()) {
+  if (!read || !Array.isArray(rows)) return;
+  const listed = new Set();
+  for (const r of rows) {
+    const key = urlKey(r.url);
+    if (!key) continue;
+    listed.add(key);
+    learnState(key, { state: 'OPEN', isDraft: r.isDraft, kind }, read);
+  }
+  const covered = new Set([...listed].map((k) => k.split('#')[0]));
+  if (repo) covered.add(repo.toLowerCase());
+  for (const [key, s] of states) {
+    if (s.kind === kind && s.state === 'OPEN' && s.at < read && covered.has(key.split('#')[0]) && !listed.has(key)) states.set(key, { ...s, stale: read });
+  }
+  paintStates();
+}
+
+/**
+ * Pull requests the PR pane read with their states -- the one on screen, and
+ * the branch's own (`branchPrs`), merged and closed ones included -- as
+ * states: a merge made in prcoder colours its tag at the next poll. `read` is
+ * when the status carrying them was asked for (askStatus in app.js); without
+ * one nothing is learnt.
+ */
+export function learnPrs(list, read) {
+  if (!read) return;
+  let learnt = false;
+  for (const p of list ?? []) {
+    if (!p?.state) continue;
+    learnState(urlKey(p.url), { state: p.state, isDraft: p.isDraft, kind: 'pull' }, read);
+    learnt = true;
+  }
+  if (learnt) paintStates();
+}
+
+/**
+ * The switcher's list of this repository's open pull requests, which the
+ * Stack tab draws from, read at `read` (ms) from `repo`: each open (learnOpen),
+ * and one held open that has dropped out of it made stale.
+ */
+export const learnPulls = (list, read, repo) => learnOpen(list, 'pull', read, repo);
+
+/**
+ * A tag drawn in its reference's state: the colour, the word after the label
+ * (`PR #91 · merged`), and the tooltip (refState). The word goes inside the
+ * tag, not after the item's text, which is the owner's own words and is saved
+ * as it reads when focus leaves it. A reference with no state yet is left as
+ * the plain tag it always was.
+ *
+ * What is already right is not touched, and the word's span is kept while
+ * there is a word: every poll comes through here, and a span replaced between
+ * the press and the release takes the click on it with it.
+ */
+function dressTag(tag) {
+  // Keyed now, not when the row was drawn: the first rows are drawn from
+  // /api/queue before the first status has said which repository this is,
+  // and a key fixed then left this repository's own tags bare until something
+  // else redrew the list (seen against the real server, 2026-12-06).
+  const state = refState(states.get(tagKey(tag)));
+  for (const cls of ['open', 'draft', 'done', 'closed']) {
+    if (tag.classList.contains(cls) !== (cls === state?.cls)) tag.classList.toggle(cls);
+  }
+  const span = tag.querySelector('.state');
+  const word = state?.word ? ` · ${state.word}` : '';
+  if (!word) span?.remove();
+  else if (!span) tag.append(h('span', { className: 'state' }, word));
+  else if (span.textContent !== word) span.textContent = word;
+  const title = state?.title ?? '';
+  if (title && tag.title !== title) tag.title = title;
+  else if (!title && tag.hasAttribute('title')) tag.removeAttribute('title');
+  return tag;
+}
+
+/**
+ * The states that just arrived, put on the tags already on screen. In place
+ * rather than through render(), which rebuilds every row: that would take the
+ * caret out of an item being edited, drop a drag in progress, and move focus
+ * off a grip mid-reorder, for news that changes none of the rows.
+ */
+const paintStates = () => document.querySelectorAll('#queue-list a.tag[data-issue]').forEach(dressTag);
+
 /**
  * Replace the list, and the PR its source tabs read, from the server. Skipped
  * while a save is in flight (above); while an item is being edited, because the
@@ -35,7 +283,21 @@ let saving = 0;
  * the pane can keep focus indefinitely -- a clicked tab does, in Chromium -- and
  * freezing on it leaves the queue stale with nothing to unstick it.
  */
-export function setItems(next, prOnScreen = null) {
+export function setItems(next, prOnScreen = null, read = 0) {
+  // Before anything below can return: the states are not the list, and a poll
+  // held back by an edit or one that brings no news is still a minute gone.
+  learnPrs([prOnScreen], read);
+  // The states can be in before the status that names this repository, and
+  // until it does a tag about it has no key to find its own by (tagKey). With
+  // no pull request on the branch nothing else would draw them: learnPrs has
+  // learnt nothing, loadStates finds every one fresh, and an unchanged list
+  // is not redrawn below.
+  const home = deps.home?.() ?? null;
+  if (home !== paintedHome) {
+    paintedHome = home;
+    paintStates();
+  }
+  loadStates();
   // The Issues tab's search box is the other place a repaint lands under a
   // caret: its text is kept and put back, but the caret and a composition
   // mid-word are not. Safe to hold on by the same argument as the text above
@@ -115,11 +377,12 @@ const closedGroups = new Set();
 const expanded = new Set();
 const seen = new Set();
 // The PRs tab's: its listing (/api/pulls' answer -- milestones,
-// pulls, and `read`, when it was read, in ms), whether a read is out, its
+// pulls, and `age`), when it was read (`pullsRead`), whether a read is out, its
 // search, and which groups a listing has had (`seen`'s for this tab); its
 // groups share `closedGroups` above under keys of their own. Its rows do not
 // open: a row's milestone is a chip on its title line (pullMilestone).
 let pullsListing = null;
+let pullsRead = 0;
 let pullsReading = false;
 // The read out, and everything after it (loadPulls), for what waits on it.
 let pullsLoading = null;
@@ -390,6 +653,11 @@ function render() {
           : h('ul', { className: 'items' }, ...shown.map((i, n) => row(i, shown[n - 1], shown[n + 1]))),
   );
   placeScroll(list, scrolled[tab] ?? 0);
+  // After the rows are replaced, not before: `tab` is already the new tab, and
+  // until the old rows leave the page tagsInView still holds their tags, which
+  // would be asked about under the new tab's name -- and, being on another
+  // tab, answered with nothing and held back as asked.
+  loadStates();
   sizes?.disconnect();
   sizes?.observe(list.firstElementChild);
   staleBreakdown();
@@ -564,6 +832,8 @@ let issuesFailed = null;
 
 async function fetchIssues() {
   askedFor = asks(pr);
+  // Asked-for time, for the states learnt from it (learnState).
+  const sent = Date.now();
   try {
     const keepMoves = movesSince(MOVES.issues);
     const got = await api('/api/issues', undefined, 'GET');
@@ -571,7 +841,11 @@ async function fetchIssues() {
     mentions = new Map(got.mentions.map((i) => [i.number, i]));
     listed = new Map(got.issues.map((i) => [i.number, i]));
     keepMoves();
-    issuesRead = Date.now();
+    issuesRead = sent;
+    learnOpen(got.issues, 'issue', issuesRead);
+    for (const m of got.mentions) learnState(urlKey(m.url) ?? refKey({ issue: m.number }, got.repo), m, issuesRead);
+    // Again, for the mentions: learnOpen painted before they were learnt.
+    paintStates();
     seedGroups();
   } catch (e) {
     // The toast is for a read someone is waiting on; a read behind another
@@ -1052,7 +1326,11 @@ function mentionRow(i) {
   const own = listedAs(i);
   // Never dragged: mentions are drawn only on the PR #N tab (prParts), which
   // has no milestone lines to drop on. Move in the opened row is the way.
-  if (own) return issueRow(own, { drag: false });
+  // The tag in its state's colour, as Local's are (refState), on top of the
+  // dimmed title and its `· merged`: the word is already said there, so the
+  // tag takes the colour and the tooltip and not the word a second time. One
+  // of this repository's listed issues is open, which is what listed means.
+  if (own) return issueRow(own, { drag: false, state: refState({ state: 'OPEN', kind: 'issue' }) });
   const title = found?.title;
   const open = found?.state === 'OPEN';
   // Not in the lookup is not looked up yet: every mention it was asked
@@ -1062,6 +1340,7 @@ function mentionRow(i) {
       : open ? title : `${title} · ${found.state?.toLowerCase() ?? 'state unknown'}`;
   return issueRow({ number: i.number, url: i.url, title: text, body: null }, {
     repo, kind: found?.kind ?? null, closed: !open && !!found, text: title ?? `#${i.number}`,
+    state: title ? refState(found) : null,
   });
 }
 
@@ -1103,7 +1382,7 @@ function listedAs(i) {
  * written against this repository, with Open on GitHub under it: reading the
  * issue is the point, and the button is the way to the rest of it.
  */
-function issueRow(i, { repo = null, kind = 'issue', closed = false, closes = false, drag = true, text = i.title } = {}) {
+function issueRow(i, { repo = null, kind = 'issue', closed = false, closes = false, drag = true, text = i.title, state = null } = {}) {
   // Shared between the Issues and PR #N tabs: a row opened on one is open on
   // the other, which is the same issue either way.
   const key = `${repo ?? ''}#${i.number}`;
@@ -1124,7 +1403,7 @@ function issueRow(i, { repo = null, kind = 'issue', closed = false, closes = fal
     disclose,
     // With the repo when it is another's, as the item ↓ makes is tagged: the
     // link, ▶ and ↓ all go there, and docs/Security.md has ▶'s link match the tag.
-    ext(i.url, refLabel({ issue: i.number, kind, repo }), { className: tagClass(kind) }),
+    ext(i.url, refLabel({ issue: i.number, kind, repo }), { className: `${tagClass(kind)}${state?.cls ? ` ${state.cls}` : ''}`, ...(state ? { title: state.title } : {}) }),
     h('span', { className: 'text', textContent: i.title }),
     ...(i.labels ?? []).map((l) => h('span', { className: 'tag label' }, l)),
     actions(typeBtn(() => forClaude({ text, issue: i.number, repo, kind, issueUrl: i.url }, deps.home?.())), pullBtn(text, i.number, kind, repo)));
@@ -1456,6 +1735,17 @@ function loadPulls(force = false, { visit = true } = {}) {
   return pullsLoading;
 }
 
+/**
+ * The PRs tab's listing asked for and put on hand, with `pullsRead`, when it
+ * was read by this page's clock: when it was asked for, less the `age` it had
+ * by then. Never a time the server gives, whose clock may not be this one.
+ */
+async function askPulls(fresh) {
+  const sent = Date.now();
+  pullsListing = await api('/api/pulls', { fresh });
+  pullsRead = sent - pullsListing.age;
+}
+
 async function readPulls(force, visit) {
   pullsReading = true;
   try {
@@ -1467,19 +1757,23 @@ async function readPulls(force, visit) {
       // is toasted only on the tab, as fetchIssues' is: the page-open read
       // is behind another tab, and leaves `?` on the strip and keeps quiet
       // until a visit, whose own read says why.
-      try { pullsListing = await api('/api/pulls', { fresh: false }); } catch (e) {
+      try { await askPulls(false); } catch (e) {
         pullsFailed = e.message;
         if (tab === 'pulls') toast(e.message, true);
         return;
       }
+      // At when it was read: one from pulls.json days ago is stale already,
+      // and says nothing a tag on screen would not ask again.
+      learnOpen(pullsListing.pulls, 'pull', pullsRead);
       paintPulls();
     }
-    if (force || (visit && Date.now() - pullsListing.read >= PULLS_FRESH_FOR)) {
+    if (force || (visit && Date.now() - pullsRead >= PULLS_FRESH_FOR)) {
       paintPulls();
       const keepMoves = movesSince(MOVES.pulls);
       try {
-        pullsListing = await api('/api/pulls', { fresh: true });
+        await askPulls(true);
         keepMoves();
+        learnOpen(pullsListing.pulls, 'pull', pullsRead);
       } catch (e) { toast(e.message, true); }
     }
   } finally {
@@ -1606,9 +1900,9 @@ function pullGroups() {
     }
     if (!out.length) out.push(h('p', { className: 'empty' }, 'No matching pull requests.'));
   }
-  const { read, listed, total } = pullsListing;
+  const { listed, total } = pullsListing;
   out.push(h('p', { className: 'pull-note' },
-    `Read ${age(new Date(read).toISOString())}${pullsReading ? ' · updating…' : ''}`
+    `Read ${age(new Date(pullsRead).toISOString())}${pullsReading ? ' · updating…' : ''}`
     + (listed < total ? `. The ${listed} most recently updated of ${total} open pull requests.` : '')));
   return out;
 }
@@ -1736,6 +2030,20 @@ function pullRow(p, depth = 0) {
 
 const bulk = (label, fn) => btn(label, fn, { className: 'bulk' });
 
+/**
+ * An item's tag: the link to what it is about, in that one's state on the two
+ * tabs whose states are read (loadStates). Not on Deleted, where a state left
+ * over from the item's time on Local would never be read again.
+ */
+function refTag(item) {
+  const tag = ext(item.issueUrl ?? '#', refLabel(item), { className: tagClass(item.kind) });
+  if (!STATE_TABS.has(tab)) return tag;
+  tag.dataset.issue = item.issue;
+  tag.dataset.repo = item.repo ?? '';
+  watchTag(tag);
+  return dressTag(tag);
+}
+
 function row(item, above, below) {
   const idx = items.indexOf(item);
   // Order is the backlog's meaning, and only Local is a backlog -- Completed is
@@ -1799,7 +2107,7 @@ function row(item, above, below) {
   const li = h('li', { className: 'item', draggable: ordered },
     ordered ? grip : null,
     box,
-    item.issue ? ext(item.issueUrl ?? '#', refLabel(item), { className: tagClass(item.kind) }) : null,
+    item.issue ? refTag(item) : null,
     text,
     go,
     actions(
@@ -1880,6 +2188,7 @@ export async function addItem(text) {
   const item = { text: text.trim(), done: false, issue: null, repo: null, kind: null, deleted: false };
   if (refs(text, deps.home?.()).length) {
     let ref, unchecked;
+    const sent = Date.now();
     try {
       ({ ref, unchecked } = await api('/api/queue/ref', { text }));
     } catch (e) {
@@ -1889,6 +2198,12 @@ export async function addItem(text) {
     if (unchecked) toast(`Added as plain text — GitHub could not be asked about it: ${unchecked}`, true);
     if (ref) {
       Object.assign(item, { issue: ref.issue, repo: ref.repo, kind: ref.kind });
+      // The lookup read its state too, so the tag is drawn in it at once
+      // rather than a poll later. Into `states`, not onto the item.
+      const key = refKey(item, deps.home?.());
+      learnState(key, ref, sent);
+      // And a row already about it, which is all there is if this one is refused.
+      paintStates();
       if (ref.whole) {
         if (items.some((i) => TABS.local(i) && i.issue === ref.issue && (i.repo ?? null) === ref.repo)) {
           toast(`${refLabel(item)} is already in your queue`);
