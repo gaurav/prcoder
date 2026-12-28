@@ -108,6 +108,19 @@ test('a write that does not say what list it changed is refused, and changes not
   assert.equal((await readQueue(file)).length, 1);
 });
 
+// The file may hold items with no id, and something that reads it there rather
+// than from the server sends them back without one. Nothing says which items
+// those are, and taken for new ones they would all be added a second time.
+test('a write whose base has an item without an id is refused, and changes nothing', async () => {
+  const hand = [{ text: 'hand' }, { text: 'two' }];
+  await fs.writeFile(file, JSON.stringify({ version: 1, items: hand }));
+  const read = await readQueue(file);
+  for (const base of [hand, [read[0], { text: 'two' }], [read[0], { ...read[1], id: '../no' }], [read[0], null]]) {
+    await assert.rejects(writeQueue(file, { items: [{ ...hand[0], done: true }, hand[1]], base }), /base.*id.*GET \/api\/queue/);
+  }
+  assert.deepEqual(await readQueue(file), read);
+});
+
 // Something else may edit the file, and it will not write ids. They have to
 // be the same from one read to the next, or a page's own list would look like
 // one it had never seen.

@@ -135,7 +135,8 @@ The queue is one list per repository, whatever branch is checked out and whichev
 prcoder is in, and it stays on this machine. An item added on another branch says which.
 `queue.json` is safe for something else to edit, but while prcoder is running the server
 is the better way in: `GET /api/queue`, then `PUT /api/queue` with `{items, base}`, where `base` is
-the list you read and `items` is what you want it to be.
+the list you read and `items` is what you want it to be. Read it from the server, not from the file:
+an item added to the file by hand has no `id` there, and a `base` with one missing is refused.
 Quitting prints what is still on Local, since nothing but this machine has it.
 [docs/Design.md](docs/Design.md#the-queue-is-yours) has the reasons for all of this.
 

@@ -144,7 +144,7 @@ export function mergeQueue({ base, mine, theirs }) {
 
 /**
  * Throws unless a request says what it changed: `items`, the list it wants,
- * and `base`, the one it had.
+ * and `base`, the one it had, each of its items with an id.
  *
  * The shape is the contract, and it has changed before: a bare array, then
  * `{items, branch}`, then `{items}`. A client that missed a change -- an old
@@ -159,6 +159,13 @@ export function asChange({ items, base }) {
   if (!Array.isArray(items) || !Array.isArray(base)) {
     throw new Error('the queue must be sent as {items, base}, where base is the list as it was before the change; if this is a tab, reload it');
   }
+  // One with no id is from a client that read the file itself, where an item
+  // added by hand has none. Refused rather than passed over: the merge knows
+  // items by id alone, so the same item in `items` would be a new one, and a
+  // save that changed nothing would add the whole list again.
+  if (!base.every((i) => pick(i).id)) {
+    throw new Error('every item in base needs its id: send the list as GET /api/queue gave it, not as the file has it');
+  }
 }
 
 /**
@@ -170,7 +177,7 @@ export async function writeQueue(file, { items, base } = {}, { home, branch } = 
   asChange({ items, base });
   return locked(file, async () => {
     const store = await readStore(file);
-    const known = new Set([...base.map((i) => i?.id), ...store.items.map((i) => i.id)]);
+    const known = new Set([...base.map((i) => i.id), ...store.items.map((i) => i.id)]);
     const mine = named(items.map(pick).map((i) => ({
       ...i, id: i.id ?? randomUUID(), filing: null, from: i.from ?? (known.has(i.id) ? null : branch || null),
     })));
@@ -179,7 +186,7 @@ export async function writeQueue(file, { items, base } = {}, { home, branch } = 
     // its next write, where every item done or deleted since the last poll gets
     // stamped a second time -- all with that write's time, so the Deleted tab's
     // most-recent-first order collapses into a tie.
-    const next = replaceItems(store, mergeQueue({ base: base.map(pick).filter((i) => i.id), mine, theirs: store.items }));
+    const next = replaceItems(store, mergeQueue({ base: base.map(pick), mine, theirs: store.items }));
     for (const line of queueChanges(store.items, next.items)) term.verbose(line);
     await writeStore(file, next, { home });
     return decorate(next.items, home);
