@@ -196,9 +196,8 @@ async function branchNow() {
 }
 
 /**
- * Every queue write, and the copy of the queue askToQuit lists kept up with it.
- * That copy is otherwise the last poll's, so an item filed as an issue a moment
- * before `q` was still listed as on Local.
+ * Every queue write, and the last list heard kept up with it: what a quit
+ * prints when the file cannot be read (listQueue).
  */
 async function saveQueue(items, base) {
   const saved = await writeQueue(queueAt, { items, base }, { home: info?.nameWithOwner, branch: await branchNow() });
@@ -731,7 +730,7 @@ const routes = {
     // Into the terminal's scrollback, as q does: first, and whether or not the
     // question that follows is answered yes. listQueue() prints nothing new on
     // the forced request that follows a yes, and lists anything added since.
-    listQueue();
+    await listQueue();
     const risk = quitRisk();
     const wt = await leaving();
     const unasked = tidy(risk, wt);
@@ -1762,10 +1761,16 @@ function quitRisk() {
  * and repaints the block. Not again when it is what was printed last: Ctrl-C,
  * `n`, Ctrl-C used to list the same items twice, and the second copy only
  * pushed the first up the scrollback. A changed queue is listed afresh.
+ *
+ * From the file, since the queue is every worktree's: this prcoder hears of
+ * another's change at its next poll, and a hidden tab makes none. The last
+ * list heard is for a file that cannot be read (pollQueue, which says so).
  */
 let listed = '';
-function listQueue() {
-  const now = queueSummary(last?.queue ?? [], queueAt).join('\n');
+async function listQueue() {
+  const queue = await pollQueue();
+  if (queue && last) last.queue = queue;
+  const now = queueSummary(queue ?? last?.queue ?? [], queueAt).join('\n');
   if (now && now !== listed) console.log(now);
   listed = now;
 }
@@ -1931,7 +1936,7 @@ async function askToQuit(shown = null) {
   if (asking || quitting) return;
   asking = true;
   try {
-    listQueue();
+    await listQueue();
     const risk = quitRisk();
     const wt = await leaving();
     // And again: leaving() takes seconds (runningHere's probes), and a quit
@@ -1939,7 +1944,7 @@ async function askToQuit(shown = null) {
     if (quitting) return;
     // Listed again on yes: the queue can change while the question waits, and
     // an item added from a tab in that time would otherwise go unprinted.
-    const go = (opts) => () => { listQueue(); quit(opts); };
+    const go = (opts) => async () => { await listQueue(); quit(opts); };
     if (shown) {
       if (sameLoss(shown.lose, wt)) return void quit({ remove: wt });
       console.log(wt ? `worktree ${wt.name} has changed since the question; asking again`

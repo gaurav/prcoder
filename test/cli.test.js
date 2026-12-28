@@ -442,7 +442,7 @@ const gitless = () => Object.fromEntries(Object.entries(process.env).filter(([k]
  * answers: `{ server, base, exited }`. withServer's, and on its own for a test
  * that needs a second one, in another working copy of the same repository.
  */
-async function serve(cwd, { agent = '/bin/cat', args = [], env = {} } = {}) {
+async function serve(cwd, { agent = '/bin/cat', args = [], env = {}, stdio = 'ignore' } = {}) {
   const { spawn } = await import('node:child_process');
   const { once } = await import('node:events');
   const net = await import('node:net');
@@ -452,7 +452,7 @@ async function serve(cwd, { agent = '/bin/cat', args = [], env = {} } = {}) {
   const { port } = probe.address();
   await new Promise((r) => probe.close(r));
   const server = spawn('node', [fileURLToPath(new URL('../server.js', import.meta.url)), '--no-open', ...args],
-    { cwd, env: { ...gitless(), PRCODER_PORT: String(port), PRCODER_AGENT_BIN: agent, ...env }, stdio: 'ignore' });
+    { cwd, env: { ...gitless(), PRCODER_PORT: String(port), PRCODER_AGENT_BIN: agent, ...env }, stdio });
   const exited = once(server, 'exit');
   const base = `localhost:${port}`;
   let up = false;
@@ -1144,6 +1144,56 @@ test('a quit, or a signal, closes every tab\'s socket with QUIT_CODE', async () 
     assert.deepEqual(await r.json(), { quit: true });
   })), { result: told, code: 0 });
   assert.deepEqual(await withServer(tabsAfter((server) => server.kill('SIGHUP'))), { result: told, code: 130 });
+});
+
+// The queue is every worktree's, and this prcoder hears of a change made in
+// another at its next poll, which with its tab hidden never comes. So a quit
+// reads the file, and lists what it last knew only when that cannot be read.
+// The staged file is something to ask about, so that the first two quits
+// only list and ask.
+test('a quit lists the queue as it is in the file, not as this prcoder last heard', { skip: process.platform === 'win32' && 'sh' }, async () => {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const { withGh } = await import('./stub-gh.js');
+  const { writeQueue, readQueue } = await import('../queue.js');
+  const gh = () => `case "$1 $2" in
+  "repo view") echo '{"defaultBranchRef":{"name":"main"},"nameWithOwner":"o/r","parent":null}';;
+  *) echo '[]';; esac`;
+  const { result, code } = await withGh(gh, () => withServer(async (server, base, dir) => {
+    let out = '';
+    server.stdout.on('data', (d) => { out += d; });
+    const post = (body) => fetch(`http://${base}/api/quit`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }).then((r) => r.json());
+    // What a quit prints, once `text` is in it.
+    const listing = async (body, text) => {
+      const from = out.length;
+      const answer = await post(body);
+      for (let i = 0; i < 100 && !out.slice(from).includes(text); i++) await new Promise((r) => setTimeout(r, 20));
+      return { answer, said: out.slice(from) };
+    };
+    const file = path.join(dir, '.git', 'prcoder', 'queue.json');
+    execSync('git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false commit -q --allow-empty -m x', { cwd: dir, env: gitless() });
+    await fs.writeFile(path.join(dir, 'staged'), '');
+    execSync('git add staged', { cwd: dir, env: gitless() });
+    await writeQueue(file, { items: [{ text: 'since ticked' }], base: [] });
+    const polled = await fetch(`http://${base}/api/status`).then((r) => r.json());
+    assert.deepEqual(polled.queue?.map((i) => i.text), ['since ticked'], polled.error);
+    const read = await readQueue(file);
+    await writeQueue(file, { items: [{ ...read[0], done: true }, { text: 'since added' }], base: read });
+    const now = await fs.readFile(file, 'utf8');
+    await fs.writeFile(file, now.replace('{', ''));
+    const broken = await listing({}, 'since ticked');
+    await fs.writeFile(file, now);
+    const mended = await listing({}, 'since added');
+    await post({ force: true });
+    return { broken, mended };
+  }, { stdio: ['ignore', 'pipe', 'ignore'] }));
+  assert.equal(code, 0);
+  assert.match(result.broken.said, /1 item on Local.*\n +since ticked/);
+  assert.equal(result.broken.answer.risk.length, 1, 'and it still asks');
+  assert.match(result.mended.said, /1 item on Local, in \S+queue\.json \(and 1 completed\):\n +since added/);
+  assert.doesNotMatch(result.mended.said, /since ticked/);
 });
 
 // The close frame queues behind whatever the socket has not yet written, so a
