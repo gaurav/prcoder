@@ -69,7 +69,7 @@ const CLAIM_FOR = 3 * 60_000;
 export const claimItem = (file, item, base, { home, now = Date.now() } = {}) => locked(file, async () => {
   const store = await readStore(file);
   const at = byId(store.items).get(item?.id);
-  const then = Array.isArray(base) ? base.find((i) => i?.id === item?.id) : null;
+  const then = base.find((i) => i?.id === item?.id);
   if (!at) throw new Error('it has already been moved or removed, in another tab or worktree');
   if (then && changed(pick(then), at)) throw new Error('it has been changed since, in another tab or worktree');
   if (at.filing !== null && now - at.filing < CLAIM_FOR) throw new Error('it is being filed as an issue already, in another tab or worktree');
@@ -143,20 +143,31 @@ export function mergeQueue({ base, mine, theirs }) {
 }
 
 /**
+ * Throws unless a request says what it changed: `items`, the list it wants,
+ * and `base`, the one it had.
+ *
+ * The shape is the contract, and it has changed before: a bare array, then
+ * `{items, branch}`, then `{items}`. A client that missed a change -- an old
+ * tab, a curl copied from somewhere -- is told what to send. Above all one
+ * that sends no `base`: its list cannot be told from an order to delete
+ * everything it does not mention. In writeQueue rather than at the route,
+ * because every write from a page goes through that; and in moveOut
+ * (server.js) as well, since by the time its write is refused the issue has
+ * been filed.
+ */
+export function asChange({ items, base }) {
+  if (!Array.isArray(items) || !Array.isArray(base)) {
+    throw new Error('the queue must be sent as {items, base}, where base is the list as it was before the change; if this is a tab, reload it');
+  }
+}
+
+/**
  * A page's change written: `items`, the list it wants, and `base`, the one it
  * changed (mergeQueue). Answers the list as it now is, which is the page's
  * next base. `branch` is what a new item is marked as added on.
  */
 export async function writeQueue(file, { items, base } = {}, { home, branch } = {}) {
-  // The shape is the contract, and it has changed before: a bare array, then
-  // `{items, branch}`, then `{items}`. A client that missed a change -- an old
-  // tab, a curl copied from somewhere -- is told what to send. Above all one
-  // that sends no `base`: its list cannot be told from an order to delete
-  // everything it does not mention. Checked here rather than at the route,
-  // because every write from a page goes through this function.
-  if (!Array.isArray(items) || !Array.isArray(base)) {
-    throw new Error('the queue must be sent as {items, base}, where base is the list as it was before the change; if this is a tab, reload it');
-  }
+  asChange({ items, base });
   return locked(file, async () => {
     const store = await readStore(file);
     const known = new Set([...base.map((i) => i?.id), ...store.items.map((i) => i.id)]);

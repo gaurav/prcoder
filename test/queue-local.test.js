@@ -251,6 +251,25 @@ test('an item removed or changed elsewhere since the page read it is not filed',
   });
 });
 
+// A tab from before a save said what it changed outlives its prcoder, and its
+// next poll gives it items with ids. Refused only by the save that follows the
+// filing, each press would leave another issue behind it.
+test('a filing that does not say what list it changed is refused before GitHub is asked', { skip }, async () => {
+  const [, read] = await queue([{ text: 'from an old tab' }]);
+  await withGh(() => `case "$1" in\nrepo) echo '{"nameWithOwner":"o/r","defaultBranchRef":{"name":"main"}}';;\n*) echo x >> "$(dirname "$0")/filed"; echo https://github.com/o/r/issues/5;;\nesac`, async (d) => {
+    await fs.writeFile(path.join(d, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    for (const body of [{ items: read, index: 0 }, { items: read, base: null, index: 0 }]) {
+      const r = await fetch(`${base}/api/queue/to-issue`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      assert.equal(r.status, 500);
+      assert.match((await r.json()).error, /must be sent as \{items, base\}/);
+      await assert.rejects(fs.access(path.join(d, 'filed')), 'nothing was filed');
+    }
+  });
+  assert.deepEqual((await queue())[1], read);
+});
+
 // The filing takes seconds, and another worktree's prcoder has a lock and a
 // serial chain of its own: the claim in the file is all the two share.
 test('an item another prcoder is filing is refused, and one that could not be filed is let go', { skip }, async () => {

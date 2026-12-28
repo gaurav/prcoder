@@ -15,7 +15,7 @@ import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupP
 import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, commonDir, headPath, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, sharedQueue, ownQueue, makeQueueDir, issueUrl, readPulls, markMade, madeHere } from './store.js';
-import { readQueue, writeQueue, claimItem, letGo, takeIn, quote } from './queue.js';
+import { readQueue, writeQueue, asChange, claimItem, letGo, takeIn, quote } from './queue.js';
 import { readHistory } from './history.js';
 import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
@@ -214,6 +214,7 @@ async function saveQueue(items, base) {
  * error says, rather than in neither.
  */
 async function moveOut(items, base, indices, send) {
+  asChange({ items, base });
   const moving = indices.map((n) => items[n]).filter(Boolean);
   if (!moving.length) throw new Error('nothing to move');
   const home = info?.nameWithOwner;
