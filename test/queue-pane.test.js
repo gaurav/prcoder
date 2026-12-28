@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stackOrder } from '../public/pr.js';
-import { TABS, counts, forClaude, refLabel, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS } from '../public/items.js';
+import { TABS, counts, forClaude, refLabel, refKey, refState, dueKeys, REF_STATES_FRESH_FOR, REF_STATES_RETRY, stateWord, rankMilestones, issueMatches, sizeChip, sortPulls, rootsInOrder, pullMatches, age, dueLabel, dueDay, isNew, PULL_SORTS } from '../public/items.js';
 import { stripFor, sourcesFor } from '../public/queue.js';
 
 const item = (over = {}) => ({ text: 't', done: false, issue: null, deleted: false, ...over });
@@ -131,6 +131,80 @@ test('the tag says PR for a pull request, and nothing for an issue or an unknown
   assert.equal(refLabel(item({ issue: 123, repo: 'cli/cli', kind: 'pull' })), 'PR cli/cli#123');
   assert.equal(refLabel(item({ issue: 91, kind: 'issue' })), '#91');
   assert.equal(refLabel(item({ issue: 91, kind: null })), '#91');
+});
+
+// The server files a state under the repo an item stores and the pane looks
+// it up under the same, so the two must agree whatever the spelling.
+test('a reference is keyed by its repo and number, case-blind, and by home when it names none', () => {
+  assert.equal(refKey(item({ issue: 91 }), 'Gaurav/PRCoder'), 'gaurav/prcoder#91');
+  assert.equal(refKey(item({ issue: 123, repo: 'CLI/cli' }), 'gaurav/prcoder'), 'cli/cli#123');
+  // No home yet (the first status has not landed) and no repo of its own.
+  assert.equal(refKey(item({ issue: 91 }), undefined), null);
+  assert.equal(refKey(item({ text: 'plain' }), 'gaurav/prcoder'), null);
+});
+
+// What a tag on screen costs: the review of #232 found the first version
+// asked about every reference on the tab every 30 s, merged or not.
+test('a tag on screen is asked about when it has no state or an open one gone stale, and never once it is settled', () => {
+  const now = 100 * 60_000;
+  const at = (ago) => now - ago;
+  const states = new Map([
+    ['o/r#1', { state: 'OPEN', at: at(REF_STATES_FRESH_FOR) }],
+    ['o/r#2', { state: 'OPEN', at: at(REF_STATES_FRESH_FOR - 1) }],
+    ['o/r#3', { state: 'MERGED', at: at(10 * REF_STATES_FRESH_FOR) }],
+    ['o/r#4', { state: 'CLOSED', at: 0 }],
+    ['o/r#5', { missing: true }],
+    // Made stale by a listing it was missing from (learnOpen).
+    ['o/r#6', { state: 'OPEN', at: at(1000), stale: at(500) }],
+  ]);
+  const asked = new Map([['o/r#7', at(REF_STATES_RETRY - 1)], ['o/r#8', at(REF_STATES_RETRY)], ['o/r#9', at(1000)]]);
+  states.set('o/r#9', { state: 'OPEN', at: 0 });
+  const keys = ['o/r#1', 'o/r#2', 'o/r#3', 'o/r#4', 'o/r#5', 'o/r#6', 'o/r#7', 'o/r#8', 'o/r#9', 'o/r#10', 'o/r#1'];
+  // #7 has no state but was just asked, #9 is stale but was just asked: an
+  // unanswered read waits its retry, not every render. #1 is asked once, and
+  // #8, the one asked about before, comes last.
+  assert.deepEqual(dueKeys(keys, states, asked, now), ['o/r#1', 'o/r#6', 'o/r#10', 'o/r#8']);
+  assert.deepEqual(dueKeys([], states, asked, now), []);
+});
+
+// One read makes only a few gh calls, for the first repositories it is given,
+// and the page stops after one that learnt nothing. In the tags' own order,
+// four repositories that always refuse (SAML enforcement) were the first four
+// at every poll, and a fifth was never asked about (the review of #232).
+test('the tags due are in the order they were last asked about, never asked first', () => {
+  const now = 100 * 60_000;
+  const asked = new Map([['a/r#1', now - 60_000], ['b/r#1', now - 90_000], ['c/r#1', now - 60_000]]);
+  assert.deepEqual(dueKeys(['a/r#1', 'b/r#1', 'c/r#1', 'd/r#1', 'e/r#1'], new Map(), asked, now),
+    ['d/r#1', 'e/r#1', 'b/r#1', 'a/r#1', 'c/r#1']);
+});
+
+test('a state is a colour and a word: open has no word, and a state not read is nothing', () => {
+  const pull = (o) => refState({ kind: 'pull', ...o });
+  const issue = (o) => refState({ kind: 'issue', ...o });
+  assert.deepEqual(pull({ state: 'OPEN' }), { cls: 'open', word: '', title: 'open' });
+  assert.deepEqual(pull({ state: 'OPEN', isDraft: true }), { cls: 'draft', word: 'draft', title: 'draft' });
+  assert.deepEqual(pull({ state: 'MERGED' }), { cls: 'done', word: 'merged', title: 'merged' });
+  assert.deepEqual(pull({ state: 'CLOSED' }), { cls: 'closed', word: 'closed', title: 'closed without merging' });
+  // isDraft stays true on a pull request closed as a draft: it is closed.
+  assert.equal(pull({ state: 'CLOSED', isDraft: true }).cls, 'closed');
+  assert.deepEqual(issue({ state: 'OPEN', stateReason: 'REOPENED' }), { cls: 'open', word: '', title: 'open' });
+  // An issue that was done is the done colour; one turned down is the closed one.
+  assert.deepEqual(issue({ state: 'CLOSED', stateReason: 'COMPLETED' }), { cls: 'done', word: 'closed', title: 'closed as completed' });
+  assert.deepEqual(issue({ state: 'CLOSED', stateReason: null }), { cls: 'done', word: 'closed', title: 'closed as completed' });
+  assert.deepEqual(issue({ state: 'CLOSED', stateReason: 'NOT_PLANNED' }), { cls: 'closed', word: 'closed', title: 'closed as not planned' });
+  assert.deepEqual(issue({ state: 'CLOSED', stateReason: 'DUPLICATE' }), { cls: 'closed', word: 'closed', title: 'closed as a duplicate' });
+  assert.deepEqual(refState({ missing: true }), { cls: '', word: '', title: 'not found on GitHub' });
+  for (const none of [undefined, null, {}, { state: null }, { state: 'WHATEVER' }]) assert.equal(refState(none), null);
+});
+
+// The PR pane's badge read isDraft first, so a pull request closed as a draft
+// said `draft` in its head for good.
+test('a pull request\'s state is one word, and merged or closed outranks draft', () => {
+  assert.equal(stateWord({ state: 'OPEN', isDraft: false }), 'open');
+  assert.equal(stateWord({ state: 'OPEN', isDraft: true }), 'draft');
+  assert.equal(stateWord({ state: 'CLOSED', isDraft: true }), 'closed');
+  assert.equal(stateWord({ state: 'MERGED', isDraft: true }), 'merged');
+  for (const none of [undefined, null, {}, { state: 'WHATEVER' }]) assert.equal(stateWord(none), null);
 });
 
 // The Issues tab's groups, in the owner's order (MILESTONES.md in

@@ -44,7 +44,8 @@ is no token to configure.
   work as they do in a terminal. When it exits, the pane offers to start it again or quit prcoder.
 - **Queue** -- your own TODO list for this working copy, kept in `.prcoder/` rather than in any
   file you own. An item can be about an issue or pull request -- type `#91` or paste its link --
-  and can be typed into Claude or moved into a GitHub issue. An Issues tab reads the repository's
+  and can be typed into Claude or moved into a GitHub issue; its tag shows whether that one is
+  open, a draft, merged or closed, so a list of pull requests shows which are finished. An Issues tab reads the repository's
   open issues by milestone, searchable, each one readable in place, typed into Claude with its
   link, and movable to another milestone; a PRs tab reads its open pull requests the same way, with each one's size,
   merge state, age, reviewer's pie and what it is stacked on in the row, to pick the next one to work on and switch to
