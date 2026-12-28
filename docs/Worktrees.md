@@ -193,8 +193,10 @@ in every repository:
 - **orphan**: its repository is gone, so git has none of it. Never removed for you; the line has
   the `rm -rf` that would.
 
-A directory there that prcoder did not make is counted and left alone. Every removal reads the
-worktree again first, and one that has gained something since it was listed is asked about again
+A directory there that prcoder did not make is counted and left alone. That includes a worktree
+of the same repository made there by hand, as a coding agent asked for one may do with `git worktree
+add`: it has no `.prcoder/worktree.json`, so cleanup cannot tell it was finished with, and
+`git worktree remove` is what removes it. Every removal reads the worktree again first, and one that has gained something since it was listed is asked about again
 rather than removed, as at a quit; one a prcoder has started in since is left. Its queue's items
 move to its main working copy's queue first, as at a quit, and one whose items cannot be moved is
 not removed. The branch stays.
