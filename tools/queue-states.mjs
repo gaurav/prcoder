@@ -9,8 +9,7 @@
 //
 // Read-only on GitHub: the one route it exercises asks about issues and pull
 // requests and writes nothing. The queue is a file under data/ named with
-// PRCODER_QUEUE, so the working copy's own `.prcoder/queue.json` is neither
-// read nor written. Run from any branch; nothing is checked out.
+// PRCODER_QUEUE, so the repository's own queue is neither read nor written. Run from any branch; nothing is checked out.
 //
 // What it refers to is this repository's own history, chosen for states that
 // do not change: a merged pull request, one closed while a draft, issues

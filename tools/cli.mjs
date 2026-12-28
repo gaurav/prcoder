@@ -8,8 +8,8 @@
 // Scratch driver, not a test: add keystrokes for whatever you are looking at.
 // The rules from browser.mjs hold. PRCODER_AGENT_BIN is stubbed, because every websocket
 // spawns it in a PTY and an unstubbed run leaves a real Claude session behind;
-// and this stays read-only, because the queue and the description it would
-// write to are this repo's live ones.
+// and this stays read-only, because the description it would write to is this
+// repo's live one. The queue is a file under data/ with one item in it.
 //
 // Escape sequences are printed as \e so the bookkeeping is legible: `\e[6F` is
 // the block claiming to be six rows, and if that number ever disagrees with the
@@ -22,7 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node-pty';
 import { WebSocket } from 'ws';
-import { free } from './driver.mjs';
+import { free, driverQueue } from './driver.mjs';
 
 // The pty kills below are what let this exit; these are the backstop for a run
 // that throws or is killed first. Same three signals as term.js.
@@ -46,13 +46,17 @@ const port = Number(process.env.PRCODER_PORT) || 17455;
 // then report that stranger's status block as its own.
 await free(port);   // before `first` only: `second` is meant to find it taken
 
+const queueFile = driverQueue(port);
+mkdirSync(path.dirname(queueFile), { recursive: true });
+writeFileSync(queueFile, JSON.stringify({ version: 1, items: [{ text: 'a driver\'s item' }] }));
+
 function start(label, cwd = repo, on = port) {
   const p = spawn('node', [path.join(repo, 'server.js')], {
     name: 'xterm-256color',
     cols: 100,
     rows: 30,
     cwd,
-    env: { ...process.env, PRCODER_PORT: String(on), PRCODER_NO_OPEN: '1', PRCODER_AGENT_BIN: '/bin/cat',
+    env: { ...process.env, PRCODER_PORT: String(on), PRCODER_NO_OPEN: '1', PRCODER_AGENT_BIN: '/bin/cat', PRCODER_QUEUE: queueFile,
       PRCODER_TERMINAL: recorder('terminal'), PRCODER_FILE_MANAGER: recorder('folder'), PRCODER_BROWSER: recorder('browser') },
   });
   // See the note in browser.mjs: a throw past this point would otherwise leave
@@ -124,7 +128,7 @@ second.buf = '';
 second.write('\x03');
 await wait(600);
 console.log('no prompt:  ', second.line('quit?') ?? 'exited without asking');
-// Asked or not, Local is printed first -- whatever this repo's queue holds.
+// Asked or not, Local is printed first.
 console.log('  listed:   ', second.line('on Local') ?? 'nothing (Local is empty)');
 second.kill();
 

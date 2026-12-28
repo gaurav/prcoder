@@ -508,7 +508,7 @@ function gone(removed = null) {
  * `'remove'`, `'keep'`, or null for no quit at all (the third button, or
  * Escape). `worktree` is the server's account of it: its name, its path, and
  * `lose`, what removing it would delete that git does not have -- ignored
- * files and the queue included, which git itself removes without a word --
+ * files included, which git itself removes without a word --
  * and `unpushed`, how many commits on its branch no remote has.
  * A box of our own because the browser's confirm() has two buttons.
  */
@@ -1704,7 +1704,7 @@ loadWorktrees('page load');
 // way to ask, the PR pane's own.
 await initQueue({
   sendToClaude, onTask: toggleTask, home: () => last?.nameWithOwner,
-  onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0,
+  onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0, branch: () => last?.branch,
   defaultBranch: () => last?.defaultBranch, below: () => [...below.values()], onBelow: loadBelow,
   onMoved: () => milestonesMoved('moved in the queue'),
 });

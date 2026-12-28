@@ -53,7 +53,7 @@ export function usage() {
   --port <n>       listen on this port for this run          env PRCODER_PORT
   --no-open        print the URL, don't open a browser        env PRCODER_NO_OPEN=1
   --no-history     don't read the agent's prompt history     env PRCODER_NO_HISTORY=1
-  --queue <file>   keep the queue here, not .prcoder/        env PRCODER_QUEUE
+  --queue <file>   a queue of its own, not the repository's  env PRCODER_QUEUE
   -v, --verbose    narrate; -vv for debug                     env PRCODER_VERBOSE=1|2
   --agent <name>   the coding agent: ${AGENTS.join(', ')}              env PRCODER_AGENT_BIN names the executable
   -h, --help       -V, --version
@@ -355,11 +355,11 @@ export function openRepoArgs(what, platform, dir, custom) {
  * has gone -- to copy into an issue, or to see what to restart it for.
  * Quitting loses none of them, since the queue is on disk, so this is shown
  * rather than asked about (quitRisks). An empty Local prints nothing. `file`
- * is the queue's file when --queue moved it, since that is where to look next.
+ * is the queue's file, since that is where to look next.
  * An item's later lines (Shift-Enter makes them) are indented with its first,
  * or each would read as an item of its own.
  */
-export function queueSummary(items = [], file = '.prcoder/queue.json') {
+export function queueSummary(items = [], file) {
   const q = counts(items);
   if (!q.local) return [];
   const rest = [q.done && `${q.done} completed`, q.deleted && `${q.deleted} deleted`].filter(Boolean);
@@ -373,16 +373,14 @@ export function queueSummary(items = [], file = '.prcoder/queue.json') {
 /**
  * What removing a worktree would delete that git does not have, as the
  * clauses of the question a quit in one asks: worktreeLoss's counts (git.js)
- * and `queue`, the queue's items when its file is in the worktree, of which
- * the ones on Local are counted, and `orphaned`, the commits of a detached
- * HEAD that no branch has. Empty when there is nothing: every other commit
+ * and `orphaned`, the commits of a detached
+ * HEAD that no branch has. Not the queue, which is the repository's. Empty when there is nothing: every other commit
  * is still on its branch, which stays. Three ignored paths are named and the rest counted,
  * since the ones worth a second thought (`.env`) sort first and the line is
  * one line.
  */
-export function worktreeLosses({ changed = 0, untracked = 0, ignored = [], queue = [], orphaned = 0 } = {}) {
+export function worktreeLosses({ changed = 0, untracked = 0, ignored = [], orphaned = 0 } = {}) {
   const n = (count, what) => `${count} ${what}${count > 1 ? 's' : ''}`;
-  const queued = counts(queue).local;
   return [
     // First: a commit is the one thing here nobody expects to lose. Only a
     // detached HEAD has any (commitsOnlyHere in git.js).
@@ -390,7 +388,6 @@ export function worktreeLosses({ changed = 0, untracked = 0, ignored = [], queue
     changed && n(changed, 'uncommitted change'),
     untracked && n(untracked, 'untracked file'),
     ignored.length && `ignored ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}`,
-    queued && n(queued, 'queue item'),
   ].filter(Boolean);
 }
 

@@ -1,4 +1,4 @@
-// The queue lives in .prcoder/ and nowhere else: neither reading the list nor
+// The queue lives in its file and nowhere else: neither reading the list nor
 // writing it may reach GitHub, or even git. That used to be false by design --
 // a queue write rendered the list into the PR description -- and this is what
 // says it has stayed false. The one route that goes on from the queue to
@@ -49,9 +49,11 @@ after(async () => {
 });
 
 const calls = () => fs.readFile(log, 'utf8').then((s) => s.trim().split('\n'), () => []);
-const queue = (items) => fetch(`${base}/api/queue`, items === undefined ? {} : {
-  method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }),
-}).then(async (r) => [r.status, await r.json()]);
+const send = (init) => fetch(`${base}/api/queue`, init).then(async (r) => [r.status, await r.json()]);
+// Read, or replaced whole, as a page that had just read it would.
+const queue = async (items) => (items === undefined ? send() : send({
+  method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items, base: (await send())[1] }),
+}));
 
 test('adding, ticking, reordering and deleting queue items runs neither gh nor git', { skip }, async () => {
   const a = { text: 'first', done: false, issue: null, deleted: false };

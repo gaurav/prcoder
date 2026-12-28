@@ -6,15 +6,21 @@ import { tally, pieButton, staleBreakdown, several, milestoneChoices } from './m
 import { picker, pickerFace, openPicker, closeOrphans } from './picker.js';
 import { initHistory } from './history.js';
 
-// The client owns the list; every change persists the whole array. Single user,
-// single repo — no ids, no diffing.
+// The list on screen. Every change is made to it here, and then sent whole
+// beside the list it was made to (`basis`), so that the server can tell what
+// changed and do only that to the queue as it now stands: other tabs and other
+// worktrees' prcoders change it too (mergeQueue in the server's queue.js).
 let items = [];
 // The list as the server last had it. Every caller changes `items` in place and
 // then saves, so a failed save has to put this back: left alone, the change
-// stayed on screen as if saved, and the next save that did succeed sent the
-// whole array -- persisting the change the toast had just said was not.
+// stayed on screen as if saved.
 let confirmed = [];
-const settle = (list) => { items = list; confirmed = structuredClone(list); };
+// The list `items` was before the change about to be saved: the last one sent,
+// while its answer is still to come, and otherwise `confirmed`. Not `confirmed`
+// throughout: a box ticked and unticked before the first answer is back would
+// read as no change, and stay ticked.
+let basis = [];
+const settle = (list) => { items = list; confirmed = structuredClone(list); basis = confirmed; };
 let tab = 'local';
 let deps = {};
 // Saves the server has not answered yet. A status that arrives meanwhile was
@@ -347,8 +353,8 @@ export function setItems(next, prOnScreen = null, read = 0) {
   // So is the dirty-tree guard: Switch on a Local item and on the PRs tab is
   // disabled by it when the row is drawn, and a poll that changes nothing but
   // the working tree left a click refused, or a button that would work grey.
-  if (samePr && guard() === drawnGuard && (!next || JSON.stringify(next) === JSON.stringify(items))) {
-    if (next) confirmed = structuredClone(next);
+  if (samePr && guard() === drawnGuard && branch() === drawnBranch && (!next || JSON.stringify(next) === JSON.stringify(items))) {
+    if (next) basis = confirmed = structuredClone(next);
     return;
   }
   if (next) settle(next);
@@ -367,6 +373,10 @@ let pr = null;
 // it was when the rows were last drawn: setItems redraws when it changes.
 const guard = () => deps.blocked?.() ?? false;
 let drawnGuard = false;
+// The branch checked out, which decides the rows that say they were added on
+// another (row), as it was when they were drawn.
+const branch = () => deps.branch?.() ?? null;
+let drawnBranch = null;
 let listing = null;
 let mentions = null;
 let listed = new Map();
@@ -474,13 +484,15 @@ export async function initQueue(d) {
  *
  * An answer is the list as its own save had it, so it is put on screen only
  * once no other save is out: a later one carries a change this one does not,
- * and the edit after that would save the list without it. Nor does a refusal
- * take anything back until then, since the later save is of the whole list,
- * the refused change included. Answers can cross on the way here, and the one
- * to the latest save is the one that stands.
+ * and drawing it would take that change off the screen. Nor is a refused
+ * change taken back until then: the later save says only what it changed
+ * itself, so the refused one is not in its answer. Answers can cross on the
+ * way here, and the one to the latest save is the one that stands.
  */
-const save = async (url = '/api/queue', method = 'PUT', body = { items }) => {
+const save = async (url = '/api/queue', method = 'PUT', more = {}) => {
   const n = ++savesSent;
+  const body = { items, base: basis, ...more };
+  basis = structuredClone(items);
   let data;
   let refused = null;
   saving++;
@@ -627,6 +639,7 @@ function placeScroll(list, top, was = null) {
 
 function render() {
   drawnGuard = guard();
+  drawnBranch = branch();
   const head = document.getElementById('queue-head');
   const list = document.getElementById('queue-list');
   // Recorded as it happens, not read before the replace: queueTab sets `tab`
@@ -911,7 +924,7 @@ async function pull(text, issue = null, kind = null, repo = null) {
     toast('already in your queue');
     return false;
   }
-  const item = { text, done: false, issue, repo, kind, deleted: false };
+  const item = { id: crypto.randomUUID(), text, done: false, issue, repo, kind, deleted: false };
   if (addTo === 'top') items.unshift(item); else items.push(item);
   // A refusal has already taken it back out.
   if (!await save()) return false;
@@ -2129,6 +2142,10 @@ function row(item, above, below) {
     box,
     item.issue ? refTag(item) : null,
     text,
+    // One added on another branch says so: the queue is every worktree's, and
+    // ▶ hands the item to the agent on this one.
+    item.from && item.from !== drawnBranch
+      ? h('span', { className: 'tag from', title: `added on the branch ${item.from}` }, item.from) : null,
     go,
     actions(
       // Typed, not sent: the turn is left in the prompt for you to edit, which
@@ -2160,7 +2177,7 @@ function row(item, above, below) {
       item.issue && !item.repo ? null : btn('◎', async (e) => {
         const b = e.currentTarget;
         b.disabled = true;
-        if (!await save('/api/queue/to-issue', 'POST', { items, index: idx })) b.disabled = false;
+        if (!await save('/api/queue/to-issue', 'POST', { index: idx })) b.disabled = false;
       }, { title: 'move into a new issue' }),
       item.deleted
         ? btn('↩', () => { item.deleted = false; save(); }, { title: 'restore' })
@@ -2205,7 +2222,7 @@ function row(item, above, below) {
  */
 export async function addItem(text) {
   if (!text.trim()) return false;
-  const item = { text: text.trim(), done: false, issue: null, repo: null, kind: null, deleted: false };
+  const item = { id: crypto.randomUUID(), text: text.trim(), done: false, issue: null, repo: null, kind: null, deleted: false };
   if (refs(text, deps.home?.()).length) {
     let ref, unchecked;
     const sent = Date.now();

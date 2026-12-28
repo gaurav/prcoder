@@ -70,8 +70,8 @@ nothing here can make prcoder unkillable. The Quit button on the Claude pane, on
 exited, is the same quit and asks the same question in the browser. However prcoder was quit,
 every tab it was serving then says it is no longer running ([Panes.md](Panes.md#claude-code)).
 
-The queue is not asked about, because quitting leaves it in `.prcoder/queue.json` (or the file
-`--queue` named). Instead, every item still on Local is printed first, under the name of that file, with its issue's link where it has one, so the list is in
+The queue is not asked about, because quitting leaves it where it is, in the repository's git
+directory (or the file `--queue` named). Instead, every item still on Local is printed first, under the name of that file, with its issue's link where it has one, so the list is in
 the scrollback after prcoder has gone: to copy something into an issue, or to see what to start it
 again for. Declining and asking again doesn't print the same list twice; it prints again only once the
 queue has changed.

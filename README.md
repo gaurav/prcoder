@@ -42,7 +42,7 @@ is no token to configure.
   blame and history.
 - **Claude Code** -- the real `claude` in a PTY: Escape, slash commands and permission prompts all
   work as they do in a terminal. When it exits, the pane offers to start it again or quit prcoder.
-- **Queue** -- your own TODO list for this working copy, kept in `.prcoder/` rather than in any
+- **Queue** -- your own TODO list for this repository, kept in its git directory rather than in any
   file you own. An item can be about an issue or pull request -- type `#91` or paste its link --
   and can be typed into Claude or moved into a GitHub issue; its tag shows whether that one is
   open, a draft, merged or closed, so a list of pull requests shows which are finished. An Issues tab reads the repository's
@@ -99,7 +99,7 @@ are given.
 | `--port <n>` | `PRCODER_PORT` | Use this port for one run, instead of the repo's own ([docs/Ports.md](docs/Ports.md)). |
 | `--no-open` | `PRCODER_NO_OPEN` | Don't open a browser; just print the URL. |
 | `--no-history` | `PRCODER_NO_HISTORY` | Don't read the coding agent's prompt history: no History column. |
-| `--queue <file>` | `PRCODER_QUEUE` | Keep the queue in this file instead of `.prcoder/queue.json`; said at startup. |
+| `--queue <file>` | `PRCODER_QUEUE` | Use a queue of its own, in this file, instead of the repository's; said at startup. |
 | `-w`, `--worktree <branch\|pr>` | | Start in a git worktree on this branch, or this pull request by number or URL, made if there is none ([docs/Worktrees.md](docs/Worktrees.md)). No variable: one left set would start every run in a worktree. |
 | `--base <ref>` | | With `--worktree <branch>`, make a new branch from this branch, tag or commit instead of the default branch ([docs/Worktrees.md](docs/Worktrees.md#what---worktree-does)). |
 | | `PRCODER_WORKTREES` | The directory `--worktree` makes worktrees under, instead of `~/.prcoder/worktrees`. |
@@ -114,9 +114,11 @@ are given.
 
 **prcoder does not write anything you own unless you click or drag something that says it will.** Its
 own state lives in `.prcoder/`, a directory that ignores itself (it holds a one-line `.gitignore`
-of `*`), so nothing shows up in `git status`: `queue.json` is the queue, `port.json` is this
+of `*`), so nothing shows up in `git status`: `port.json` is this
 working copy's port, and `prs.json` remembers which pull requests each branch has, so a poll can
 ask GitHub about them directly instead of searching. It is a cache; deleting it costs a search.
+The queue is the exception: it is the repository's, so it is in `prcoder/queue.json` in the git
+directory (`.git/prcoder/queue.json`), which git does not list either.
 
 `prcoder --worktree` is the one command that writes outside it, and only what it was asked for: a
 git worktree under `~/.prcoder/worktrees` (or `PRCODER_WORKTREES`), and a branch when the one named
@@ -129,10 +131,11 @@ viewer's **Move it here** moves the pull request onto the milestone it is showin
 issue onto a milestone or clicking Move in its opened row sets its milestone, and creating a pull
 request pushes the branch and opens GitHub's compare page.
 
-The queue is one list per working copy, whatever branch is checked out, and it stays on this
-machine. A git worktree is a working copy, so each has a queue of its own, which goes when the
-worktree is removed. `queue.json` is safe for something else to edit, but while prcoder is running the server
-is the better way in: `GET /api/queue`, then `PUT /api/queue` with `{items}`.
+The queue is one list per repository, whatever branch is checked out and whichever git worktree
+prcoder is in, and it stays on this machine. An item added on another branch says which.
+`queue.json` is safe for something else to edit, but while prcoder is running the server
+is the better way in: `GET /api/queue`, then `PUT /api/queue` with `{items, base}`, where `base` is
+the list you read and `items` is what you want it to be.
 Quitting prints what is still on Local, since nothing but this machine has it.
 [docs/Design.md](docs/Design.md#the-queue-is-yours) has the reasons for all of this.
 

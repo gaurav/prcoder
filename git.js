@@ -143,8 +143,13 @@ export const worktrees = async (cwd) => parseWorktrees(await git(['worktree', 'l
 /** The git directory of the working copy `cwd` is in, and the one every working copy of the repository shares. */
 const gitDirs = async (cwd) => (await text(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], cwd)).split('\n');
 
-/** The git directory every working copy of the repository shares: the same path asked from any of them. */
-export const commonDir = async (cwd) => (await gitDirs(cwd))[1];
+/**
+ * The git directory every working copy of the repository shares: the same one
+ * asked from any of them. Without `--path-format`, which git before 2.31 does
+ * not know, since a start cannot do without this answer (settleQueue in
+ * server.js): the path is relative to `cwd` when git gives a relative one.
+ */
+export const commonDir = async (cwd) => path.resolve(cwd, await text(['rev-parse', '--git-common-dir'], cwd));
 
 /**
  * `{ path, main, bare, common }` when `cwd` is in a linked worktree -- one made by

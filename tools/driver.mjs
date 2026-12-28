@@ -31,6 +31,9 @@ export const free = (port) => new Promise((res, rej) => {
   probe.listen(port, '127.0.0.1');
 });
 
+/** The queue file a driver's server uses unless it names its own: empty until written, and never the repository's. */
+export const driverQueue = (port) => path.join(repo, 'data', `driver-queue-${port}.json`);
+
 /**
  * The server's environment for a driver: its port, no browser of its own,
  * PRCODER_AGENT_BIN stubbed -- every page load opens a websocket and spawns it in a
@@ -38,6 +41,10 @@ export const free = (port) => new Promise((res, rej) => {
  * running -- and CLAUDE_CONFIG_DIR pointed at a fixture (claudeConfig), so the
  * History column shows made-up prompts rather than the owner's real ones, which
  * it would otherwise read from ~/.claude and put in every screenshot. The stub
+ * PRCODER_QUEUE names a file under data/, by port, since the default is the
+ * repository's queue (sharedQueue in store.js): the owner's own, from a
+ * worktree as much as from here, and a start would also move this working
+ * copy's older one into it. The agent's stub
  * is `tools/claude-stub.mjs` rather than /bin/cat: it echoes as cat does, and
  * it also sends the cursor-position probe a real session sends between turns,
  * which is the half the tab icon's idle check needs (tools/CLAUDE.md). `cwd` is
@@ -50,6 +57,7 @@ export const serverEnv = (port, extra = {}, cwd = repo) => ({
   PRCODER_NO_OPEN: '1',
   PRCODER_AGENT_BIN: path.join(repo, 'tools', 'claude-stub.mjs'),
   CLAUDE_CONFIG_DIR: claudeConfig(cwd, port),
+  PRCODER_QUEUE: driverQueue(port),
   ...extra,
 });
 

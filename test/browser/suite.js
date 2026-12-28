@@ -3832,12 +3832,11 @@ test('a queue change the server refuses is taken back off the screen', { skip },
   await fresh.close();
 });
 
-// A save is the whole list, and its answer is the list as that save had it. With
-// another already sent, putting it on screen took the later change off, and the
-// edit after that saved the list without it.
+// A save's answer is the list as that save left it. With another already sent,
+// putting it on screen took the later change off.
 async function twoItems() {
   const fresh = await newPage({ st: { ...status, queue: [] } });
-  const queue = ['one', 'two'].map((text) => ({ text, done: false, issue: null, deleted: false }));
+  const queue = ['one', 'two'].map((text) => ({ id: text, text, done: false, issue: null, deleted: false }));
   await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue } }));
   await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
   await fresh.reload();
@@ -3845,11 +3844,66 @@ async function twoItems() {
   await fresh.waitForSelector('#pr-head .pr-title');
   const saves = await holdRoute(fresh, '**/api/queue');
   const sent = [];
-  fresh.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/api/queue')) sent.push(r.postDataJSON().items); });
+  const bases = [];
+  fresh.on('request', (r) => {
+    if (r.method() !== 'PUT' || !r.url().endsWith('/api/queue')) return;
+    sent.push(r.postDataJSON().items);
+    bases.push(r.postDataJSON().base);
+  });
   const tick = (text) => fresh.locator('#queue-body .item', { hasText: text }).locator('input[type=checkbox]').click();
   const local = () => fresh.locator('#queue-body .item .text').allTextContents();
-  return { fresh, queue, saves, sent, tick, local };
+  return { fresh, queue, saves, sent, bases, tick, local };
 }
+
+// The server does to the queue what a save changed, and that is what `items`
+// has that `base` has not. From the list last confirmed, a box ticked and then
+// unticked before the first answer would be no change at all, and stay ticked.
+test('a save says what list it changed: the last one sent, while its answer is still to come', { skip }, async () => {
+  const { fresh, queue, saves, sent, bases, tick } = await twoItems();
+  await tick('one');
+  await until('the first save', () => saves.length === 1);
+  assert.deepEqual(bases[0], queue);
+  assert.deepEqual(sent[0].map((i) => i.done), [true, false]);
+  await fresh.locator('#queue-input').fill('three');
+  await fresh.locator('#queue-input').press('Enter');
+  await until('the second save', () => saves.length === 2);
+  assert.deepEqual(bases[1], sent[0]);
+  assert.match(sent[1][2].id, /^[\w-]{16,}$/, 'an id from the start, so the next save can be told from another item');
+  // Once answered, it is the list the server gave, others' changes and all.
+  const answer = [...sent[1], { id: 'x', text: 'from another worktree', done: false, issue: null, deleted: false }];
+  await saves[0](sent[0]);
+  await saves[1](answer);
+  await fresh.locator('#queue-body .item .text', { hasText: 'from another worktree' }).waitFor();
+  await tick('two');
+  await until('the third save', () => saves.length === 3);
+  assert.deepEqual(bases[2], answer);
+  await fresh.close();
+});
+
+// The queue is every worktree's, so a row says where it was added when that is
+// not the branch checked out, and hides nothing (#48).
+test('an item added on another branch says which, on every tab, and follows a checkout', { skip }, async () => {
+  const at = (text, from, o = {}) => ({ id: text, text, from, done: false, issue: null, deleted: false, ...o });
+  const queue = [at('here', 'topic'), at('there', '<b>other</b>'), at('unknown', null), at('ticked there', 'other', { done: true, doneAt: 5 })];
+  let branch = 'topic';
+  const fresh = await newPage();
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, branch, queue } }));
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
+  await fresh.reload();
+  await fresh.waitForSelector('#pr-head .pr-title');
+  const rows = () => fresh.$$eval('#queue-body .item', (ls) => ls.map((l) => [l.querySelector('.text').textContent, l.querySelector('.tag.from')?.textContent ?? null]));
+  const LOCAL = (here, there) => [['here', here], ['there', there], ['unknown', null]];
+  await until('the branch', async () => JSON.stringify(await rows()) === JSON.stringify(LOCAL(null, '<b>other</b>')));
+  assert.equal(await fresh.locator('#queue-body .tag.from').getAttribute('title'), 'added on the branch <b>other</b>');
+  await fresh.locator('#queue-body .tab', { hasText: 'Completed' }).click();
+  assert.deepEqual(await rows(), [['ticked there', 'other']]);
+  await fresh.locator('#queue-body .tab', { hasText: 'Local' }).click();
+  // The same list under another branch is drawn again.
+  branch = '<b>other</b>';
+  await fresh.locator('#pr-refresh').click();
+  await until('the checkout', async () => JSON.stringify(await rows()) === JSON.stringify(LOCAL('topic', null)));
+  await fresh.close();
+});
 
 for (const [how, order] of [['', [0, 1]], [', nor when the answers cross', [1, 0]]]) {
   test(`the answer to one save does not undo the change a later one carries${how}`, { skip }, async () => {
@@ -3867,19 +3921,20 @@ for (const [how, order] of [['', [0, 1]], [', nor when the answers cross', [1, 0
   });
 }
 
-test('a save refused while a later one is out waits for that one to say what the list is', { skip }, async () => {
-  const { fresh, saves, sent, tick, local } = await twoItems();
+test('a save refused while a later one is out is taken back when that one is answered, and not before', { skip }, async () => {
+  const { fresh, queue, saves, tick, local } = await twoItems();
   await tick('one');
   await until('the first save', () => saves.length === 1);
   await tick('two');
   await until('the second save', () => saves.length === 2);
-  // The second carries both ticks, so nothing on screen is untrue yet.
+  // Drawn now, the list would be the one from before either tick.
   await saves[0]({ error: 'disk full' }, 500);
   await fresh.waitForSelector('#toast.bad');
   assert.deepEqual(await local(), []);
-  await saves[1](sent[1]);
+  // The second changed `two` and nothing else, so that is all the server did.
+  await saves[1]([queue[0], { ...queue[1], done: true, doneAt: 5 }]);
   await fresh.waitForTimeout(200);
-  assert.deepEqual(await local(), []);
+  assert.deepEqual(await local(), ['one']);
   await fresh.close();
 });
 

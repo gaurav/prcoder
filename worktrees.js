@@ -15,8 +15,8 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
 import { worktreeLoss, commitsOnlyHere, removeWorktree, linkedWorktree, workTreeTop, worktrees, currentBranch } from './git.js';
-import { readRunning, alive, madeHere } from './store.js';
-import { readQueue } from './queue.js';
+import { readRunning, alive, madeHere, sharedQueue } from './store.js';
+import { takeIn } from './queue.js';
 import { worktreeLosses, removalClauses } from './cli.js';
 
 /** Where `--worktree` makes its worktrees: PRCODER_WORKTREES, or ~/.prcoder/worktrees. */
@@ -77,15 +77,14 @@ export const sameLoss = (shown, now) => Boolean(now) && JSON.stringify(now.lose)
 
 /**
  * What removing the worktree at `where` would cost, as a quit counts it
- * (leaving in server.js): `{ lose, unpushed, force }`. The queue is the
- * worktree's own, in its `.prcoder/`. There is no poll here to give the pull
+ * (leaving in server.js): `{ lose, unpushed, force }`. There is no poll here to give the pull
  * request's head, so a branch checked out from `refs/pull/<n>/head` counts
  * no commits as unpushed (commitsOnlyHere).
  */
 export async function survey(where) {
-  const [loss, commits, queue] = await Promise.all([worktreeLoss(where), commitsOnlyHere(where), readQueue(where)]);
+  const [loss, commits] = await Promise.all([worktreeLoss(where), commitsOnlyHere(where)]);
   return {
-    lose: worktreeLosses({ ...loss, orphaned: commits.orphaned, queue }),
+    lose: worktreeLosses({ ...loss, orphaned: commits.orphaned }),
     unpushed: commits.unpushed,
     force: loss.changed + loss.untracked > 0,
   };
@@ -235,7 +234,7 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
   if (!made.length && !found.some((f) => f.kind === 'gone')) say(`no worktrees prcoder made under ${root}`);
   else say(`worktrees prcoder made, under ${root}:`);
   // The tabs said, since a prcoder with none open is likely one forgotten
-  // too. It is still left: its queue and its working tree are its own, and
+  // too. It is still left: its session and its working tree are its own, and
   // quitting it is for its own question, at its own terminal or page.
   const tabs = (n) => (n === undefined ? '' : n ? `, ${n} tab${n > 1 ? 's' : ''} open` : ', no tab open');
   for (const w of made.filter((m) => m.busy)) {
@@ -269,6 +268,9 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
       return false;
     }
     try {
+      // A queue an older prcoder kept there would go with it.
+      const took = await takeIn(w.path, sharedQueue(w.common), { from: w.branch });
+      if (took?.added) say(`moved ${took.added} queue item${took.added > 1 ? 's' : ''} from ${w.path} to its repository's queue`);
       await removeWorktree(w.common, w.path, { force: now.force });
       say(`removed ${w.path}${w.branch ? `; its branch, ${w.branch}, is kept` : ''}`);
     } catch (e) {

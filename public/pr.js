@@ -935,7 +935,7 @@ export const worktreeChoices = (list) => list.map((w) => ({
  * repository nobody has run `git worktree add` in has no line.
  *
  * A prcoder is one working copy's for as long as it runs: its coding agent
- * was started in that directory, and its queue, port and running record are
+ * was started in that directory, and its port and running record are
  * kept there. So a pick does not move this one. It goes to `onWorktree`,
  * which says where that working copy's prcoder is, or how to start one
  * (docs/Worktrees.md, which the word links to). The list is app.js's, read

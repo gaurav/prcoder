@@ -1,7 +1,7 @@
 # Worktrees: several prcoders on one repository
 
 One prcoder is one working copy: its coding agent runs in that directory, the pull request pane
-shows the branch checked out there, and its queue, port and running record are kept in that
+shows the branch checked out there, and its port and running record are kept in that
 directory's `.prcoder/`. To work on two branches of a repository at once, give each a working copy
 of its own and run a prcoder in each. A git worktree is the cheap way to get one: a second
 directory of files on another branch, sharing the repository's commits, branches and remotes with
@@ -15,8 +15,8 @@ prcoder --worktree child --base parent   # a new branch, stacked on another
 
 Either starts a prcoder in a worktree on what was named, and leaves the working copy you ran it in
 exactly as it was: its branch, its uncommitted work, and any prcoder already running there. The
-new one has its own port and browser tab, its own queue, and a pane on its own branch's pull
-request. git refuses to check one branch out in two working copies, so two prcoders cannot be on
+new one has its own port and browser tab, and a pane on its own branch's pull
+request; the queue is the repository's, the same list in both ([below](#one-queue)). git refuses to check one branch out in two working copies, so two prcoders cannot be on
 the same branch by accident.
 
 A worktree made by hand is the same thing to prcoder, wherever it is:
@@ -84,6 +84,32 @@ fails is left where it is, and the next run finds it and tries again.
 A new worktree has only what git has. Nothing ignored comes with it -- no `node_modules`, no
 `.env`, no build output -- so a project that needs installing needs it again there.
 
+## One queue
+
+Every prcoder in a repository shows the same queue, whichever working copy it is in. It is one
+file in the git directory they share (`git rev-parse --git-common-dir`, so
+`.git/prcoder/queue.json` in an ordinary clone), and a worktree that is removed takes none of it
+along. A change made in one prcoder is in the others within a minute, at their next poll, or at
+once when they next save.
+
+An item remembers the branch that was checked out where it was added, and its row says so in every
+working copy that is on another one. That is all the branch does: nothing is hidden by it. ▶ hands
+an item to the coding agent of the prcoder you press it in, so look at that tag before pressing it
+on an item from elsewhere.
+
+Two prcoders can change the list at the same moment, or from lists a minute apart. Each change is
+merged into the list as it then is, item by item, so neither undoes the other's
+([Design.md](Design.md#the-queue-is-yours) says how, and what happens when both change one thing).
+
+A prcoder from before this kept a queue in each working copy, in `.prcoder/queue.json`. The first
+start in a working copy puts that queue on the end of the shared one and says so, and keeps the old
+file beside it as `queue.json.moved`; `prcoder cleanup` and a quit do the same before they remove a
+worktree. An item from a worktree's old queue is marked with that worktree's branch. A worktree you
+remove with `git worktree remove` before any newer prcoder has run in it loses its old queue, as it
+always did. An older prcoder still running reads only the old place, so restart it.
+
+A list kept apart is what `--queue <file>` is for.
+
 ## The worktree line
 
 When the repository has more than one working copy, the pull request pane's head has a worktree
@@ -91,7 +117,7 @@ line under the milestone's ([Panes.md](Panes.md#the-head)): which working copy t
 and a list of them all, each with its branch and whether a prcoder is running there.
 
 Picking another does not move this prcoder. It cannot: the coding agent was started in this
-directory and stays there, and the queue, the port and the layout stored against it are this
+directory and stays there, and the port and the layout stored against it are this
 working copy's. A prcoder that changed directory would have to end its agent's session and
 become, in every way that shows, a different prcoder. So a pick says where the other one is:
 
@@ -130,8 +156,8 @@ does not have:
   choosing to remove passes `--force`, and they are deleted.
 - **ignored files.** git deletes these without a word, forced or not: `node_modules`, an `.env`,
   build output. Up to three are named.
-- **the queue.** `.prcoder/` is in the worktree and ignored, so `.prcoder/queue.json` goes with it;
-  the items still on Local are counted. A queue kept elsewhere with `--queue` stays.
+
+The queue is not among them, since it is not in the worktree ([above](#one-queue)).
 
 Commits on a branch are never among them. A worktree's branch stays when the worktree goes, with
 every commit on it, pushed or not, and can be checked out again anywhere. Two things about commits
@@ -185,7 +211,10 @@ in every repository:
 - **orphan**: its repository is gone, so git has none of it. Never removed for you; the line has
   the `rm -rf` that would.
 
-A directory there that prcoder did not make is counted and left alone. Every removal reads the
+A directory there that prcoder did not make is counted and left alone. That includes a worktree
+of the same repository made there by hand, as a coding agent asked for one may do with `git worktree
+add`: it has no `.prcoder/worktree.json`, so cleanup cannot tell it was finished with, and
+`git worktree remove` is what removes it. Every removal reads the
 worktree again first, and one that has gained something since it was listed is asked about again
 rather than removed, as at a quit; one a prcoder has started in since is left. The branch stays.
 A `<repository>-<hash>` directory left empty, which a quit's removal leaves too, goes as well. With

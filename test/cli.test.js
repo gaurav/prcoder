@@ -302,27 +302,25 @@ test('with no PR there is no PR line to print', () => {
 // What the verbose log says happened. Every branch, because the whole value of
 // the line is that it names the right change.
 test('each way an item can change gets its own line', () => {
-  const was = [{ text: 'a' }, { text: 'b', done: true }, { text: 'c' }];
+  const was = [{ id: 1, text: 'a' }, { id: 2, text: 'b', done: true }, { id: 3, text: 'c' }];
   const one = (now) => queueChanges(was, now);
 
-  assert.deepEqual(one([...was, { text: 'd' }]), ["queued 'd'"]);
-  assert.deepEqual(one([{ text: 'a', done: true }, was[1], was[2]]), ["ticked 'a'"]);
-  assert.deepEqual(one([was[0], { text: 'b' }, was[2]]), ["unticked 'b'"]);
-  assert.deepEqual(one([{ text: 'a', deleted: true }, was[1], was[2]]), ["deleted 'a'"]);
+  assert.deepEqual(one([...was, { id: 4, text: 'd' }]), ["queued 'd'"]);
+  assert.deepEqual(one([{ id: 1, text: 'a', done: true }, was[1], was[2]]), ["ticked 'a'"]);
+  assert.deepEqual(one([was[0], { id: 2, text: 'b' }, was[2]]), ["unticked 'b'"]);
+  assert.deepEqual(one([{ id: 1, text: 'a', deleted: true }, was[1], was[2]]), ["deleted 'a'"]);
   assert.deepEqual(one([was[1], was[2]]), ["dropped 'a'"]);
   assert.deepEqual(one(was), []);
 });
 
-// Text is the only identity an item has, so an edit cannot read as an edit --
-// and saying so out loud is better than a line that quietly names the wrong item.
-test('editing an item reads as a drop and a queue, not an edit', () => {
-  assert.deepEqual(queueChanges([{ text: 'old' }], [{ text: 'new' }]),
-    ["queued 'new'", "dropped 'old'"]);
+test('editing an item reads as an edit, and two with the same text are told apart', () => {
+  assert.deepEqual(queueChanges([{ id: 1, text: 'old' }], [{ id: 1, text: 'new' }]), ["reworded 'old' as 'new'"]);
+  assert.deepEqual(queueChanges([{ id: 1, text: 'a' }, { id: 2, text: 'a' }], [{ id: 1, text: 'a' }]), ["dropped 'a'"]);
 });
 
 // A reorder is not a change worth a line; it would fire on every drag.
 test('reordering says nothing', () => {
-  const items = [{ text: 'a' }, { text: 'b' }];
+  const items = [{ id: 1, text: 'a' }, { id: 2, text: 'b' }];
   assert.deepEqual(queueChanges(items, [items[1], items[0]]), []);
 });
 
@@ -506,6 +504,60 @@ test('each working copy lists the others, and where the prcoder in each is', asy
   assert.deepEqual(result.fromWorktree, [{ ...rows[0], here: false, url: `http://${result.here}`, tabs: 0 }, { ...rows[1], here: true }]);
 });
 
+// One queue for the repository, from two real servers in two of its working
+// copies: each had a queue of its own from before, and those come together as
+// each starts; then a change made in one is in the other, neither undoes the
+// other's, and `--queue` is still a list apart.
+test('prcoders in two working copies of a repository share one queue', async () => {
+  const fs = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-oneq-')));
+  const main = path.join(dir, 'main');
+  const wt = path.join(dir, 'wt');
+  const git = (args) => execSync(`git -c user.name=t -c user.email=t@prcoder.invalid -c commit.gpgsign=false ${args}`, { cwd: main, env: gitless(), encoding: 'utf8' });
+  const old = async (where, ...texts) => {
+    await fs.mkdir(path.join(where, '.prcoder'), { recursive: true });
+    await fs.writeFile(path.join(where, '.prcoder', 'queue.json'), JSON.stringify({ version: 1, items: texts.map((text) => ({ text, done: false })) }));
+  };
+  const read = (s) => fetch(`http://${s.base}/api/queue`).then((r) => r.json());
+  const put = (s, items, base) => fetch(`http://${s.base}/api/queue`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items, base }) }).then((r) => r.json());
+  const texts = (items) => items.map((i) => i.text);
+  const up = [];
+  const start = async (cwd, o = {}) => { const s = await serve(cwd, { agent: '/usr/bin/false', ...o }); up.push(s); return s; };
+  try {
+    await fs.mkdir(main);
+    git('init -q -b main');
+    git('commit -q --allow-empty -m x');
+    git('worktree add -q -b topic ../wt');
+    await old(main, 'main one', 'both');
+    await old(wt, 'both', 'wt one');
+    const a = await start(main);
+    assert.deepEqual(texts(await read(a)), ['main one', 'both']);
+    const b = await start(wt);
+    const all = await read(b);
+    assert.deepEqual(all.map((i) => [i.text, i.from]), [['main one', null], ['both', null], ['both', 'topic'], ['wt one', 'topic']]);
+    assert.deepEqual(await read(a), all);
+    for (const where of [main, wt]) {
+      assert.deepEqual((await fs.readdir(path.join(where, '.prcoder'))).filter((f) => f.startsWith('queue')), ['queue.json.moved']);
+    }
+    // Each page changes the list as it last saw it, neither having heard of the other.
+    await put(a, [{ ...all[0], done: true }, ...all.slice(1)], all);
+    const after = await put(b, [...all.slice(1), all[0], { text: 'new' }], all);
+    assert.deepEqual(after.map((i) => [i.text, i.done]), [['both', false], ['both', false], ['wt one', false], ['main one', true], ['new', false]]);
+    assert.deepEqual(await read(a), after);
+    // Git has nothing to say about any of it.
+    assert.equal(git('status --porcelain'), '');
+    const apart = await start(main, { args: ['--queue', path.join(dir, 'apart.json')] });
+    assert.deepEqual(await read(apart), []);
+    await put(apart, [{ text: 'apart' }], []);
+    assert.deepEqual(await read(a), after);
+  } finally {
+    for (const s of up) { s.server.kill(); await s.exited; }
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 // A quit in a worktree, against real servers and real git: the question
 // carries what removing the worktree would delete, the forced request says
 // remove or keep in one of two words, and a removal leaves the branch. The
@@ -617,15 +669,13 @@ test('--worktree starts in a worktree it makes, on the branch or pull request, a
         assert.equal(git('symbolic-ref --short HEAD'), 'main', 'the working copy it was started in has not moved');
         assert.equal(typeof JSON.parse(await fs.readFile(path.join(wt, '.prcoder', 'worktree.json'), 'utf8')).made, 'string');
         assert.deepEqual((await ask(s.base, '/api/worktrees')).map((w) => [w.name, w.branch, w.here]), [['main', 'main', false], ['topic', 'topic', true]]);
-        // A queue item is something git lacks, though no status poll has
-        // worked here to report it (gh fails them all): the quit reads the
-        // file, and asks. Before, it counted the last poll's copy, found
-        // nothing, and removed the worktree with the item in it.
-        const queue = (items) => fetch(`http://${s.base}/api/queue`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }) })
-          .then((r) => assert.ok(r.ok, `queue write: ${r.status}`));
-        await queue([{ text: 'still to do' }]);
-        assert.deepEqual(await ask(s.base, '/api/quit', {}), { risk: [], worktree: { name: 'topic', path: wt, lose: ['1 queue item'], unpushed: 0 } });
-        await queue([]);
+        // What is added here goes into the repository's queue, so the quit
+        // has nothing to ask about it, and it is there once the worktree has
+        // gone. So is what an older prcoder, still running here, wrote to a
+        // queue of the worktree's own after this one started.
+        const put = await fetch(`http://${s.base}/api/queue`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: [{ text: 'still to do' }], base: [] }) });
+        assert.ok(put.ok, `queue write: ${put.status}`);
+        await fs.writeFile(path.join(wt, '.prcoder', 'queue.json'), JSON.stringify({ version: 1, items: [{ text: 'from before' }] }));
         // prcoder's own, and nothing in it git lacks: gone with the quit, unasked.
         assert.deepEqual(await ask(s.base, '/api/quit', {}), { quit: true, removed: wt });
         assert.equal((await s.exited)[0], 0);
@@ -633,6 +683,8 @@ test('--worktree starts in a worktree it makes, on the branch or pull request, a
         s.server.kill();
       }
       assert.equal(await exists(wt), false);
+      const shared = JSON.parse(await fs.readFile(path.join(main, '.git', 'prcoder', 'queue.json'), 'utf8'));
+      assert.deepEqual(shared.items.map((i) => [i.text, i.from]), [['still to do', null], ['from before', 'topic']]);
       assert.match(git('branch --list'), /topic/);
 
       // The same, with a commit on its branch that no remote has: nothing
@@ -1152,11 +1204,10 @@ test('quitting lists what is on Local, with links, and nothing when it is empty'
   const lines = queueSummary([
     { text: 'Fix the flaky test', issue: 91, issueUrl: 'https://github.com/o/r/issues/91' },
     { text: 'ticked', done: true }, { text: 'gone', deleted: true }, { text: 'plain' },
-  ]);
-  assert.equal(lines[0], 'queue    2 items on Local, in .prcoder/queue.json (and 1 completed, 1 deleted):');
+  ], '/r/.git/prcoder/queue.json');
+  assert.equal(lines[0], 'queue    2 items on Local, in /r/.git/prcoder/queue.json (and 1 completed, 1 deleted):');
   assert.deepEqual(lines.slice(1).map((l) => l.trim()),
     ['Fix the flaky test  https://github.com/o/r/issues/91', 'plain']);
-  assert.equal(queueSummary([{ text: 'one' }])[0], 'queue    1 item on Local, in .prcoder/queue.json:');
   assert.equal(queueSummary([{ text: 'one' }], '/work/q.json')[0], 'queue    1 item on Local, in /work/q.json:');
 });
 
@@ -1174,15 +1225,13 @@ test('the quit question names only what quitting costs', () => {
   assert.deepEqual(quitRisks({ tabs: 2, dirty: 1 }), ['2 browser tabs — their Claude sessions end', '1 uncommitted file']);
 });
 
-// A quit in a worktree can remove it, and git removes ignored files and
-// prcoder's own queue without a word, so the question names each kind of
-// thing that would go. Completed and deleted queue items are not counted:
-// what is on Local is what is still to do.
+// A quit in a worktree can remove it, and git removes ignored files without a
+// word, so the question names each kind of thing that would go. The queue is
+// not one: it is the repository's.
 test('the quit question in a worktree says what removing it would delete', () => {
   assert.deepEqual(worktreeLosses({}), []);
-  const queue = [{ text: 'a' }, { text: 'b' }, { text: 'done', done: true }];
-  assert.deepEqual(worktreeLosses({ changed: 1, untracked: 2, ignored: ['.env', 'node_modules/'], queue }),
-    ['1 uncommitted change', '2 untracked files', 'ignored .env, node_modules/', '2 queue items']);
+  assert.deepEqual(worktreeLosses({ changed: 1, untracked: 2, ignored: ['.env', 'node_modules/'] }),
+    ['1 uncommitted change', '2 untracked files', 'ignored .env, node_modules/']);
   assert.deepEqual(worktreeLosses({ ignored: ['.env', 'a/', 'b/', 'c/', 'd/'] }), ['ignored .env, a/, b/ and 2 more']);
   // A detached HEAD's commits that no branch has do go with it, and come first.
   assert.deepEqual(worktreeLosses({ orphaned: 2, untracked: 1 }), ['2 commits on no branch', '1 untracked file']);
@@ -1191,8 +1240,8 @@ test('the quit question in a worktree says what removing it would delete', () =>
     'quit, and [r]emove worktree topic or [k]eep it? [N]  it has nothing git lacks; its branch stays, with 1 commit that is on no remote ');
   assert.match(leaveQuestion([], { name: 'topic', lose: ['1 untracked file'], unpushed: 3 }),
     /removing it deletes 1 untracked file; its branch stays, with 3 commits that are on no remote $/);
-  assert.equal(leaveQuestion(['1 unpushed commit'], { name: 'topic', lose: ['1 untracked file', '1 queue item'] }),
-    'quit, and [r]emove worktree topic or [k]eep it? [N]  1 unpushed commit; removing it deletes 1 untracked file, 1 queue item ');
+  assert.equal(leaveQuestion(['1 unpushed commit'], { name: 'topic', lose: ['1 untracked file', 'ignored .env'] }),
+    'quit, and [r]emove worktree topic or [k]eep it? [N]  1 unpushed commit; removing it deletes 1 untracked file, ignored .env ');
   // The keys are inside the first of an 80-column line, whatever follows.
   assert.equal(leaveQuestion([], { name: 'topic', lose: [] }), 'quit, and [r]emove worktree topic or [k]eep it? [N]  it has nothing git lacks ');
 });

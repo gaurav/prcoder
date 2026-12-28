@@ -1,40 +1,43 @@
-// The queue's server side: read it, write it, and say what changed.
+// The queue's server side: read it, merge a page's changes into it, and say
+// what changed.
 //
-// The queue is yours and lives only in `.prcoder/queue.json` (store.js). This
-// file's imports are the evidence: nothing here reaches GitHub or git, and
+// The queue is yours and lives only in the repository's git directory
+// (sharedQueue in store.js), one for all its working copies. This
+// file's imports are the evidence that it goes nowhere else: nothing here reaches GitHub or git, and
 // test/queue-local.test.js checks the routes that read and write the list the
 // same way, from outside. The one route that reads the queue and then GitHub
 // -- the states on the tags, queueStates in server.js -- is deliberately not
 // here: it changes nothing in the list, and it asks nothing for a queue with
 // no reference in it.
 
-import { readStore, writeStore, replaceItems, issueUrl } from './store.js';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import { readStore, writeStore, replaceItems, issueUrl, normalise, named, pick, ownQueue, locked } from './store.js';
 import * as term from './term.js';
 
 /** Item text, cut to something a status line can hold. */
 export const quote = (t) => `'${t.length > 48 ? `${t.slice(0, 47)}…` : t}'`;
 
 /**
- * What changed in the queue, said out loud. Matched on text because that is the
- * only identity an item has -- so an edit reads as a delete and an add, which
- * is honest: nothing here can tell those apart either (see the ponytail note on
- * writeQueue).
+ * What changed in the queue, said out loud, for items that all have an id.
  *
  * Returns the lines rather than printing them, which is the only reason the
  * transitions below can be checked without a terminal.
  */
 export function queueChanges(was, now) {
-  const before = new Map(was.map((i) => [i.text, i]));
+  const before = new Map(was.map((i) => [i.id, i]));
+  const after = new Set(now.map((i) => i.id));
   const lines = [];
   for (const i of now) {
-    const p = before.get(i.text);
+    const p = before.get(i.id);
     if (!p) lines.push(`queued ${quote(i.text)}`);
-    else if (p.done !== i.done) lines.push(`${i.done ? 'ticked' : 'unticked'} ${quote(i.text)}`);
-    else if (p.deleted !== i.deleted) lines.push(`${i.deleted ? 'deleted' : 'restored'} ${quote(i.text)}`);
+    else {
+      if (p.text !== i.text) lines.push(`reworded ${quote(p.text)} as ${quote(i.text)}`);
+      if (p.done !== i.done) lines.push(`${i.done ? 'ticked' : 'unticked'} ${quote(i.text)}`);
+      if (p.deleted !== i.deleted) lines.push(`${i.deleted ? 'deleted' : 'restored'} ${quote(i.text)}`);
+    }
   }
-  for (const i of was) {
-    if (!now.some((n) => n.text === i.text)) lines.push(`dropped ${quote(i.text)}`);
-  }
+  for (const i of was) if (!after.has(i.id)) lines.push(`dropped ${quote(i.text)}`);
   return lines;
 }
 
@@ -43,36 +46,133 @@ export function queueChanges(was, now) {
  * is a separate, one-way route (moveOut in server.js), not a flag this list
  * keeps in step with anything.
  */
-export const readQueue = async (repo, nameWithOwner) =>
-  decorate((await readStore(repo)).store.items, nameWithOwner);
+export const readQueue = async (file, nameWithOwner) =>
+  decorate((await readStore(file)).store.items, nameWithOwner);
+
+const byId = (items) => new Map(items.map((i) => [i.id, i]));
+
+/** Whether the two differ in anything a person changes about an item: not its place, nor its times. */
+const changed = (a, b) => a.text !== b.text || a.done !== b.done || a.deleted !== b.deleted || a.issue !== b.issue;
 
 /**
- * ponytail: last write wins. The store is re-read on every poll so an outside
- * edit is picked up, but two tabs racing means the slower one loses what it
- * never saw. Fixing that needs item identity — text is not it, since an edit is
- * indistinguishable from a delete plus an add — so if a lost item is ever
- * actually observed, give pick() a crypto.randomUUID() and union by id.
+ * `line`, a list of ids, with those of `source` it lacks put in: each after
+ * the one it follows in `source`, one before all that the two have in common
+ * at the top, and one after them all at the bottom.
  */
-export async function writeQueue(repo, items, nameWithOwner) {
-  // The shape is the contract, and it has changed twice: the route took a bare
-  // array, then `{items, branch}`, and now `{items}` again. A client that
-  // missed a change -- an old tab, a curl copied from somewhere -- used to send
-  // something this function then indexed into, and the TypeError said nothing
-  // about what to send instead. Checked here rather than at the route, because
-  // every write goes through this function.
-  if (!Array.isArray(items)) {
-    throw new Error('the queue must be sent as {items}');
+function weave(line, source) {
+  const out = [...line];
+  const has = new Set(line);
+  const last = source.findLastIndex((id) => has.has(id));
+  source.forEach((id, n) => {
+    if (has.has(id)) return;
+    if (n > last) out.push(id);
+    else out.splice(n ? out.indexOf(source[n - 1]) + 1 : 0, 0, id);
+    has.add(id);
+  });
+  return out;
+}
+
+/**
+ * The queue after a page's change: `mine` is the list the page wants, `base`
+ * the one it changed to get there, and `theirs` the one in the file, which
+ * other tabs and other working copies' prcoders have been changing since the
+ * page last looked, up to a minute ago. What the page did is the difference
+ * between the first two, and only that is done to the third. Writing `mine`
+ * whole, as this once did, took back everything the page had not heard of --
+ * rare with one prcoder on the list, and constant with one in each worktree.
+ *
+ * Per item, by id, and per field: two changes to one item both stand unless
+ * they are to the same field, when the later write wins. An item one side
+ * removed and the other changed is kept, since a line too many can be deleted
+ * and one that has gone cannot be got back. The order is the page's when it
+ * moved something, and the file's when it did not.
+ */
+export function mergeQueue({ base, mine, theirs }) {
+  const [was, want, have] = [base, mine, theirs].map(byId);
+  const one = (id) => {
+    const [b, m, t] = [was.get(id), want.get(id), have.get(id)];
+    if (!t) return !b || changed(b, m) ? m : null;
+    if (!m) return b && !changed(b, t) ? null : t;
+    // No base is an item this page added, in a save whose answer it had not
+    // heard when it sent this one: all of it is the page's but the times.
+    if (!b) return { ...m, doneAt: m.doneAt ?? t.doneAt, deletedAt: m.deletedAt ?? t.deletedAt, from: t.from };
+    const mark = (flag, at) => (m[flag] !== b[flag] && m[flag] !== t[flag] ? { [flag]: m[flag], [at]: m[at] } : {});
+    return {
+      ...t,
+      ...(m.text !== b.text && { text: m.text }),
+      ...(m.issue !== b.issue && { issue: m.issue, repo: m.repo, kind: m.kind }),
+      ...mark('done', 'doneAt'),
+      ...mark('deleted', 'deletedAt'),
+    };
+  };
+  const [from, to, now] = [base, mine, theirs].map((l) => l.map((i) => i.id));
+  const moved = from.filter((id) => want.has(id)).join() !== to.filter((id) => was.has(id)).join();
+  return (moved ? weave(to, now) : weave(now, to)).map(one).filter(Boolean);
+}
+
+/**
+ * A page's change written: `items`, the list it wants, and `base`, the one it
+ * changed (mergeQueue). Answers the list as it now is, which is the page's
+ * next base. `branch` is what a new item is marked as added on.
+ */
+export async function writeQueue(file, { items, base } = {}, { home, branch } = {}) {
+  // The shape is the contract, and it has changed before: a bare array, then
+  // `{items, branch}`, then `{items}`. A client that missed a change -- an old
+  // tab, a curl copied from somewhere -- is told what to send. Above all one
+  // that sends no `base`: its list cannot be told from an order to delete
+  // everything it does not mention. Checked here rather than at the route,
+  // because every write from a page goes through this function.
+  if (!Array.isArray(items) || !Array.isArray(base)) {
+    throw new Error('the queue must be sent as {items, base}, where base is the list as it was before the change; if this is a tab, reload it');
   }
-  const { store, stale } = await readStore(repo);
-  for (const line of queueChanges(store.items, items)) term.verbose(line);
-  // What was stored, not what was sent: replaceItems stamps `doneAt` and
-  // `deletedAt`, and a client handed back the unstamped list sends it again on
-  // its next write, where every item done or deleted since the last poll gets
-  // stamped a second time -- all with that write's time, so the Deleted tab's
-  // most-recent-first order collapses into a tie.
-  const next = replaceItems(store, items);
-  await writeStore(repo, next, { stale, home: nameWithOwner });
-  return decorate(next.items, nameWithOwner);
+  return locked(file, async () => {
+    const { store, stale } = await readStore(file);
+    const known = new Set([...base.map((i) => i?.id), ...store.items.map((i) => i.id)]);
+    const mine = named(items.map(pick).map((i) => ({
+      ...i, id: i.id ?? randomUUID(), from: i.from ?? (known.has(i.id) ? null : branch || null),
+    })));
+    // What was stored, not what was sent: replaceItems stamps `doneAt` and
+    // `deletedAt`, and a client handed back the unstamped list sends it again on
+    // its next write, where every item done or deleted since the last poll gets
+    // stamped a second time -- all with that write's time, so the Deleted tab's
+    // most-recent-first order collapses into a tie.
+    const next = replaceItems(store, mergeQueue({ base: base.map(pick).filter((i) => i.id), mine, theirs: store.items }));
+    for (const line of queueChanges(store.items, next.items)) term.verbose(line);
+    await writeStore(file, next, { stale, home });
+    return decorate(next.items, home);
+  });
+}
+
+/**
+ * The queue the working copy at `repo` has of its own, from a prcoder older
+ * than the shared one, put on the end of `file` -- by a start there, and
+ * before its worktree is removed. Its items are marked as added on `from`, and
+ * its file is kept beside itself as `queue.json.moved`. Answers `{ added,
+ * kept }`, or null when it has none.
+ *
+ * Their ids come from the file's path and their text (named), so the same
+ * file read again adds nothing: after a crash between the write and the
+ * rename, or when an older prcoder still running there writes its list back.
+ * One that cannot be read is left alone and thrown over: its bytes may be a
+ * newer prcoder's queue, and a removal must not go ahead on it.
+ */
+export async function takeIn(repo, file, { from = null } = {}) {
+  const own = ownQueue(repo);
+  if (own === file || await fs.access(own).then(() => false, () => true)) return null;
+  return locked(file, async () => {
+    const raw = await fs.readFile(own, 'utf8').catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
+    if (raw === null) return null;   // another start took it while this one waited
+    const old = normalise(raw, own);
+    if (old.stale) throw new Error(`${own} could not be read as a queue, so it is left as it is`);
+    const { store, stale } = await readStore(file);
+    const has = byId(store.items);
+    const add = old.store.items.filter((i) => !has.has(i.id)).map((i) => ({ ...i, from: i.from ?? (from || null) }));
+    if (add.length) await writeStore(file, { ...store, items: [...store.items, ...add] }, { stale });
+    let kept = `${own}.moved`;
+    for (let n = 2; await fs.access(kept).then(() => true, () => false); n++) kept = `${own}.moved-${n}`;
+    await fs.rename(own, kept);
+    return { added: add.length, kept };
+  });
 }
 
 /**
