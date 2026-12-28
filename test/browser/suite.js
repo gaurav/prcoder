@@ -3832,6 +3832,76 @@ test('a queue change the server refuses is taken back off the screen', { skip },
   await fresh.close();
 });
 
+// A save is the whole list, and its answer is the list as that save had it. With
+// another already sent, putting it on screen took the later change off, and the
+// edit after that saved the list without it.
+async function twoItems() {
+  const fresh = await newPage({ st: { ...status, queue: [] } });
+  const queue = ['one', 'two'].map((text) => ({ text, done: false, issue: null, deleted: false }));
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue } }));
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
+  await fresh.reload();
+  await fresh.waitForSelector('#queue-body .item');
+  await fresh.waitForSelector('#pr-head .pr-title');
+  const saves = await holdRoute(fresh, '**/api/queue');
+  const sent = [];
+  fresh.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/api/queue')) sent.push(r.postDataJSON().items); });
+  const tick = (text) => fresh.locator('#queue-body .item', { hasText: text }).locator('input[type=checkbox]').click();
+  const local = () => fresh.locator('#queue-body .item .text').allTextContents();
+  return { fresh, queue, saves, sent, tick, local };
+}
+
+for (const [how, order] of [['', [0, 1]], [', nor when the answers cross', [1, 0]]]) {
+  test(`the answer to one save does not undo the change a later one carries${how}`, { skip }, async () => {
+    const { fresh, saves, sent, tick, local } = await twoItems();
+    await tick('one');
+    await until('the first save', () => saves.length === 1);
+    await tick('two');
+    await until('the second save', () => saves.length === 2);
+    for (const n of order) {
+      await saves[n](sent[n]);
+      await fresh.waitForTimeout(200);
+      assert.deepEqual(await local(), [], `after answer ${n + 1}`);
+    }
+    await fresh.close();
+  });
+}
+
+test('a save refused while a later one is out waits for that one to say what the list is', { skip }, async () => {
+  const { fresh, saves, sent, tick, local } = await twoItems();
+  await tick('one');
+  await until('the first save', () => saves.length === 1);
+  await tick('two');
+  await until('the second save', () => saves.length === 2);
+  // The second carries both ticks, so nothing on screen is untrue yet.
+  await saves[0]({ error: 'disk full' }, 500);
+  await fresh.waitForSelector('#toast.bad');
+  assert.deepEqual(await local(), []);
+  await saves[1](sent[1]);
+  await fresh.waitForTimeout(200);
+  assert.deepEqual(await local(), []);
+  await fresh.close();
+});
+
+// The two come on connections of their own, so a poll the server answered
+// before a save can be read after the save's answer has been.
+test('a poll asked for before a save was answered does not take the change back', { skip }, async () => {
+  const { fresh, queue, saves, sent, tick, local } = await twoItems();
+  const polls = await holdRoute(fresh, '**/api/status');
+  await fresh.clock.install({ time: Date.now() + 11_000 });
+  await fresh.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await until('the poll', () => polls.length === 1);
+  await tick('one');
+  await until('the save', () => saves.length === 1);
+  await saves[0](sent[0]);
+  await fresh.waitForTimeout(200);
+  // A new title, so that the poll landing can be seen.
+  await polls[0]({ ...status, queue, pr: { ...status.pr, title: 'Landed late' } });
+  await fresh.locator('#pr-head .pr-title', { hasText: 'Landed late' }).waitFor();
+  assert.deepEqual(await local(), ['two']);
+  await fresh.close();
+});
+
 // The page redraws from the last status for reasons that have nothing to do with
 // the queue: the working copies landing as you come back to the tab is one. That
 // status's queue is as old as its poll, so an item added since went off the

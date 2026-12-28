@@ -22,6 +22,14 @@ let deps = {};
 // its list is the one the change was made to, and painting it would take the
 // change back until the save's own answer put it back again.
 let saving = 0;
+// The saves in the order they were sent, by number, and the latest of them
+// that has been answered: what `confirmed` is from (save).
+let savesSent = 0;
+let lastAnswered = 0;
+// When the last of them was answered, by this page's clock. A status asked for
+// before then may have read the list before the save did, whichever of the two
+// answers got here first (setItems).
+let savedAt = 0;
 
 // What GitHub last said about the issue or pull request each item is about,
 // by refKey, for the tags on Local and Completed: open, a draft, merged,
@@ -273,7 +281,8 @@ const paintStates = () => document.querySelectorAll('#queue-list a.tag[data-issu
 
 /**
  * Replace the list, and the PR its source tabs read, from the server; null for
- * `next` is only the PR, and the list stays as it is. Skipped
+ * `next` is only the PR, and the list stays as it is, as it does for a status
+ * asked for (`read`) before the last save was answered. Skipped
  * while a save is in flight (above); while an item is being edited, because the
  * text is contentEditable and only saves on blur, so a poll landing mid-typing
  * would throw the edit away; and while a row is being dragged, because the
@@ -285,6 +294,7 @@ const paintStates = () => document.querySelectorAll('#queue-list a.tag[data-issu
  * freezing on it leaves the queue stale with nothing to unstick it.
  */
 export function setItems(next, prOnScreen = null, read = 0) {
+  if (read && read < savedAt) next = null;
   // Before anything below can return: the states are not the list, and a poll
   // held back by an edit or one that brings no news is still a minute gone.
   learnPrs([prOnScreen], read);
@@ -461,20 +471,29 @@ export async function initQueue(d) {
 /**
  * Whether the change reached the server. When it did not, the list goes back to
  * what the server last confirmed, and the toast says why.
+ *
+ * An answer is the list as its own save had it, so it is put on screen only
+ * once no other save is out: a later one carries a change this one does not,
+ * and the edit after that would save the list without it. Nor does a refusal
+ * take anything back until then, since the later save is of the whole list,
+ * the refused change included. Answers can cross on the way here, and the one
+ * to the latest save is the one that stands.
  */
 const save = async (url = '/api/queue', method = 'PUT', body = { items }) => {
-  const undo = (message) => {
-    toast(message, true);
-    items = structuredClone(confirmed);
-    render();
-    return false;
-  };
+  const n = ++savesSent;
   let data;
+  let refused = null;
   saving++;
-  try { data = await api(url, body, method); } catch (e) { return undo(e.message); } finally { saving--; }
-  settle(Array.isArray(data) ? data : items);
+  try { data = await api(url, body, method); } catch (e) { refused = e.message; } finally { saving--; }
+  savedAt = Date.now();
+  if (refused != null) toast(refused, true);
+  else if (n > lastAnswered) {
+    lastAnswered = n;
+    confirmed = Array.isArray(data) ? data : structuredClone(body.items);
+  }
+  if (!saving) settle(structuredClone(confirmed));
   render();
-  return true;
+  return refused == null;
 };
 
 // `PRs` and `Issues`, the repository's, then `PR #N`, the one on screen: the
