@@ -3943,6 +3943,30 @@ test('an item added on another branch says which, on every tab, and follows a ch
   await fresh.close();
 });
 
+// The rows are drawn before the first status, which takes gh seconds and may
+// never come: until it does the branch is not known, which is not the same as
+// being on none.
+test('an item is not said to be from another branch before the page knows which one it is on', { skip }, async () => {
+  const queue = ['topic', 'other'].map((from) => ({ id: from, text: `on ${from}`, from, done: false, issue: null, deleted: false }));
+  let reply = { status: 500, json: { error: 'no network' } };
+  const fresh = await newPage();
+  await fresh.route('**/api/status', (r) => r.fulfill(reply));
+  await fresh.route('**/api/queue', (r) => r.fulfill({ json: queue }));
+  const failed = fresh.waitForResponse('**/api/status');
+  await fresh.reload();
+  await failed;
+  await fresh.waitForSelector('#queue-body .item');
+  const tags = () => fresh.$$eval('#queue-body .item .tag.from', (ts) => ts.map((t) => t.textContent));
+  await fresh.waitForTimeout(200);
+  assert.deepEqual(await tags(), []);
+  for (const [branch, want] of [['topic', ['other']], [null, ['topic', 'other']]]) {
+    reply = { json: { ...status, branch, queue } };
+    await fresh.locator('#pr-refresh').click();
+    await until(`the tags on ${branch}`, async () => JSON.stringify(await tags()) === JSON.stringify(want));
+  }
+  await fresh.close();
+});
+
 for (const [how, order] of [['', [0, 1]], [', nor when the answers cross', [1, 0]]]) {
   test(`the answer to one save does not undo the change a later one carries${how}`, { skip }, async () => {
     const { fresh, saves, sent, tick, local } = await twoItems();

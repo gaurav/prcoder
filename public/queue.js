@@ -374,9 +374,10 @@ let pr = null;
 const guard = () => deps.blocked?.() ?? false;
 let drawnGuard = false;
 // The branch checked out, which decides the rows that say they were added on
-// another (row), as it was when they were drawn.
-const branch = () => deps.branch?.() ?? null;
-let drawnBranch = null;
+// another (row), as it was when they were drawn: null on a detached HEAD, and
+// undefined until a status has said, when no row can say it.
+const branch = () => deps.branch?.();
+let drawnBranch;
 let listing = null;
 let mentions = null;
 let listed = new Map();
@@ -2144,7 +2145,7 @@ function row(item, above, below) {
     text,
     // One added on another branch says so: the queue is every worktree's, and
     // ▶ hands the item to the agent on this one.
-    item.from && item.from !== drawnBranch
+    item.from && drawnBranch !== undefined && item.from !== drawnBranch
       ? h('span', { className: 'tag from', title: `added on the branch ${item.from}` }, item.from) : null,
     go,
     actions(

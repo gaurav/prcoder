@@ -1705,7 +1705,7 @@ loadWorktrees('page load');
 // way to ask, the PR pane's own.
 await initQueue({
   sendToClaude, onTask: toggleTask, home: () => last?.nameWithOwner,
-  onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0, branch: () => last?.branch,
+  onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0, branch: () => (last ? last.branch ?? null : undefined),
   defaultBranch: () => last?.defaultBranch, below: () => [...below.values()], onBelow: loadBelow,
   onMoved: () => milestonesMoved('moved in the queue'),
 });

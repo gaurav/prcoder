@@ -95,7 +95,8 @@ once when they next save.
 An item remembers the branch that was checked out where it was added, and its row says so in every
 working copy that is on another one. That is all the branch does: nothing is hidden by it. ▶ hands
 an item to the coding agent of the prcoder you press it in, so look at that tag before pressing it
-on an item from elsewhere.
+on an item from elsewhere. The tags come with the pull request pane's first answer, since the page
+learns its own branch from that: while GitHub cannot be reached after a reload, no row has one.
 
 Two prcoders can change the list at the same moment, or from lists a minute apart. Each change is
 merged into the list as it then is, item by item, so neither undoes the other's
