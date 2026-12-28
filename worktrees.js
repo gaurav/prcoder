@@ -267,10 +267,16 @@ export async function cleanup({ root = worktreesRoot(), input = process.stdin, o
       say(`${w.path} has changed since it was listed`);
       return false;
     }
+    // A queue an older prcoder kept there would go with it. When it cannot be
+    // moved, the command that removes the worktree all the same is not said.
     try {
-      // A queue an older prcoder kept there would go with it.
       const took = await takeIn(w.path, sharedQueue(w.common), { from: w.branch });
       if (took?.added) say(`moved ${took.added} queue item${took.added > 1 ? 's' : ''} from ${w.path} to its repository's queue`);
+    } catch (e) {
+      say(`not removed: ${w.path} has a queue of its own that could not be moved to its repository's, and removing it would delete that\n  ${e.message}`);
+      return true;
+    }
+    try {
       await removeWorktree(w.common, w.path, { force: now.force });
       say(`removed ${w.path}${w.branch ? `; its branch, ${w.branch}, is kept` : ''}`);
     } catch (e) {

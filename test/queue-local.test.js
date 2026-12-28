@@ -199,7 +199,7 @@ test('a request that joins a read already under way is told how long before it t
   });
 });
 
-// Last in the file, with the one after it: they give the server its repository's name, for good.
+// Last in the file, with the two after it: they give the server its repository's name, for good.
 test('the PRs listing says how long before the request it was read, and a fresh one 0', { skip }, async () => {
   const pulls = (fresh) => fetch(`${base}/api/pulls`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fresh }),
@@ -223,5 +223,28 @@ test('the open pull requests are answered with the repository they are in, so th
     await fs.writeFile(path.join(d, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     const r = await fetch(`${base}/api/prs`);
     assert.deepEqual([r.status, await r.json()], [200, { repo: 'o/r', prs: [] }]);
+  });
+});
+
+// Every worktree shows the one list, so two pages can both have an item one of
+// them has just filed. The stub gh fails, and would leave a line in the log.
+test('an item removed or changed elsewhere since the page read it is not filed', { skip }, async () => {
+  const [, read] = await queue([{ text: 'filed elsewhere' }, { text: 'reworded elsewhere' }, { text: 'same' }]);
+  await withGh(() => `case "$1" in\nrepo) echo '{"nameWithOwner":"o/r","defaultBranchRef":{"name":"main"}}';;\n*) echo x >> "$(dirname "$0")/filed"; echo https://github.com/o/r/issues/5;;\nesac`, async (d) => {
+    await fs.writeFile(path.join(d, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const [, now] = await queue([{ ...read[1], text: 'new words' }, read[2]]);
+    const file = (index) => fetch(`${base}/api/queue/to-issue`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: read, base: read, index }),
+    }).then(async (r) => [r.status, await r.json()]);
+    for (const [index, why] of [[0, /already been moved or removed/], [1, /has been changed/]]) {
+      const [status, answer] = await file(index);
+      assert.equal(status, 500);
+      assert.match(answer.error, why);
+    }
+    await assert.rejects(fs.access(path.join(d, 'filed')), 'nothing was filed');
+    assert.deepEqual((await queue())[1], now);
+    const [status, left] = await file(2);
+    assert.equal(status, 200, JSON.stringify(left));
+    assert.deepEqual(left.map((i) => i.text), ['new words']);
   });
 });

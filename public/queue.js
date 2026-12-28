@@ -2094,11 +2094,11 @@ function row(item, above, below) {
     const past = { ArrowUp: above, ArrowDown: below }[e.key];
     if (!past) return;
     e.preventDefault();
-    const at = [...document.querySelectorAll('#queue-body .item .grip')].indexOf(grip);
     // reorder() drops in front of its target, so going down targets the row after.
     reorder(items, idx, items.indexOf(past) + (e.key === 'ArrowDown' ? 1 : 0));
-    // save() repaints every row, so focus goes to the grip now in the new place.
-    if (await save()) document.querySelectorAll('#queue-body .item .grip')[at + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    // save() repaints every row, and the list it answers with can have others'
+    // rows in it, so the focus goes to this item's grip wherever it is now.
+    if (await save()) [...document.querySelectorAll('#queue-body .item')].find((li) => li.dataset.id === item.id)?.querySelector('.grip')?.focus();
   };
 
   // Named by the item, as the grip is. Its text can be edited in place, but an
@@ -2137,7 +2137,7 @@ function row(item, above, below) {
   // The tag before the text, as every source row and the PR pane's Closes list
   // draw it: after a text that takes the row's width it sat at the far right,
   // beside the buttons, away from the words it labels.
-  const li = h('li', { className: 'item', draggable: ordered },
+  const li = h('li', { className: 'item', draggable: ordered, dataset: { id: item.id } },
     ordered ? grip : null,
     box,
     item.issue ? refTag(item) : null,
@@ -2194,14 +2194,16 @@ function row(item, above, below) {
   // gives up being draggable for exactly as long as the pointer is on its text,
   // and the grip above is the handle that always drags.
   li.addEventListener('pointerdown', (e) => { li.draggable = ordered && !text.contains(e.target); });
-  li.addEventListener('dragstart', (e) => { e.dataTransfer.setData(ROW, idx); li.classList.add('dragging'); });
+  // By id: an answer to a save can put another list on screen mid-drag.
+  li.addEventListener('dragstart', (e) => { e.dataTransfer.setData(ROW, item.id); li.classList.add('dragging'); });
   li.addEventListener('dragend', () => li.classList.remove('dragging'));
   li.addEventListener('dragover', (e) => e.preventDefault());
   li.addEventListener('drop', (e) => {
     e.preventDefault();
     if (!e.dataTransfer.types.includes(ROW)) return;
-    const from = Number(e.dataTransfer.getData(ROW));
-    if (from === idx) return;
+    const id = e.dataTransfer.getData(ROW);
+    const from = items.findIndex((i) => i.id === id);
+    if (from === -1 || from === idx) return;
     reorder(items, from, idx);
     save();
   });

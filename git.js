@@ -151,6 +151,9 @@ const gitDirs = async (cwd) => (await text(['rev-parse', '--path-format=absolute
  */
 export const commonDir = async (cwd) => path.resolve(cwd, await text(['rev-parse', '--git-common-dir'], cwd));
 
+/** The file that says what the working copy `cwd` is in has checked out. */
+export const headPath = async (cwd) => path.resolve(cwd, await text(['rev-parse', '--git-path', 'HEAD'], cwd));
+
 /**
  * `{ path, main, bare, common }` when `cwd` is in a linked worktree -- one made by
  * `git worktree add` -- and null in a repository's main working copy. `path`

@@ -70,7 +70,11 @@ two items can share it. Changes to different items, or to different parts of one
 two change the same part of one item, the later wins. When one removes an item the other changed,
 it stays, since a line too many can be deleted and one that has gone cannot be got back. A
 `PUT` with no `base` is refused, because it cannot be told from an order to delete everything it
-leaves out. A lock file beside the queue keeps two prcoders from merging at once (`locked` in
+leaves out. A file that cannot be read stops every
+save, and says so, rather than reading as empty: to a merge, an empty list is one from which
+everything was removed. Filing an item as an issue is the one act a merge cannot take back, so ◎ is
+refused on an item that has been moved, removed or changed elsewhere since the page last heard
+(`whyNotFile`). A lock file beside the queue keeps two prcoders from merging at once (`locked` in
 [`store.js`](../store.js)).
 
 **The state on a tag is read, not kept.** A Local or Completed item about an issue or a pull

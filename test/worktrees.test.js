@@ -160,10 +160,11 @@ test('cleanup moves an old queue out of a worktree before removing it, or leaves
     assert.match(d.text, new RegExp(`moved 2 queue items from ${at.clean} to its repository's queue$`, 'm'));
     assert.match(d.text, new RegExp(`removed ${at.clean};`));
     assert.equal(await exists(at.clean), false);
-    assert.deepEqual((await readStore(sharedQueue(path.join(main, '.git')))).store.items.map((i) => [i.text, i.done, i.from]),
+    assert.deepEqual((await readStore(sharedQueue(path.join(main, '.git')))).items.map((i) => [i.text, i.done, i.from]),
       [['still to do', false, 'clean'], ['done', true, 'clean']]);
-    assert.match(d.text, new RegExp(`not removed: ${own(at.busy)} could not be read as a queue`, 'm'));
+    assert.match(d.text, new RegExp(`not removed: ${at.busy} has a queue of its own that could not be moved.*\\n  ${own(at.busy)} could not be read as a queue`, 'm'));
     assert.equal(await fs.readFile(own(at.busy), 'utf8'), '{ not json');
+    assert.doesNotMatch(d.text, new RegExp(`--force ${at.busy}`), 'the command that would delete it is not offered');
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

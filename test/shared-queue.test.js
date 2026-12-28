@@ -119,6 +119,34 @@ test('items written by hand without an id read with the same one each time', asy
   assert.deepEqual(ticked.map((i) => i.done), [false, true, false, false, false]);
 });
 
+// Read as empty, a file that cannot be read is one from which everything was
+// removed elsewhere, and the merge would write back only what this page changed.
+test('a queue that cannot be read is not written over, by a save or an old queue coming in', { skip: process.platform === 'win32' && 'chmod' }, async () => {
+  const base = await writeQueue(file, { items: [{ text: 'one' }, { text: 'two' }], base: [] });
+  const wt = path.join(dir, 'wt');
+  await oldQueue(wt, [{ text: 'old' }]);
+  const good = await fs.readFile(file, 'utf8');
+  const newer = good.replace('"version": 1', '"version": 99');
+  assert.notEqual(newer, good);
+  for (const [bytes, mode] of [[good.replace(/}\s*]/, '},]'), 0o644], [newer, 0o644], [good, 0o000]]) {
+    await fs.writeFile(file, bytes);
+    await fs.chmod(file, mode);
+    await assert.rejects(readQueue(file), /queue\.json/);
+    await assert.rejects(writeQueue(file, { items: [{ ...base[0], done: true }, base[1]], base }), /queue\.json/);
+    await assert.rejects(takeIn(wt, file), /queue\.json/);
+    await fs.chmod(file, 0o644);
+    assert.equal(await fs.readFile(file, 'utf8'), bytes);
+  }
+  assert.deepEqual(await fs.readdir(path.dirname(file)), ['queue.json']);
+  assert.ok(await fs.readFile(own(wt), 'utf8'), 'the old queue is still where it was');
+});
+
+test('a lock that cannot be read is an error, not a wait for ever', { skip: process.platform === 'win32' && 'chmod', timeout: 5000 }, async () => {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(`${file}.lock`, 'x', { mode: 0o000 });
+  await assert.rejects(locked(file, async () => 'ran'), { code: 'EACCES' });
+});
+
 test('writers in several processes lose none of each other\'s items', async () => {
   const code = `
     import { writeQueue } from ${JSON.stringify(new URL('../queue.js', import.meta.url).href)};

@@ -12,10 +12,10 @@ import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
 import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, refStates, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
-import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, commonDir, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
+import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, commonDir, headPath, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
 import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, sharedQueue, ownQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
-import { readQueue, writeQueue, takeIn, quote } from './queue.js';
+import { readQueue, writeQueue, whyNotFile, takeIn, quote } from './queue.js';
 import { readHistory } from './history.js';
 import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
@@ -48,6 +48,9 @@ let linked = null;
 // queue by default.
 let queueAt = ownQueue(repo);
 let movedQueue = false;
+// This working copy's HEAD, for the branch a new item is marked with
+// (branchNow). Set with the queue's file, by main.
+let headFile = null;
 // The agent's argv, from the command line -- see cli.js. Parsed in main, not
 // here: a test importing this module must not parse the runner's argv, and the
 // spawn needs `agentArgs` to be an array either way.
@@ -180,12 +183,25 @@ function decorateFiles(p) {
 }
 
 /**
+ * The branch checked out now, or null: read from HEAD itself, since a queue
+ * write runs no git (test/queue-local.test.js), and the last poll's answer is
+ * stale after a checkout in the terminal and missing altogether while gh is
+ * failing. A repository on reftables keeps a placeholder there, so for that
+ * one the poll's answer has to do.
+ */
+async function branchNow() {
+  const head = headFile && await fs.readFile(headFile, 'utf8').catch(() => null);
+  const branch = head ? /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1] ?? null : undefined;
+  return branch === undefined || branch === '.invalid' ? last?.branch ?? null : branch;
+}
+
+/**
  * Every queue write, and the copy of the queue askToQuit lists kept up with it.
  * That copy is otherwise the last poll's, so an item filed as an issue a moment
  * before `q` was still listed as on Local.
  */
 async function saveQueue(items, base) {
-  const saved = await writeQueue(queueAt, { items, base }, { home: info?.nameWithOwner, branch: last?.branch });
+  const saved = await writeQueue(queueAt, { items, base }, { home: info?.nameWithOwner, branch: await branchNow() });
   if (last) last.queue = saved;
   return saved;
 }
@@ -200,11 +216,18 @@ async function saveQueue(items, base) {
 async function moveOut(items, base, indices, send) {
   const moving = indices.map((n) => items[n]).filter(Boolean);
   if (!moving.length) throw new Error('nothing to move');
+  for (const i of moving) {
+    const why = await whyNotFile(queueAt, i, base);
+    if (why) throw new Error(`not moved: ${why}`);
+  }
   // `send` answers where the items went, for the one error that has to say so:
   // "failed" without a URL is what makes someone file the same issue again.
   const where = await send(moving);
   try {
-    return await saveQueue(items.filter((i) => !moving.includes(i)), base);
+    const left = await saveQueue(items.filter((i) => !moving.includes(i)), base);
+    // Changed elsewhere while it was being written there, so the merge kept it.
+    if (left.some((i) => moving.some((m) => m.id === i.id))) throw new Error('it was changed meanwhile, in another tab or worktree');
+    return left;
   } catch (e) {
     throw new Error(`moved to ${where}, but the queue still lists ${moving.length === 1 ? 'it' : 'them'}: ${e.message}`);
   }
@@ -331,7 +354,7 @@ async function status({ full = false, search = false } = {}) {
     ...facts,
     branchPrs: found.map(forPage),
     pr,
-    queue: await readQueue(queueAt, info?.nameWithOwner),
+    queue: await pollQueue(),
   };
   checkedAt = Date.now();
   repaint();
@@ -340,6 +363,24 @@ async function status({ full = false, search = false } = {}) {
   // as a number rather than as a slower poll.
   term.debug(`poll: ${runCount() - calls} subprocess calls`);
   return last;
+}
+
+/**
+ * The queue for a poll, or null while its file cannot be read: the page then
+ * keeps the list it has, and the rest of the poll is still worth having. Said
+ * in the terminal once, not every minute.
+ */
+let queueTrouble = null;
+async function pollQueue() {
+  try {
+    const queue = await readQueue(queueAt, info?.nameWithOwner);
+    queueTrouble = null;
+    return queue;
+  } catch (e) {
+    if (e.message !== queueTrouble) console.error(`queue: ${e.message}`);
+    queueTrouble = e.message;
+    return null;
+  }
 }
 
 /** The block, from whatever status() last worked out. Safe before the first poll. */
@@ -1841,7 +1882,13 @@ async function removeHere({ path: where, force }) {
   dropRunning(top);
   try {
     process.chdir(linked.common);
-    await takeIn(top, sharedQueue(linked.common), { from: branch });
+    try {
+      await takeIn(top, sharedQueue(linked.common), { from: branch });
+    } catch (e) {
+      // Not with the command below, which would delete the queue this is about.
+      console.error(`worktree not removed: it has a queue of its own that could not be moved to the repository's, and removing it would delete that\n  ${e.message}\nit is still at ${where}`);
+      return;
+    }
     await removeWorktree(linked.common, where, { force });
     console.log(`removed the worktree ${where}${branch ? `; its branch, ${branch}, is kept` : ''}`);
   } catch (e) {
@@ -2056,6 +2103,7 @@ if (import.meta.main) {
     }
   }
   if (!movedQueue) await settleQueue();
+  headFile = await headPath(repo).catch((e) => (term.debug(`HEAD not found: ${e.message}`), null));
   // Starting, as far as a start in this working copy from now on can see:
   // its agent will be on whatever is checked out, so a checkout is refused.
   await writeRunning(top, null).catch((e) => term.debug(`running record not written: ${e.message}`));

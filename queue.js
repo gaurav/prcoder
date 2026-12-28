@@ -47,9 +47,24 @@ export function queueChanges(was, now) {
  * keeps in step with anything.
  */
 export const readQueue = async (file, nameWithOwner) =>
-  decorate((await readStore(file)).store.items, nameWithOwner);
+  decorate((await readStore(file)).items, nameWithOwner);
 
 const byId = (items) => new Map(items.map((i) => [i.id, i]));
+
+/**
+ * Why `item`, on a page's list, is not to be filed as an issue, or null: its
+ * place in the queue is gone, or it is worded or ticked otherwise there than
+ * in `base`, the list the page last had. Every worktree shows the one list and
+ * hears of a change up to a minute late, so two pages can both offer to file
+ * an item, and filing it is the one thing done to one that merging cannot
+ * take back.
+ */
+export async function whyNotFile(file, item, base) {
+  const now = byId((await readStore(file)).items).get(item?.id);
+  const then = Array.isArray(base) ? base.find((i) => i?.id === item?.id) : null;
+  if (!now) return 'it has already been moved or removed, in another tab or worktree';
+  return then && changed(pick(then), now) ? 'it has been changed since, in another tab or worktree' : null;
+}
 
 /** Whether the two differ in anything a person changes about an item: not its place, nor its times. */
 const changed = (a, b) => a.text !== b.text || a.done !== b.done || a.deleted !== b.deleted || a.issue !== b.issue;
@@ -126,7 +141,7 @@ export async function writeQueue(file, { items, base } = {}, { home, branch } = 
     throw new Error('the queue must be sent as {items, base}, where base is the list as it was before the change; if this is a tab, reload it');
   }
   return locked(file, async () => {
-    const { store, stale } = await readStore(file);
+    const store = await readStore(file);
     const known = new Set([...base.map((i) => i?.id), ...store.items.map((i) => i.id)]);
     const mine = named(items.map(pick).map((i) => ({
       ...i, id: i.id ?? randomUUID(), from: i.from ?? (known.has(i.id) ? null : branch || null),
@@ -138,7 +153,7 @@ export async function writeQueue(file, { items, base } = {}, { home, branch } = 
     // most-recent-first order collapses into a tie.
     const next = replaceItems(store, mergeQueue({ base: base.map(pick).filter((i) => i.id), mine, theirs: store.items }));
     for (const line of queueChanges(store.items, next.items)) term.verbose(line);
-    await writeStore(file, next, { stale, home });
+    await writeStore(file, next, { home });
     return decorate(next.items, home);
   });
 }
@@ -164,10 +179,10 @@ export async function takeIn(repo, file, { from = null } = {}) {
     if (raw === null) return null;   // another start took it while this one waited
     const old = normalise(raw, own);
     if (old.stale) throw new Error(`${own} could not be read as a queue, so it is left as it is`);
-    const { store, stale } = await readStore(file);
+    const store = await readStore(file);
     const has = byId(store.items);
     const add = old.store.items.filter((i) => !has.has(i.id)).map((i) => ({ ...i, from: i.from ?? (from || null) }));
-    if (add.length) await writeStore(file, { ...store, items: [...store.items, ...add] }, { stale });
+    if (add.length) await writeStore(file, { ...store, items: [...store.items, ...add] });
     let kept = `${own}.moved`;
     for (let n = 2; await fs.access(kept).then(() => true, () => false); n++) kept = `${own}.moved-${n}`;
     await fs.rename(own, kept);

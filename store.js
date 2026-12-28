@@ -164,14 +164,10 @@ export function named(items, salt = '') {
 }
 
 /**
- * What we can make of whatever was on disk. Anything unreadable — an unknown
- * version, a truncated write, a stray character — reads as empty rather than
- * throwing, and `stale` tells the caller the bytes are worth keeping: the first
- * write moves them aside instead of overwriting them.
- *
- * Reading is not the moment to touch the user's disk. Opening the app should
- * not rename their files; the rename waits for a write that was going to
- * replace those bytes anyway. `salt` is named()'s.
+ * What we can make of whatever was on disk. `stale` is bytes that are no queue
+ * this prcoder knows — a newer version's, a truncated write, a stray character
+ * — and are worth keeping, so a caller stops there (readStore, takeIn). `salt`
+ * is named()'s.
  */
 export function normalise(raw, salt = '') {
   if (raw === '') return { store: EMPTY, stale: false };
@@ -192,10 +188,24 @@ export function normalise(raw, salt = '') {
   };
 }
 
-/** The store, plus whether the bytes behind it need moving aside on write. */
+/**
+ * The queue in `file`; one that is not there is empty. One that is there and
+ * cannot be read -- a slip in an edit by hand, a newer prcoder's, no
+ * permission -- throws. It must not read as empty: a write merges a page's
+ * change into what is read (mergeQueue in queue.js), where empty means that
+ * everything was removed elsewhere, and all but the change would be dropped.
+ * Nor is it moved aside for a new one, which every worktree's prcoder would
+ * then go on from with the real list out of sight. Whoever broke it can mend
+ * it, and the pages keep the list they have until then.
+ */
 export async function readStore(file) {
-  const raw = await fs.readFile(file, 'utf8').catch(() => '');
-  return normalise(raw);
+  const raw = await fs.readFile(file, 'utf8').catch((e) => {
+    if (e.code === 'ENOENT') return '';
+    throw new Error(`the queue in ${file} cannot be read: ${e.message}`);
+  });
+  const { store, stale } = normalise(raw);
+  if (stale) throw new Error(`${file} is not a queue this prcoder can read, so it is left as it is: mend it, or move it away to start an empty one`);
+  return store;
 }
 
 /**
@@ -210,8 +220,7 @@ export async function readStore(file) {
  *
  * `home` is this repo's `owner/name`, for the links toDisk writes.
  */
-export async function writeStore(file, store, { stale = false, home } = {}) {
-  if (stale) await fs.rename(file, `${file}.bak`).catch(() => {});
+export async function writeStore(file, store, { home } = {}) {
   await writeJson(null, file, { ...store, items: store.items.map((i) => toDisk(i, home)), version: VERSION });
 }
 
@@ -241,8 +250,14 @@ export async function locked(file, fn) {
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
     }
-    const [held, at] = await Promise.all([fs.readFile(lock, 'utf8'), fs.stat(lock)]).catch(() => [null, null]);
-    if (held === null) continue;   // let go between the two
+    let held;
+    let at;
+    try {
+      [held, at] = await Promise.all([fs.readFile(lock, 'utf8'), fs.stat(lock)]);
+    } catch (e) {
+      if (e.code === 'ENOENT') continue;   // let go between the two
+      throw e;
+    }
     const pid = Number.parseInt(held, 10);
     if (Date.now() - at.mtimeMs > LOCK_STALE || (pid > 0 && !alive(pid))) {
       await fs.rm(lock, { force: true });

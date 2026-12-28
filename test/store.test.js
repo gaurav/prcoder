@@ -121,27 +121,7 @@ test('an item from the description mirror stays in the queue, without the mirror
 // where the file was truncated to nothing.
 test('an absent store is empty rather than an error', async () => {
   const dir = await repo();
-  const { store, stale } = await readStore(queueOf(dir));
-  assert.deepEqual(store.items, []);
-  assert.equal(stale, false);
-});
-
-// The bytes are kept, not overwritten -- but reading is not the moment to touch
-// anyone's disk, so the rename waits for a write that was replacing them anyway.
-test('an unreadable store reads empty and is moved aside on the next write', async () => {
-  const dir = await repo();
-  const file = queueOf(dir);
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, '{ this is not json');
-
-  const { store, stale } = await readStore(queueOf(dir));
-  assert.deepEqual(store.items, []);
-  assert.equal(stale, true);
-  assert.equal(await fs.readFile(file, 'utf8'), '{ this is not json');   // untouched by the read
-
-  await writeStore(queueOf(dir), replaceItems(store, [item()]), { stale });
-  assert.equal(await fs.readFile(`${file}.bak`, 'utf8'), '{ this is not json');
-  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).items.length, 1);
+  assert.deepEqual((await readStore(queueOf(dir))).items, []);
 });
 
 // A newer prcoder's file. Guessing at a shape we do not know is how you write
@@ -164,10 +144,10 @@ test('a write replaces the whole list and nothing survives it', async () => {
   const dir = await repo();
   await writeStore(queueOf(dir), { version: 1, items: [item({ text: 'first' }), item({ text: 'second' })] });
 
-  const { store } = await readStore(queueOf(dir));
+  const store = await readStore(queueOf(dir));
   await writeStore(queueOf(dir), replaceItems(store, [item({ text: 'only' })]));
 
-  const { store: after } = await readStore(queueOf(dir));
+  const after = await readStore(queueOf(dir));
   assert.deepEqual(after.items, named([item({ text: 'only' })]));
 });
 

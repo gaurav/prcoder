@@ -1480,7 +1480,8 @@ function paint(status) {
   learnPrs(status.branchPrs, status.askedAt);
   // Not the list again on a repaint: it is as old as its poll, and the queue
   // pane's own copy has every change saved since.
-  if (status.queue) setItems(again ? null : status.queue, status.pr, status.askedAt);
+  // None at all while the server cannot read its file, and the list stays.
+  setItems(again ? null : status.queue ?? null, status.pr, status.askedAt);
   // The issues, once, a few seconds on, for the Issues tab's count: after the
   // first status and not in loadStatus's catch, since a failed first poll has
   // given the server no pull request to look the mentions up for.

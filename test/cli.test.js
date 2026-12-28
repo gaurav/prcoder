@@ -684,7 +684,7 @@ test('--worktree starts in a worktree it makes, on the branch or pull request, a
       }
       assert.equal(await exists(wt), false);
       const shared = JSON.parse(await fs.readFile(path.join(main, '.git', 'prcoder', 'queue.json'), 'utf8'));
-      assert.deepEqual(shared.items.map((i) => [i.text, i.from]), [['still to do', null], ['from before', 'topic']]);
+      assert.deepEqual(shared.items.map((i) => [i.text, i.from]), [['still to do', 'topic'], ['from before', 'topic']]);
       assert.match(git('branch --list'), /topic/);
 
       // The same, with a commit on its branch that no remote has: nothing

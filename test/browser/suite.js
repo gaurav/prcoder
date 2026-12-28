@@ -3880,6 +3880,44 @@ test('a save says what list it changed: the last one sent, while its answer is s
   await fresh.close();
 });
 
+// The server answers a poll with no list while it cannot read its file, and
+// an empty one drawn for that would look like a queue somebody had cleared.
+test('a poll that could not read the queue leaves the list as it is', { skip }, async () => {
+  const { fresh, queue, local } = await twoItems();
+  await fresh.route('**/api/status', (r) => r.fulfill({ json: { ...status, queue: null, pr: { ...status.pr, title: 'No list' } } }));
+  await fresh.locator('#pr-refresh').click();
+  await fresh.locator('#pr-head .pr-title', { hasText: 'No list' }).waitFor();
+  assert.deepEqual(await local(), queue.map((i) => i.text));
+  await fresh.close();
+});
+
+// The answer to a save can hold rows another worktree added, so a row is found
+// again by what it is and not by where it was.
+test('a row moved by its grip keeps the focus when the answer has other rows in it, and a drag moves the row it began on', { skip }, async () => {
+  const { fresh, queue, saves, sent } = await twoItems();
+  const x = { id: 'x', text: 'from elsewhere', done: false, issue: null, deleted: false };
+  await fresh.locator('#queue-body .item', { hasText: 'one' }).locator('.grip').focus();
+  await fresh.keyboard.press('ArrowDown');
+  await until('the save', () => saves.length === 1);
+  assert.deepEqual(sent[0].map((i) => i.id), ['two', 'one']);
+  await saves[0]([x, queue[1], queue[0]]);
+  await fresh.locator('#queue-body .item .text', { hasText: 'from elsewhere' }).waitFor();
+  await until('the focus', () => fresh.evaluate(() => document.activeElement?.closest('.item')?.querySelector('.text').textContent === 'one'));
+  // A drag begun on `two`, with a save's answer landing before the drop.
+  const data = await fresh.evaluateHandle(() => new DataTransfer());
+  const fire = (text, type) => fresh.locator('#queue-body .item', { hasText: text }).evaluate((li, [t, dt]) => li.dispatchEvent(new DragEvent(t, { dataTransfer: dt, bubbles: true, cancelable: true })), [type, data]);
+  await fresh.locator('#queue-body .item', { hasText: 'one' }).locator('input[type=checkbox]').click();
+  await until('the tick', () => saves.length === 2);
+  await fire('two', 'dragstart');
+  await saves[1]([{ ...queue[0], done: true, doneAt: 5 }, x, queue[1]]);
+  await until('the answer drawn', async () => (await fresh.locator('#queue-body .item .text').allTextContents()).join() === 'from elsewhere,two');
+  await fire('from elsewhere', 'drop');
+  await until('the move', () => saves.length === 3);
+  // `two` was second when the drag began, where `from elsewhere` is now.
+  assert.deepEqual(sent[2].map((i) => i.id), ['one', 'two', 'x']);
+  await fresh.close();
+});
+
 // The queue is every worktree's, so a row says where it was added when that is
 // not the branch checked out, and hides nothing (#48).
 test('an item added on another branch says which, on every tab, and follows a checkout', { skip }, async () => {
