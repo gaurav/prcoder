@@ -51,13 +51,15 @@ Most states come from reads the page makes anyway (the PRs and Issues listings, 
 list, the PR on the PR pane and the branch's own); the server is asked only about tags on screen, never again about one merged or closed, and
 about an open one every ten minutes, at most four gh calls a read (`dueKeys` in
 [`public/items.js`](../public/items.js), `refStates` in [`github.js`](../github.js)). If that ever
-costs too much, the read goes and the tags keep only what those listings say. The feature is held
-to the rest of this section too: the answer
+costs too much, the read goes and the tags keep only what those listings say;
+[#261](https://github.com/gaurav/prcoder/issues/261) has how to tell, and what to try first. The
+feature is held to the rest of this section too: the answer
 lives in the page and is never written to the queue file, no item is ticked, moved or reordered by
 it, and a queue with no reference in it asks nothing. Ticking a merged pull request's item for you
 was the alternative, and was turned down: a merge is not always the end of the work, and an item
 that vanished on its own is one nobody decided was done. The colour says it and leaves the tick
-where it was.
+where it was. Whether prcoder should offer the move, or make one you can undo, is
+[#262](https://github.com/gaurav/prcoder/issues/262)'s question.
 
 **What else reaches GitHub, and only on a click or a drag:** ◎ files an item as a new issue, a file's checkbox
 marks it viewed, creating a pull request pushes the branch and opens GitHub's compare page, the
