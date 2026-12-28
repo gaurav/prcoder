@@ -538,9 +538,8 @@ test('prcoders in two working copies of a repository share one queue', async () 
     const all = await read(b);
     assert.deepEqual(all.map((i) => [i.text, i.from]), [['main one', null], ['both', null], ['both', 'topic'], ['wt one', 'topic']]);
     assert.deepEqual(await read(a), all);
-    for (const where of [main, wt]) {
-      assert.deepEqual((await fs.readdir(path.join(where, '.prcoder'))).filter((f) => f.startsWith('queue')), ['queue.json.moved']);
-    }
+    for (const where of [main, wt]) assert.deepEqual((await fs.readdir(path.join(where, '.prcoder'))).filter((f) => f.startsWith('queue')), []);
+    assert.deepEqual((await fs.readdir(path.join(main, '.git', 'prcoder'))).sort(), ['moved-main.json', 'moved-wt.json', 'queue.json']);
     // Each page changes the list as it last saw it, neither having heard of the other.
     await put(a, [{ ...all[0], done: true }, ...all.slice(1)], all);
     const after = await put(b, [...all.slice(1), all[0], { text: 'new' }], all);
@@ -548,6 +547,15 @@ test('prcoders in two working copies of a repository share one queue', async () 
     assert.deepEqual(await read(a), after);
     // Git has nothing to say about any of it.
     assert.equal(git('status --porcelain'), '');
+    // A git directory that cannot be written stops the queue and nothing else.
+    const shut = path.join(dir, 'shut');
+    execSync('git init -q shut', { cwd: dir, env: gitless() });
+    if (process.platform !== 'win32') {
+      await fs.chmod(path.join(shut, '.git'), 0o555);
+      const s = await start(shut);
+      assert.match((await put(s, [{ text: 'a' }], [])).error, /is not there/);
+      await fs.chmod(path.join(shut, '.git'), 0o755);
+    }
     const apart = await start(main, { args: ['--queue', path.join(dir, 'apart.json')] });
     assert.deepEqual(await read(apart), []);
     await put(apart, [{ text: 'apart' }], []);

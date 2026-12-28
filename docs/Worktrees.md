@@ -103,10 +103,12 @@ merged into the list as it then is, item by item, so neither undoes the other's
 
 A prcoder from before this kept a queue in each working copy, in `.prcoder/queue.json`. The first
 start in a working copy puts that queue on the end of the shared one and says so, and keeps the old
-file beside it as `queue.json.moved`; `prcoder cleanup` and a quit do the same before they remove a
+file beside the shared one as `moved-<directory>.json`; `prcoder cleanup` and a quit do the same before they remove a
 worktree. An item from a worktree's old queue is marked with that worktree's branch. A worktree you
 remove with `git worktree remove` before any newer prcoder has run in it loses its old queue, as it
-always did. An older prcoder still running reads only the old place, so restart it.
+always did. An older prcoder still running reads only the old place, so restart it. What it writes
+there meanwhile is taken in the same way, and an item you have since ticked or deleted in the
+shared queue comes back as a second one if the old list still has it open.
 
 A list kept apart is what `--queue <file>` is for.
 

@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { withGh } from './stub-gh.js';
+import { claimItem } from '../queue.js';
 
 const skip = process.platform === 'win32' ? 'the gh and git stubs are sh scripts' : false;
 
@@ -37,6 +38,7 @@ before(async () => {
   }
   process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
   process.chdir(dir);
+  await fs.mkdir('.prcoder');   // main makes the queue's directory, and does not run here
   ({ server } = await import('../server.js'));
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -199,7 +201,7 @@ test('a request that joins a read already under way is told how long before it t
   });
 });
 
-// Last in the file, with the two after it: they give the server its repository's name, for good.
+// Last in the file, with the three after it: they give the server its repository's name, for good.
 test('the PRs listing says how long before the request it was read, and a fresh one 0', { skip }, async () => {
   const pulls = (fresh) => fetch(`${base}/api/pulls`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fresh }),
@@ -247,4 +249,23 @@ test('an item removed or changed elsewhere since the page read it is not filed',
     assert.equal(status, 200, JSON.stringify(left));
     assert.deepEqual(left.map((i) => i.text), ['new words']);
   });
+});
+
+// The filing takes seconds, and another worktree's prcoder has a lock and a
+// serial chain of its own: the claim in the file is all the two share.
+test('an item another prcoder is filing is refused, and one that could not be filed is let go', { skip }, async () => {
+  const [, read] = await queue([{ text: 'to file' }]);
+  const press = () => fetch(`${base}/api/queue/to-issue`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: read, base: read, index: 0 }),
+  }).then(async (r) => [r.status, await r.json()]);
+  const file = path.join(dir, '.prcoder', 'queue.json');
+  await withGh((d) => `while [ ! -e "${d}/go" ]; do sleep 0.05; done\ncat "${d}/go" >&2; exit 1`, async (d) => {
+    const first = press();
+    while (!/"filing": \d/.test(await fs.readFile(file, 'utf8'))) await new Promise((r) => setTimeout(r, 10));
+    await assert.rejects(claimItem(file, read[0], read), /being filed/, 'as the other prcoder would ask');
+    await fs.writeFile(path.join(d, 'go'), 'no network');
+    assert.equal((await first)[0], 500);
+  });
+  assert.deepEqual((await queue())[1], read);
+  await claimItem(file, read[0], read);
 });

@@ -72,9 +72,11 @@ it stays, since a line too many can be deleted and one that has gone cannot be g
 `PUT` with no `base` is refused, because it cannot be told from an order to delete everything it
 leaves out. A file that cannot be read stops every
 save, and says so, rather than reading as empty: to a merge, an empty list is one from which
-everything was removed. Filing an item as an issue is the one act a merge cannot take back, so ◎ is
-refused on an item that has been moved, removed or changed elsewhere since the page last heard
-(`whyNotFile`). A lock file beside the queue keeps two prcoders from merging at once (`locked` in
+everything was removed. So does the directory going, which is the repository being renamed under a
+running prcoder. Filing an item as an issue is the one act a merge cannot take back, so ◎ is
+refused on an item that has been moved, removed or changed elsewhere since the page last heard, and
+marks it in the file before asking GitHub, so that no other prcoder files it meanwhile
+(`claimItem`). A lock file beside the queue keeps two prcoders from merging at once (`locked` in
 [`store.js`](../store.js)).
 
 **The state on a tag is read, not kept.** A Local or Completed item about an issue or a pull

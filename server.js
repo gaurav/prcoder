@@ -14,8 +14,8 @@ import { WebSocketServer } from 'ws';
 import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, refStates, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
 import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, commonDir, headPath, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
-import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, sharedQueue, ownQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
-import { readQueue, writeQueue, whyNotFile, takeIn, quote } from './queue.js';
+import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, sharedQueue, ownQueue, makeQueueDir, issueUrl, readPulls, markMade, madeHere } from './store.js';
+import { readQueue, writeQueue, claimItem, letGo, takeIn, quote } from './queue.js';
 import { readHistory } from './history.js';
 import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
@@ -216,19 +216,31 @@ async function saveQueue(items, base) {
 async function moveOut(items, base, indices, send) {
   const moving = indices.map((n) => items[n]).filter(Boolean);
   if (!moving.length) throw new Error('nothing to move');
-  for (const i of moving) {
-    const why = await whyNotFile(queueAt, i, base);
-    if (why) throw new Error(`not moved: ${why}`);
+  const home = info?.nameWithOwner;
+  const claimed = [];
+  // The claims go with the items; what is still in the queue is let go.
+  const release = async () => {
+    for (const i of claimed) await letGo(queueAt, i.id, { home }).catch((e) => term.debug(`claim not let go: ${e.message}`));
+  };
+  try {
+    for (const i of moving) {
+      await claimItem(queueAt, i, base, { home });
+      claimed.push(i);
+    }
+  } catch (e) {
+    await release();
+    throw new Error(`not moved: ${e.message}`);
   }
   // `send` answers where the items went, for the one error that has to say so:
   // "failed" without a URL is what makes someone file the same issue again.
-  const where = await send(moving);
+  const where = await send(moving).catch(async (e) => { await release(); throw e; });
   try {
     const left = await saveQueue(items.filter((i) => !moving.includes(i)), base);
     // Changed elsewhere while it was being written there, so the merge kept it.
     if (left.some((i) => moving.some((m) => m.id === i.id))) throw new Error('it was changed meanwhile, in another tab or worktree');
     return left;
   } catch (e) {
+    await release();
     throw new Error(`moved to ${where}, but the queue still lists ${moving.length === 1 ? 'it' : 'them'}: ${e.message}`);
   }
 }
@@ -1942,15 +1954,14 @@ async function askToQuit(shown = null) {
 }
 
 /**
- * The repository's queue, and into it the one this working copy had of its own
+ * Into the repository's queue, the one this working copy had of its own
  * before the queue was shared (takeIn). An item from a linked worktree is
  * marked with its branch, which is what that queue was about; the main working
  * copy's is not, since that one changes branches and its items were added on
  * any of them. Its directory is where prcoder was started, which can be below
  * the top of the working copy, and an older one kept a queue in each.
  */
-async function settleQueue() {
-  queueAt = sharedQueue(await commonDir(repo));
+async function takeOwnQueue() {
   const from = linked ? await currentBranch(repo).catch(() => null) : null;
   for (const where of new Set([top, repo])) {
     try {
@@ -2102,7 +2113,10 @@ if (import.meta.main) {
       process.exit(2);
     }
   }
-  if (!movedQueue) await settleQueue();
+  // Not fatal: the rest of prcoder needs no queue, and every save says why not.
+  if (!movedQueue) queueAt = sharedQueue(await commonDir(repo));
+  await makeQueueDir(queueAt, { parents: movedQueue }).catch((e) => console.error(`queue: no place could be made for it: ${e.message}`));
+  if (!movedQueue) await takeOwnQueue();
   headFile = await headPath(repo).catch((e) => (term.debug(`HEAD not found: ${e.message}`), null));
   // Starting, as far as a start in this working copy from now on can see:
   // its agent will be on whatever is checked out, so a checkout is refused.

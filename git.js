@@ -146,8 +146,7 @@ const gitDirs = async (cwd) => (await text(['rev-parse', '--path-format=absolute
 /**
  * The git directory every working copy of the repository shares: the same one
  * asked from any of them. Without `--path-format`, which git before 2.31 does
- * not know, since a start cannot do without this answer (settleQueue in
- * server.js): the path is relative to `cwd` when git gives a relative one.
+ * not know, since a start cannot do without this answer (server.js's main): the path is relative to `cwd` when git gives a relative one.
  */
 export const commonDir = async (cwd) => path.resolve(cwd, await text(['rev-parse', '--git-common-dir'], cwd));
 

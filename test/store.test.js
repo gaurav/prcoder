@@ -5,10 +5,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { normalise, pick, toDisk, readStore, writeStore, readPort, writePort, readRunning, writeRunning, dropRunning, claimStart, releaseStart, readPrs, writePrs, readPulls, writePulls, replaceItems, named, sharedQueue } from '../store.js';
 
-const repo = () => fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-store-'));
+const repo = async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-store-'));
+  await fs.mkdir(path.dirname(queueOf(dir)), { recursive: true });
+  return dir;
+};
 const queueOf = (dir) => sharedQueue(path.join(dir, '.git'));
 const item = (over = {}) =>
-  ({ id: null, text: 'a task', done: false, doneAt: null, issue: null, repo: null, kind: null, deleted: false, deletedAt: null, from: null, ...over });
+  ({ id: null, text: 'a task', done: false, doneAt: null, issue: null, repo: null, kind: null, deleted: false, deletedAt: null, from: null, filing: null, ...over });
 
 // The client PUTs back the array it was handed, which decorate() has added an
 // issueUrl to. The markdown writer dropped unknown fields for free; JSON would
@@ -16,7 +20,7 @@ const item = (over = {}) =>
 test('only the fields we own are stored', () => {
   const stored = pick({ ...item(), issueUrl: 'https://github.com/o/r/issues/1', junk: 1 });
   assert.deepEqual(Object.keys(stored).sort(),
-    ['deleted', 'deletedAt', 'done', 'doneAt', 'from', 'id', 'issue', 'kind', 'repo', 'text']);
+    ['deleted', 'deletedAt', 'done', 'doneAt', 'filing', 'from', 'id', 'issue', 'kind', 'repo', 'text']);
 });
 
 // The queue was scoped per branch for a while, so a file written then has a
@@ -24,7 +28,7 @@ test('only the fields we own are stored', () => {
 // come back into view on the next read, which is the point of #48.
 test('a branch left on an item by an older prcoder is dropped', () => {
   assert.deepEqual(Object.keys(pick(item({ branch: 'merged-and-gone' }))).sort(),
-    ['deleted', 'deletedAt', 'done', 'doneAt', 'from', 'id', 'issue', 'kind', 'repo', 'text']);
+    ['deleted', 'deletedAt', 'done', 'doneAt', 'filing', 'from', 'id', 'issue', 'kind', 'repo', 'text']);
   const { store } = normalise(JSON.stringify(
     { version: 1, items: [item({ branch: 'work' }), item({ text: 'b', branch: 'other' })] }));
   assert.deepEqual(store.items.map((i) => i.text), ['a task', 'b']);
@@ -33,7 +37,7 @@ test('a branch left on an item by an older prcoder is dropped', () => {
 test('fields are coerced, so a hand-edited file cannot make a half-item', () => {
   const out = pick({ text: 42, done: 'yes', issue: '7' });
   assert.deepEqual(out,
-    { id: null, text: '42', done: true, doneAt: null, issue: null, repo: null, kind: null, deleted: false, deletedAt: null, from: null });
+    { id: null, text: '42', done: true, doneAt: null, issue: null, repo: null, kind: null, deleted: false, deletedAt: null, from: null, filing: null });
 });
 
 // The repo ends up in an href, so anything but GitHub's own characters is

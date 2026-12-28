@@ -10,9 +10,10 @@
 // here: it changes nothing in the list, and it asks nothing for a queue with
 // no reference in it.
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { readStore, writeStore, replaceItems, issueUrl, normalise, named, pick, ownQueue, locked } from './store.js';
+import path from 'node:path';
+import { readStore, writeStore, replaceItems, issueUrl, normalise, named, pick, ownQueue, locked, makeQueueDir } from './store.js';
 import * as term from './term.js';
 
 /** Item text, cut to something a status line can hold. */
@@ -51,20 +52,36 @@ export const readQueue = async (file, nameWithOwner) =>
 
 const byId = (items) => new Map(items.map((i) => [i.id, i]));
 
+// How long a claim holds: past any gh call's timeout (RUN_TIMEOUT in
+// github.js), after which it was left by a prcoder that died filing.
+const CLAIM_FOR = 3 * 60_000;
+
 /**
- * Why `item`, on a page's list, is not to be filed as an issue, or null: its
- * place in the queue is gone, or it is worded or ticked otherwise there than
- * in `base`, the list the page last had. Every worktree shows the one list and
- * hears of a change up to a minute late, so two pages can both offer to file
- * an item, and filing it is the one thing done to one that merging cannot
- * take back.
+ * `item`, on a page's list, marked in the file as being filed as an issue, or
+ * a throw saying why it is not to be: its place in the queue is gone, it is
+ * worded or ticked otherwise there than in `base`, the list the page last had,
+ * or another prcoder is filing it. Every worktree shows the one list and hears
+ * of a change up to a minute late, so two pages can both offer to file an
+ * item, and filing it is the one thing done to one that merging cannot take
+ * back. In the file, since that is all two prcoders share, and before GitHub
+ * is asked, since that takes seconds. letGo takes the mark off again.
  */
-export async function whyNotFile(file, item, base) {
-  const now = byId((await readStore(file)).items).get(item?.id);
+export const claimItem = (file, item, base, { home, now = Date.now() } = {}) => locked(file, async () => {
+  const store = await readStore(file);
+  const at = byId(store.items).get(item?.id);
   const then = Array.isArray(base) ? base.find((i) => i?.id === item?.id) : null;
-  if (!now) return 'it has already been moved or removed, in another tab or worktree';
-  return then && changed(pick(then), now) ? 'it has been changed since, in another tab or worktree' : null;
-}
+  if (!at) throw new Error('it has already been moved or removed, in another tab or worktree');
+  if (then && changed(pick(then), at)) throw new Error('it has been changed since, in another tab or worktree');
+  if (at.filing !== null && now - at.filing < CLAIM_FOR) throw new Error('it is being filed as an issue already, in another tab or worktree');
+  await writeStore(file, { ...store, items: store.items.map((i) => (i === at ? { ...i, filing: now } : i)) }, { home });
+});
+
+/** claimItem's mark taken off item `id`, if it is still in the queue. */
+export const letGo = (file, id, { home } = {}) => locked(file, async () => {
+  const store = await readStore(file);
+  if (!store.items.some((i) => i.id === id && i.filing !== null)) return;
+  await writeStore(file, { ...store, items: store.items.map((i) => (i.id === id ? { ...i, filing: null } : i)) }, { home });
+});
 
 /** Whether the two differ in anything a person changes about an item: not its place, nor its times. */
 const changed = (a, b) => a.text !== b.text || a.done !== b.done || a.deleted !== b.deleted || a.issue !== b.issue;
@@ -110,7 +127,7 @@ export function mergeQueue({ base, mine, theirs }) {
     if (!m) return b && !changed(b, t) ? null : t;
     // No base is an item this page added, in a save whose answer it had not
     // heard when it sent this one: all of it is the page's but the times.
-    if (!b) return { ...m, doneAt: m.doneAt ?? t.doneAt, deletedAt: m.deletedAt ?? t.deletedAt, from: t.from };
+    if (!b) return { ...m, doneAt: m.doneAt ?? t.doneAt, deletedAt: m.deletedAt ?? t.deletedAt, from: t.from, filing: t.filing };
     const mark = (flag, at) => (m[flag] !== b[flag] && m[flag] !== t[flag] ? { [flag]: m[flag], [at]: m[at] } : {});
     return {
       ...t,
@@ -144,7 +161,7 @@ export async function writeQueue(file, { items, base } = {}, { home, branch } = 
     const store = await readStore(file);
     const known = new Set([...base.map((i) => i?.id), ...store.items.map((i) => i.id)]);
     const mine = named(items.map(pick).map((i) => ({
-      ...i, id: i.id ?? randomUUID(), from: i.from ?? (known.has(i.id) ? null : branch || null),
+      ...i, id: i.id ?? randomUUID(), filing: null, from: i.from ?? (known.has(i.id) ? null : branch || null),
     })));
     // What was stored, not what was sent: replaceItems stamps `doneAt` and
     // `deletedAt`, and a client handed back the unstamped list sends it again on
@@ -162,18 +179,23 @@ export async function writeQueue(file, { items, base } = {}, { home, branch } = 
  * The queue the working copy at `repo` has of its own, from a prcoder older
  * than the shared one, put on the end of `file` -- by a start there, and
  * before its worktree is removed. Its items are marked as added on `from`, and
- * its file is kept beside itself as `queue.json.moved`. Answers `{ added,
- * kept }`, or null when it has none.
+ * its file is kept beside `file` as `moved-<directory>.json`, not where it
+ * was: a removal takes that with the worktree. Answers `{ added, kept }`, or
+ * null when it has none.
  *
  * Their ids come from the file's path and their text (named), so the same
  * file read again adds nothing: after a crash between the write and the
- * rename, or when an older prcoder still running there writes its list back.
+ * removal, or when an older prcoder still running there writes its list back.
+ * An item whose namesake here has been ticked, deleted or reworded since is
+ * added, under an id worked out from that one's: it may be the same work come
+ * round again, and a line too many can be deleted.
  * One that cannot be read is left alone and thrown over: its bytes may be a
  * newer prcoder's queue, and a removal must not go ahead on it.
  */
 export async function takeIn(repo, file, { from = null } = {}) {
   const own = ownQueue(repo);
   if (own === file || await fs.access(own).then(() => false, () => true)) return null;
+  await makeQueueDir(file);
   return locked(file, async () => {
     const raw = await fs.readFile(own, 'utf8').catch((e) => { if (e.code === 'ENOENT') return null; throw e; });
     if (raw === null) return null;   // another start took it while this one waited
@@ -181,12 +203,25 @@ export async function takeIn(repo, file, { from = null } = {}) {
     if (old.stale) throw new Error(`${own} could not be read as a queue, so it is left as it is`);
     const store = await readStore(file);
     const has = byId(store.items);
-    const add = old.store.items.filter((i) => !has.has(i.id)).map((i) => ({ ...i, from: i.from ?? (from || null) }));
+    const add = [];
+    for (const i of old.store.items) {
+      let { id } = i;
+      while (has.has(id) && changed(has.get(id), i)) id = createHash('sha1').update(id).digest('hex').slice(0, 20);
+      if (!has.has(id)) add.push({ ...i, id, from: i.from ?? (from || null) });
+    }
     if (add.length) await writeStore(file, { ...store, items: [...store.items, ...add] });
-    let kept = `${own}.moved`;
-    for (let n = 2; await fs.access(kept).then(() => true, () => false); n++) kept = `${own}.moved-${n}`;
-    await fs.rename(own, kept);
-    return { added: add.length, kept };
+    // Copied and removed, not renamed: a worktree can be on another disk.
+    for (let n = 1; ; n++) {
+      const kept = path.join(path.dirname(file), `moved-${path.basename(repo)}${n > 1 ? `-${n}` : ''}.json`);
+      try {
+        await fs.copyFile(own, kept, fs.constants.COPYFILE_EXCL);
+      } catch (e) {
+        if (e.code === 'EEXIST') continue;
+        throw e;
+      }
+      await fs.rm(own);
+      return { added: add.length, kept };
+    }
   });
 }
 
@@ -202,7 +237,7 @@ export async function takeIn(repo, file, { from = null } = {}) {
  */
 function decorate(items, nameWithOwner) {
   const home = nameWithOwner?.toLowerCase();
-  return items.map((i) => {
+  return items.map(({ filing: _, ...i }) => {
     const here = i.repo?.toLowerCase() === home ? { ...i, repo: null } : i;
     return { ...here, issueUrl: issueUrl(here, nameWithOwner) };
   });

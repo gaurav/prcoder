@@ -139,6 +139,10 @@ export const pick = (i) => ({
   // Said on the row, and never used to choose which items are shown. Not
   // called `branch`, which is what the per-branch queue wrote.
   from: typeof i?.from === 'string' && i.from ? i.from : null,
+  // When a prcoder began filing it as an issue, while it is at it: what stops
+  // another worktree's from filing it too (claimItem in queue.js). The
+  // server's alone: a page is never sent it, nor heard about it.
+  filing: Number.isFinite(i?.filing) ? i.filing : null,
 });
 
 const ID = /^[\w-]{1,64}$/;
@@ -189,9 +193,23 @@ export function normalise(raw, salt = '') {
 }
 
 /**
- * The queue in `file`; one that is not there is empty. One that is there and
+ * The queue's directory made, which is done once, by a start (server.js's main),
+ * and by takeIn. From then on it not being there means that the
+ * repository has been moved or renamed under a running prcoder, and nothing
+ * may make it again (gone). For the same reason only a file named with
+ * --queue gets its parents too: the repository's has the git directory for one.
+ */
+export async function makeQueueDir(file, { parents = false } = {}) {
+  await fs.mkdir(path.dirname(file), { recursive: parents }).catch((e) => { if (e.code !== 'EEXIST') throw e; });
+}
+
+const gone = (file) => new Error(`the queue's directory, ${path.dirname(file)}, is not there; if the repository has been moved or renamed, start prcoder again where it is now`);
+
+/**
+ * The queue in `file`; one that is not there is empty, while its directory is
+ * (makeQueueDir). One that is there and
  * cannot be read -- a slip in an edit by hand, a newer prcoder's, no
- * permission -- throws. It must not read as empty: a write merges a page's
+ * permission, no bytes at all, which prcoder never writes -- throws. It must not read as empty: a write merges a page's
  * change into what is read (mergeQueue in queue.js), where empty means that
  * everything was removed elsewhere, and all but the change would be dropped.
  * Nor is it moved aside for a new one, which every worktree's prcoder would
@@ -200,11 +218,15 @@ export function normalise(raw, salt = '') {
  */
 export async function readStore(file) {
   const raw = await fs.readFile(file, 'utf8').catch((e) => {
-    if (e.code === 'ENOENT') return '';
+    if (e.code === 'ENOENT') return null;
     throw new Error(`the queue in ${file} cannot be read: ${e.message}`);
   });
+  if (raw === null) {
+    if (await fs.access(path.dirname(file)).then(() => false, () => true)) throw gone(file);
+    return EMPTY;
+  }
   const { store, stale } = normalise(raw);
-  if (stale) throw new Error(`${file} is not a queue this prcoder can read, so it is left as it is: mend it, or move it away to start an empty one`);
+  if (stale || !raw.trim()) throw new Error(`${file} is not a queue this prcoder can read, so it is left as it is: mend it, or move it away to start an empty one`);
   return store;
 }
 
@@ -242,12 +264,12 @@ const LOCK_WAIT = 10_000;
 export async function locked(file, fn) {
   const lock = `${file}.lock`;
   const mine = `${process.pid} ${randomUUID()}\n`;
-  await fs.mkdir(path.dirname(file), { recursive: true });
   for (const until = Date.now() + LOCK_WAIT; ;) {
     try {
       await fs.writeFile(lock, mine, { flag: 'wx' });
       break;
     } catch (e) {
+      if (e.code === 'ENOENT') throw gone(file);
       if (e.code !== 'EEXIST') throw e;
     }
     let held;
@@ -275,10 +297,13 @@ export async function locked(file, fn) {
 
 /** The temp-then-rename write above, for every file prcoder keeps: one in a
  *  working copy's `.prcoder/` (`repo`) gets the directory its .gitignore, and
- *  a queue, which is in none, passes null. */
+ *  a queue, which is in none, passes null, and has its directory already
+ *  (makeQueueDir). */
 async function writeJson(repo, target, obj) {
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  if (repo !== null && path.dirname(target) === dir(repo)) await writeIgnore(repo);
+  if (repo !== null) {
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    if (path.dirname(target) === dir(repo)) await writeIgnore(repo);
+  }
   const tmp = `${target}.${process.pid}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify(obj, null, 2)}\n`);
   await fs.rename(tmp, target);

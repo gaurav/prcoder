@@ -10,7 +10,8 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { mergeQueue, readQueue, writeQueue, takeIn } from '../queue.js';
+import * as queue from '../queue.js';
+const { mergeQueue, readQueue, writeQueue, takeIn, claimItem, letGo } = queue;
 import { locked, pick, sharedQueue } from '../store.js';
 
 let dir;
@@ -18,6 +19,7 @@ let file;
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-shared-'));
   file = sharedQueue(path.join(dir, '.git'));
+  await fs.mkdir(path.dirname(file), { recursive: true });
 });
 afterEach(() => fs.rm(dir, { recursive: true, force: true }));
 
@@ -110,7 +112,6 @@ test('a write that does not say what list it changed is refused, and changes not
 // be the same from one read to the next, or a page's own list would look like
 // one it had never seen.
 test('items written by hand without an id read with the same one each time', async () => {
-  await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(file, JSON.stringify({ version: 1, items: [{ text: 'x' }, { text: 'x' }, { id: 'dup', text: 'y' }, { id: 'dup', text: 'z' }, { id: '../no', text: 'w' }] }));
   const read = await readQueue(file);
   assert.equal(new Set(read.map((i) => i.id)).size, 5);
@@ -128,7 +129,7 @@ test('a queue that cannot be read is not written over, by a save or an old queue
   const good = await fs.readFile(file, 'utf8');
   const newer = good.replace('"version": 1', '"version": 99');
   assert.notEqual(newer, good);
-  for (const [bytes, mode] of [[good.replace(/}\s*]/, '},]'), 0o644], [newer, 0o644], [good, 0o000]]) {
+  for (const [bytes, mode] of [['', 0o644], ['\n', 0o644], [good.replace(/}\s*]/, '},]'), 0o644], [newer, 0o644], [good, 0o000]]) {
     await fs.writeFile(file, bytes);
     await fs.chmod(file, mode);
     await assert.rejects(readQueue(file), /queue\.json/);
@@ -141,8 +142,41 @@ test('a queue that cannot be read is not written over, by a save or an old queue
   assert.ok(await fs.readFile(own(wt), 'utf8'), 'the old queue is still where it was');
 });
 
+// A page's list would be merged into nothing at the old path, and come back as
+// the one item it changed, with the real queue in the folder that was renamed.
+test('a queue whose git directory has gone is an error, and is not begun again there', async () => {
+  const base = await writeQueue(file, { items: [{ text: 'one' }, { text: 'two' }], base: [] });
+  await fs.rename(path.join(dir, '.git'), path.join(dir, 'renamed'));
+  await assert.rejects(readQueue(file), /moved or renamed/);
+  await assert.rejects(writeQueue(file, { items: [{ ...base[0], done: true }, base[1]], base }), /moved or renamed/);
+  await oldQueue(dir, [{ text: 'old' }]);
+  await assert.rejects(takeIn(dir, file), /ENOENT/);
+  await assert.rejects(fs.access(path.join(dir, '.git')));
+  // A queue nobody has written yet is only empty.
+  await fs.rename(path.join(dir, 'renamed'), path.join(dir, '.git'));
+  await fs.rm(file);
+  assert.deepEqual(await readQueue(file), []);
+});
+
+test('an item is claimed for filing by one page at a time, until it is let go or the claim is old', async () => {
+  const [item, other] = await writeQueue(file, { items: [{ text: 'one' }, { text: 'two' }], base: [] });
+  const now = Date.now();
+  const tries = await Promise.allSettled([1, 2, 3].map(() => claimItem(file, item, [item, other], { now })));
+  assert.deepEqual(tries.map((t) => t.status).sort(), ['fulfilled', 'rejected', 'rejected']);
+  assert.match(tries.find((t) => t.reason).reason.message, /being filed/);
+  await claimItem(file, other, [item, other], { now });
+  // The pages see nothing of it, and none of their saves clears it.
+  assert.deepEqual(await readQueue(file), [item, other]);
+  await writeQueue(file, { items: [{ ...item, done: true, filing: null }, other], base: [item, other] });
+  const ticked = await readQueue(file);
+  await assert.rejects(claimItem(file, ticked[0], ticked, { now }), /being filed/);
+  await letGo(file, item.id);
+  await claimItem(file, ticked[0], ticked, { now });
+  // Left by a crash, it lapses.
+  await claimItem(file, ticked[0], ticked, { now: now + 10 * 60_000 });
+});
+
 test('a lock that cannot be read is an error, not a wait for ever', { skip: process.platform === 'win32' && 'chmod', timeout: 5000 }, async () => {
-  await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.writeFile(`${file}.lock`, 'x', { mode: 0o000 });
   await assert.rejects(locked(file, async () => 'ran'), { code: 'EACCES' });
 });
@@ -160,7 +194,6 @@ test('writers in several processes lose none of each other\'s items', async () =
 });
 
 test('a lock whose holder has gone, or that is far too old, is taken', async () => {
-  await fs.mkdir(path.dirname(file), { recursive: true });
   const gone = spawn(process.execPath, ['-e', '']);
   await once(gone, 'exit');
   await fs.writeFile(`${file}.lock`, `${gone.pid} x\n`);
@@ -184,18 +217,35 @@ test('a working copy\'s own queue goes on the end of the shared one, once, and i
   const wt = path.join(dir, 'wt');
   await writeQueue(file, { items: [{ text: 'shared' }], base: [] }, { branch: 'main' });
   await oldQueue(wt, [{ text: 'open' }, { text: 'shared' }, { text: 'ticked', done: true, doneAt: 5 }]);
-  assert.deepEqual(await takeIn(wt, file, { from: 'topic' }), { added: 3, kept: `${own(wt)}.moved` });
+  assert.deepEqual(await takeIn(wt, file, { from: 'topic' }), { added: 3, kept: path.join(path.dirname(file), 'moved-wt.json') });
+  await assert.rejects(fs.access(own(wt)));
   const now = await readQueue(file);
   assert.deepEqual(now.map((i) => [i.text, i.from, i.doneAt]),
     [['shared', 'main', null], ['open', 'topic', null], ['shared', 'topic', null], ['ticked', 'topic', 5]]);
   assert.equal(await takeIn(wt, file), null, 'nothing left to take');
-  // A crash after the write and before the rename leaves both.
-  await fs.rename(`${own(wt)}.moved`, own(wt));
+  // A crash after the write and before the old file goes leaves both.
+  await fs.copyFile(path.join(path.dirname(file), 'moved-wt.json'), own(wt));
   assert.equal((await takeIn(wt, file, { from: 'topic' })).added, 0);
   assert.deepEqual(await readQueue(file), now);
   // An older prcoder still running there writes the file again.
   await oldQueue(wt, [{ text: 'open' }, { text: 'later' }]);
-  assert.deepEqual(await takeIn(wt, file, { from: 'topic' }), { added: 1, kept: `${own(wt)}.moved-2` });
+  assert.deepEqual(await takeIn(wt, file, { from: 'topic' }), { added: 1, kept: path.join(path.dirname(file), 'moved-wt-3.json') });
+});
+
+// The same text is not the same item once the shared one is done with: added
+// again in an older prcoder, it is work still to do.
+test('an old queue\'s item is taken in again when the shared one of that text is in another state', async () => {
+  await oldQueue(dir, [{ text: 'run the tests' }]);
+  await takeIn(dir, file);
+  const base = await readQueue(file);
+  await writeQueue(file, { items: [{ ...base[0], done: true }], base });
+  for (const added of [1, 0]) {
+    await oldQueue(dir, [{ text: 'run the tests' }]);
+    assert.equal((await takeIn(dir, file)).added, added);
+    const now = await readQueue(file);
+    assert.deepEqual(now.map((i) => [i.text, i.done]), [['run the tests', true], ['run the tests', false]]);
+    assert.notEqual(now[0].id, now[1].id);
+  }
 });
 
 test('an old queue that cannot be read is left where it is, and said', async () => {
