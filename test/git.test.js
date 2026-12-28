@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { notAWorkTree, parseWorktrees, worktrees, linkedWorktree, worktreeLoss, removeWorktree, worktreeFor, worktreeForPr, commitsOnlyHere, syncState, compareUrl, githubUrl, originOwner, remoteRepo, remoteRepos, repoInfo, pushRepo, commitsKnown, commitMemo, wholePrRepo, checkoutPr, startOnPr, isHere, trackedPr, userDirt, remoteBranchHead, trackingHead, snapshot, localPatch, branchesBelow, createdFrom, whyNotBase } from '../git.js';
+import { notAWorkTree, parseWorktrees, worktrees, linkedWorktree, commonDir, worktreeLoss, removeWorktree, worktreeFor, worktreeForPr, commitsOnlyHere, syncState, compareUrl, githubUrl, originOwner, remoteRepo, remoteRepos, repoInfo, pushRepo, commitsKnown, commitMemo, wholePrRepo, checkoutPr, startOnPr, isHere, trackedPr, userDirt, remoteBranchHead, trackingHead, snapshot, localPatch, branchesBelow, createdFrom, whyNotBase } from '../git.js';
 
 // git finds the repository through GIT_DIR and GIT_WORK_TREE before it looks
 // at cwd, and a git hook exports them. Under a hook, `npm test` ran every
@@ -159,7 +159,7 @@ test('a linked worktree knows the main working copy, and the main one is not lin
     assert.equal(await linkedWorktree(main), null);
     await testGit(main, 'worktree', 'add', '-q', '-b', 'topic', wt);
     await fs.mkdir(path.join(wt, 'sub'));
-    assert.deepEqual(await linkedWorktree(path.join(wt, 'sub')), { path: wt, main, common: path.join(main, '.git') });
+    assert.deepEqual(await linkedWorktree(path.join(wt, 'sub')), { path: wt, main, bare: false, common: path.join(main, '.git') });
     assert.equal(await linkedWorktree(main), null, 'the main working copy, with a worktree made from it');
     // Asked from either, the list is the same, and says which branch is where.
     for (const cwd of [main, wt]) {
@@ -173,7 +173,34 @@ test('a linked worktree knows the main working copy, and the main one is not lin
     const bare = path.join(dir, 'bare.git');
     await git('git', ['clone', '-q', '--bare', main, bare]);
     await git('git', ['worktree', 'add', '-q', path.join(dir, 'of-bare'), 'main'], { cwd: bare });
-    assert.deepEqual(await linkedWorktree(path.join(dir, 'of-bare')), { path: path.join(dir, 'of-bare'), main: null, common: bare });
+    assert.deepEqual(await linkedWorktree(path.join(dir, 'of-bare')), { path: path.join(dir, 'of-bare'), main: null, bare: true, common: bare });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// For these two git's list names the git directory where the main working copy
+// should be (git 2.54, 2026-12-28), and a queue once moved to that path went
+// where nothing reads it. The shared git directory is the same asked from
+// either, which is what a removed worktree's queue is filed under.
+test('a worktree of a submodule, or of a repository with its git directory elsewhere, does not take that for the main working copy', async () => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-gitdir-')));
+  const at = (...p) => path.join(dir, ...p);
+  try {
+    for (const name of ['inner', 'super']) {
+      await git('git', ['init', '-q', '-b', 'main', at(name)]);
+      await testGit(at(name), 'commit', '-q', '--allow-empty', '-m', 'x');
+    }
+    await testGit(at('super'), '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', at('inner'), 'sub');
+    await git('git', ['init', '-q', '-b', 'main', `--separate-git-dir=${at('apart.git')}`, at('apart')]);
+    await testGit(at('apart'), 'commit', '-q', '--allow-empty', '-m', 'x');
+    for (const [main, common] of [[at('super', 'sub'), at('super', '.git', 'modules', 'sub')], [at('apart'), at('apart.git')]]) {
+      const wt = at(`${path.basename(main)}-topic`);
+      await testGit(main, 'worktree', 'add', '-q', '-b', 'topic', wt);
+      assert.deepEqual(await linkedWorktree(wt), { path: wt, main: null, bare: false, common });
+      assert.equal(await linkedWorktree(main), null);
+      assert.deepEqual([await commonDir(main), await commonDir(wt)], [common, common]);
+    }
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
