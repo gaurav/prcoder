@@ -18,7 +18,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { withGh } from './stub-gh.js';
-import { claimItem } from '../queue.js';
+import { claimItem, writeQueue } from '../queue.js';
 
 const skip = process.platform === 'win32' ? 'the gh and git stubs are sh scripts' : false;
 
@@ -201,7 +201,7 @@ test('a request that joins a read already under way is told how long before it t
   });
 });
 
-// Last in the file, with the three after it: they give the server its repository's name, for good.
+// Last in the file, with the four after it: they give the server its repository's name, for good.
 test('the PRs listing says how long before the request it was read, and a fresh one 0', { skip }, async () => {
   const pulls = (fresh) => fetch(`${base}/api/pulls`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fresh }),
@@ -268,4 +268,25 @@ test('an item another prcoder is filing is refused, and one that could not be fi
   });
   assert.deepEqual((await queue())[1], read);
   await claimItem(file, read[0], read);
+});
+
+// The issue is there by then, so the message has its link: without one, the
+// natural next press files a second.
+test('an item changed elsewhere while it was being filed stays, and the error links the issue', { skip }, async () => {
+  const [, read] = await queue([{ text: 'old words' }]);
+  const file = path.join(dir, '.prcoder', 'queue.json');
+  await withGh((d) => `while [ ! -e "${d}/go" ]; do sleep 0.05; done\necho https://github.com/o/r/issues/5`, async (d) => {
+    const filing = fetch(`${base}/api/queue/to-issue`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: read, base: read, index: 0 }),
+    }).then(async (r) => [r.status, await r.json()]);
+    while (!/"filing": \d/.test(await fs.readFile(file, 'utf8'))) await new Promise((r) => setTimeout(r, 10));
+    await writeQueue(file, { items: [{ ...read[0], text: 'new words' }], base: read });
+    await fs.writeFile(path.join(d, 'go'), '');
+    const [status, { error }] = await filing;
+    assert.equal(status, 500);
+    assert.match(error, /^moved to https:\/\/github\.com\/o\/r\/issues\/5, but the queue still lists it: it was changed meanwhile/);
+  });
+  const [, left] = await queue();
+  assert.deepEqual(left.map((i) => i.text), ['new words']);
+  await claimItem(file, left[0], left);   // let go, so it is not held for three minutes
 });

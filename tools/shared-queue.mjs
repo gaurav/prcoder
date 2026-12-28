@@ -135,6 +135,20 @@ try {
   await add(a, 'from the old tab');
   same('a tab that outlived its prcoder adds to the list as it is now',
     onDisk().map(([t]) => t), ['first', 'second, reworded', 'from topic', 'by hand', 'from the old tab']);
+  // A slip in an edit by hand: the pages keep their list, and nothing is saved
+  // over the file until it is mended.
+  const mended = fs.readFileSync(queueFile, 'utf8');
+  fs.writeFileSync(queueFile, mended.replace('{', ''));
+  const before = await rows(a);
+  await refresh(a);
+  same('a queue file broken by hand leaves the list on the page', await rows(a), before);
+  await add(a, 'not saved');
+  await a.waitForSelector('#toast.bad');
+  same('refuses a save, saying which file', (await a.locator('#toast').textContent()).includes(queueFile), true);
+  same('and is left alone', fs.readFileSync(queueFile, 'utf8'), mended.replace('{', ''));
+  fs.writeFileSync(queueFile, mended);
+  await refresh(a);
+  same('mended, it is the list again', await rows(a), before);
 } finally {
   await browser.close();
 }

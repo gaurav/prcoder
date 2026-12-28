@@ -544,7 +544,17 @@ test('prcoders in two working copies of a repository share one queue', async () 
     await put(a, [{ ...all[0], done: true }, ...all.slice(1)], all);
     const after = await put(b, [...all.slice(1), all[0], { text: 'new' }], all);
     assert.deepEqual(after.map((i) => [i.text, i.done]), [['both', false], ['both', false], ['wt one', false], ['main one', true], ['new', false]]);
+    assert.equal(after.at(-1).from, 'topic');
     assert.deepEqual(await read(a), after);
+    // The branch is HEAD's as it is now, though no poll has worked here (there
+    // is no gh to answer one), and none when HEAD is on none.
+    git('checkout -q -b fix/slashed');
+    const onNew = await put(a, [{ text: 'after a checkout' }], []);
+    git('checkout -q --detach');
+    const onNone = await put(a, [{ text: 'on no branch' }], []);
+    assert.deepEqual([onNew.at(-1), onNone.at(-1)].map((i) => [i.text, i.from]), [['after a checkout', 'fix/slashed'], ['on no branch', null]]);
+    const final = await put(a, after, onNone);
+    assert.deepEqual(final, after);
     // Git has nothing to say about any of it.
     assert.equal(git('status --porcelain'), '');
     // A git directory that cannot be written stops the queue and nothing else.

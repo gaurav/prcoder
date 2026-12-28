@@ -2,8 +2,9 @@
 
 This also applies to a one-off Playwright script under `data/`. Start any new
 driver from `driver.mjs`. It has the port check, the stubbed server
-environment (the agent stubbed, and `CLAUDE_CONFIG_DIR` pointed at a made-up
-prompt history, so no screenshot carries the owner's real prompts), kill-on-exit,
+environment (the agent stubbed, `CLAUDE_CONFIG_DIR` pointed at a made-up
+prompt history, so no screenshot carries the owner's real prompts, and
+`PRCODER_QUEUE` at a file under `data/`), kill-on-exit,
 `firefoxEnv()` and `launchBrowser()`, and every one
 of them fixes a bug that cost a run. `docs/Verifying.md` covers what each driver reaches.
 
@@ -11,6 +12,15 @@ of them fixes a bug that cost a run. `docs/Verifying.md` covers what each driver
 in, because the real agent's mouse reporting and clipboard copy are what it
 checks, so nothing from `driver.mjs`'s stubbed environment belongs in it. Its
 header says what it may and may not do with that session.
+
+## Name a queue file for every server you start
+
+Without `--queue` or `PRCODER_QUEUE`, a prcoder started in this repository opens
+the owner's real queue, from a worktree under `data/` as much as from here,
+since the queue is in the git directory they share. Just starting one also moves
+that working copy's older queue into it. `serverEnv` names a file; a server
+spawned any other way has to. The exception is a throwaway repository, which has
+a git directory of its own (`shared-queue.mjs`).
 
 ## Launching browsers
 
