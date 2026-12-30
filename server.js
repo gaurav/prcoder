@@ -358,6 +358,10 @@ async function status({ full = false, search = false } = {}) {
   // because it pushes on the answer.
   const oid = pr?.headRefOid ?? heads?.headRefOid ?? await trackingHead(repo, branch);
   const snap = await snapshot(repo, oid, branch, commits.one);
+  // The page is sent the null of a queue that cannot be read, and keeps the
+  // list it has; `last` keeps the list last heard, for the block and for a quit
+  // (listQueue).
+  const queue = await pollQueue();
   // The sync light and `ahead` are always the working copy's: the pull request
   // on screen is only ever the checked-out branch's (docs/Design.md, "The pane
   // shows what is checked out"), so its head is this branch's to compare with.
@@ -366,7 +370,7 @@ async function status({ full = false, search = false } = {}) {
     ...facts,
     branchPrs: found.map(forPage),
     pr,
-    queue: await pollQueue(),
+    queue: queue ?? last?.queue ?? null,
   };
   checkedAt = Date.now();
   repaint();
@@ -374,7 +378,7 @@ async function status({ full = false, search = false } = {}) {
   // figures. Printed at PRCODER_VERBOSE=2 so a change that adds one shows up
   // as a number rather than as a slower poll.
   term.debug(`poll: ${runCount() - calls} subprocess calls`);
-  return last;
+  return { ...last, queue };
 }
 
 /**

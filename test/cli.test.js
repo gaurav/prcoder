@@ -1148,7 +1148,9 @@ test('a quit, or a signal, closes every tab\'s socket with QUIT_CODE', async () 
 
 // The queue is every worktree's, and this prcoder hears of a change made in
 // another at its next poll, which with its tab hidden never comes. So a quit
-// reads the file, and lists what it last knew only when that cannot be read.
+// reads the file, and lists what it last knew only when that cannot be read --
+// still knew, that is, after polls that could not read it either, and that
+// told the page so.
 // The staged file is something to ask about, so that the first two quits
 // only list and ask.
 test('a quit lists the queue as it is in the file, not as this prcoder last heard', { skip: process.platform === 'win32' && 'sh' }, async () => {
@@ -1177,19 +1179,22 @@ test('a quit lists the queue as it is in the file, not as this prcoder last hear
     await fs.writeFile(path.join(dir, 'staged'), '');
     execSync('git add staged', { cwd: dir, env: gitless() });
     await writeQueue(file, { items: [{ text: 'since ticked' }], base: [] });
-    const polled = await fetch(`http://${base}/api/status`).then((r) => r.json());
+    const poll = () => fetch(`http://${base}/api/status`).then((r) => r.json());
+    const polled = await poll();
     assert.deepEqual(polled.queue?.map((i) => i.text), ['since ticked'], polled.error);
     const read = await readQueue(file);
     await writeQueue(file, { items: [{ ...read[0], done: true }, { text: 'since added' }], base: read });
     const now = await fs.readFile(file, 'utf8');
     await fs.writeFile(file, now.replace('{', ''));
+    const unread = [await poll(), await poll()].map((s) => s.queue);
     const broken = await listing({}, 'since ticked');
     await fs.writeFile(file, now);
     const mended = await listing({}, 'since added');
     await post({ force: true });
-    return { broken, mended };
+    return { unread, broken, mended };
   }, { stdio: ['ignore', 'pipe', 'ignore'] }));
   assert.equal(code, 0);
+  assert.deepEqual(result.unread, [null, null], 'the page is told the file cannot be read');
   assert.match(result.broken.said, /1 item on Local.*\n +since ticked/);
   assert.equal(result.broken.answer.risk.length, 1, 'and it still asks');
   assert.match(result.mended.said, /1 item on Local, in \S+queue\.json \(and 1 completed\):\n +since added/);
