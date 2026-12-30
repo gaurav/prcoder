@@ -1,22 +1,26 @@
-// The queue's storage: `.prcoder/queue.json`, a directory that ignores itself.
+// What prcoder keeps on disk: the queue, in the repository's git directory, and
+// each working copy's own facts -- its port, its caches, which prcoders are
+// running in it -- in `.prcoder/`, a directory that ignores itself.
 //
-// It lives here rather than in the user's repo files because a tool's working
-// state should not be one of the user's artifacts. FUTURE.md was tracked and
-// the PR description is public, so every tick of a checkbox wrote something the
-// user owns — and git.js had to hide FUTURE.md from the dirty-file list to stop
-// the branch switcher disabling itself permanently. This is the fix for that
-// whole class of problem.
+// Neither is one of the user's files, because a tool's working state should
+// not be one of the user's artifacts. FUTURE.md was tracked and the PR
+// description is public, so every tick of a checkbox wrote something the user
+// owns -- and git.js had to hide FUTURE.md from the dirty-file list to stop the
+// branch switcher disabling itself permanently. This is the fix for that whole
+// class of problem.
 //
-// One file, one flat array, every item visible whatever is checked out. It was
-// scoped per branch for a while, because a checkout used to swap FUTURE.md and
-// an ignored directory does not swap. That turned out to hide items rather than
-// organise them: moving to an unrelated branch mid-task took the list away, and
-// merging a branch put its unfinished items permanently out of reach. Issue #48
-// is where a better answer would go if one is wanted.
+// One queue for the repository, one flat array, every item visible whatever is
+// checked out and whichever working copy prcoder is in. It has been divided
+// twice, per branch and then per working copy, and both ways items went out of
+// reach with the thing they were filed under: a merged branch's were never
+// shown again (#48), and a removed worktree's were deleted with it (#194). So
+// an item says which branch it was added on (`from`), and nothing hides it.
 
 import fs from 'node:fs/promises';
 import { readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 const DIR = '.prcoder';
 const FILE = 'queue.json';
@@ -28,21 +32,24 @@ const PORT_FILE = 'port.json';
 const VERSION = 1;
 
 const dir = (repo) => path.join(repo, DIR);
-const file = (repo) => queueFile ?? path.join(dir(repo), FILE);
 
 /**
- * A queue file of the caller's choosing, in place of `.prcoder/queue.json`:
- * `--queue` or PRCODER_QUEUE, set once by server.js's main. What it is for is
- * tools/browser.mjs, which drives the queue pane against a file in `data/` and
- * so never writes the queue of the working copy it runs in (#65). Resolved
- * against the directory prcoder started in. Only the queue moves; port.json
- * prs.json and pulls.json stay in `.prcoder/`, and so does the `.gitignore` -- a file named here is
- * wherever you put it, ignored or not.
+ * The repository's queue: `prcoder/queue.json` in `common`, the git directory
+ * every working copy shares (commonDir in git.js). There because it is the one
+ * place all of them agree on -- a submodule and a bare repository have it too,
+ * where neither has a main working copy to name -- and because it moves with
+ * the repository: a file elsewhere, filed under a hash of the repository's path,
+ * would be lost sight of the first time the directory was renamed. Git leaves
+ * a directory it does not know alone, `git gc` included, and never lists it.
+ *
+ * Every function below takes the queue's file, since `--queue` or
+ * PRCODER_QUEUE can name another (server.js's main), which is what
+ * tools/browser.mjs uses to drive the pane without writing a real queue (#65).
  */
-let queueFile = null;
-export const useQueueFile = (p) => { queueFile = p ? path.resolve(p) : null; };
-/** The file named with useQueueFile, or null for the repo's own. */
-export const movedQueue = () => queueFile;
+export const sharedQueue = (common) => path.join(common, 'prcoder', FILE);
+
+/** The queue a working copy had of its own, before the repository's was shared (takeIn in queue.js). */
+export const ownQueue = (repo) => path.join(dir(repo), FILE);
 const portFile = (repo) => path.join(dir(repo), PORT_FILE);
 
 const EMPTY = { version: VERSION, items: [] };
@@ -98,6 +105,11 @@ export const toDisk = ({ repo, kind, ...i }, home) =>
  * delete, and an item dropped on the word of a block nobody re-read is not.
  */
 export const pick = (i) => ({
+  // What makes an item the same one whatever is changed about it, so that a
+  // page's changes can be merged into a list others have changed too
+  // (mergeQueue in queue.js). Null when it has none that will do; named()
+  // gives it one.
+  id: typeof i?.id === 'string' && ID.test(i.id) ? i.id : null,
   text: String(i?.text ?? ''),
   done: !!i?.done,
   // The number of the issue or pull request this item is about, if any: one
@@ -123,19 +135,45 @@ export const pick = (i) => ({
   doneAt: i?.done && Number.isFinite(i?.doneAt) ? i.doneAt : null,
   // When it was deleted, for the Deleted tab's order, on the same terms.
   deletedAt: i?.deleted && Number.isFinite(i?.deletedAt) ? i.deletedAt : null,
+  // The branch checked out where it was added, or null when that is not known.
+  // Said on the row, and never used to choose which items are shown. Not
+  // called `branch`, which is what the per-branch queue wrote.
+  from: typeof i?.from === 'string' && i.from ? i.from : null,
+  // When a prcoder began filing it as an issue, while it is at it: what stops
+  // another worktree's from filing it too (claimItem in queue.js). The
+  // server's alone: a page is never sent it, nor heard about it.
+  filing: Number.isFinite(i?.filing) ? i.filing : null,
 });
 
+const ID = /^[\w-]{1,64}$/;
+
 /**
- * What we can make of whatever was on disk. Anything unreadable — an unknown
- * version, a truncated write, a stray character — reads as empty rather than
- * throwing, and `stale` tells the caller the bytes are worth keeping: the first
- * write moves them aside instead of overwriting them.
- *
- * Reading is not the moment to touch the user's disk. Opening the app should
- * not rename their files; the rename waits for a write that was going to
- * replace those bytes anyway.
+ * The items, each with an id no other has. One without -- added by hand, or by
+ * whatever else edits the file, or from before there were ids -- or with one
+ * already taken gets one worked out from its text, so it is the same at every
+ * read until a write puts it in the file: a random one would make a page's own
+ * list look like one it had never seen. `salt` keeps apart the same text from
+ * two files.
  */
-export function normalise(raw) {
+export function named(items, salt = '') {
+  const taken = new Set();
+  return items.map((i) => {
+    let { id } = i;
+    for (let n = 0; !id || taken.has(id); n++) {
+      id = createHash('sha1').update(JSON.stringify([salt, i.text, n])).digest('hex').slice(0, 20);
+    }
+    taken.add(id);
+    return { ...i, id };
+  });
+}
+
+/**
+ * What we can make of whatever was on disk. `stale` is bytes that are no queue
+ * this prcoder knows — a newer version's, a truncated write, a stray character
+ * — and are worth keeping, so a caller stops there (readStore, takeIn). `salt`
+ * is named()'s.
+ */
+export function normalise(raw, salt = '') {
   if (raw === '') return { store: EMPTY, stale: false };
 
   let parsed;
@@ -149,15 +187,47 @@ export function normalise(raw) {
   if (Number(parsed.version) > VERSION) return { store: EMPTY, stale: true };
 
   return {
-    store: { version: VERSION, items: parsed.items.map(pick) },
+    store: { version: VERSION, items: named(parsed.items.map(pick), salt) },
     stale: false,
   };
 }
 
-/** The store, plus whether the bytes behind it need moving aside on write. */
-export async function readStore(repo) {
-  const raw = await fs.readFile(file(repo), 'utf8').catch(() => '');
-  return normalise(raw);
+/**
+ * The queue's directory made, which is done once, by a start (server.js's main),
+ * and by takeIn. From then on it not being there means that the
+ * repository has been moved or renamed under a running prcoder, and nothing
+ * may make it again (gone). For the same reason only a file named with
+ * --queue gets its parents too: the repository's has the git directory for one.
+ */
+export async function makeQueueDir(file, { parents = false } = {}) {
+  await fs.mkdir(path.dirname(file), { recursive: parents }).catch((e) => { if (e.code !== 'EEXIST') throw e; });
+}
+
+const gone = (file) => new Error(`the queue's directory, ${path.dirname(file)}, is not there; if the repository has been moved or renamed, start prcoder again where it is now`);
+
+/**
+ * The queue in `file`; one that is not there is empty, while its directory is
+ * (makeQueueDir). One that is there and
+ * cannot be read -- a slip in an edit by hand, a newer prcoder's, no
+ * permission, no bytes at all, which prcoder never writes -- throws. It must not read as empty: a write merges a page's
+ * change into what is read (mergeQueue in queue.js), where empty means that
+ * everything was removed elsewhere, and all but the change would be dropped.
+ * Nor is it moved aside for a new one, which every worktree's prcoder would
+ * then go on from with the real list out of sight. Whoever broke it can mend
+ * it, and the pages keep the list they have until then.
+ */
+export async function readStore(file) {
+  const raw = await fs.readFile(file, 'utf8').catch((e) => {
+    if (e.code === 'ENOENT') return null;
+    throw new Error(`the queue in ${file} cannot be read: ${e.message}`);
+  });
+  if (raw === null) {
+    if (await fs.access(path.dirname(file)).then(() => false, () => true)) throw gone(file);
+    return EMPTY;
+  }
+  const { store, stale } = normalise(raw);
+  if (stale || !raw.trim()) throw new Error(`${file} is not a queue this prcoder can read, so it is left as it is: mend it, or move it away to start an empty one`);
+  return store;
 }
 
 /**
@@ -165,22 +235,75 @@ export async function readStore(repo) {
  * half-written queue — rename within one directory is atomic. Not durable: no
  * fsync, so a power cut can still lose the last write.
  *
- * The pid in the temp name matters. With a fixed one, two prcoder processes on
- * the same clone can interleave and rename each other's bytes into place, which
- * is worse than not doing this at all.
+ * The pid in the temp name matters. With a fixed one, two prcoder processes
+ * writing one file can interleave and rename each other's bytes into place,
+ * which is worse than not doing this at all. What keeps one from writing over
+ * the other's change is the lock its caller holds (locked).
  *
  * `home` is this repo's `owner/name`, for the links toDisk writes.
  */
-export async function writeStore(repo, store, { stale = false, home } = {}) {
-  if (stale) await fs.rename(file(repo), `${file(repo)}.bak`).catch(() => {});
-  await writeJson(repo, file(repo), { ...store, items: store.items.map((i) => toDisk(i, home)), version: VERSION });
+export async function writeStore(file, store, { home } = {}) {
+  await writeJson(null, file, { ...store, items: store.items.map((i) => toDisk(i, home)), version: VERSION });
 }
 
-/** The temp-then-rename write above, for every file in the directory -- and
- *  for a --queue file outside it, which gets its directory but no .gitignore. */
+/**
+ * `fn` run while no other prcoder is reading and rewriting `file`, a queue.
+ * Every working copy's prcoder writes the one list, and each write is a read,
+ * a merge and a rename: two at once would both start from the same list, and
+ * the second rename would drop the first's change.
+ *
+ * A file beside it, made with `wx` so that only one can. What it guards takes
+ * milliseconds, so one whose process has gone, or that is LOCK_STALE old --
+ * its pid could be another program's by now -- was left by a crash, and is
+ * removed and taken. Two that find such a one at the same moment could both
+ * take it, which needs two writes racing a crash and is left be. Reading needs
+ * no lock: a rename replaces the file whole.
+ */
+const LOCK_STALE = 5_000;
+const LOCK_WAIT = 10_000;
+export async function locked(file, fn) {
+  const lock = `${file}.lock`;
+  const mine = `${process.pid} ${randomUUID()}\n`;
+  for (const until = Date.now() + LOCK_WAIT; ;) {
+    try {
+      await fs.writeFile(lock, mine, { flag: 'wx' });
+      break;
+    } catch (e) {
+      if (e.code === 'ENOENT') throw gone(file);
+      if (e.code !== 'EEXIST') throw e;
+    }
+    let held;
+    let at;
+    try {
+      [held, at] = await Promise.all([fs.readFile(lock, 'utf8'), fs.stat(lock)]);
+    } catch (e) {
+      if (e.code === 'ENOENT') continue;   // let go between the two
+      throw e;
+    }
+    const pid = Number.parseInt(held, 10);
+    if (Date.now() - at.mtimeMs > LOCK_STALE || (pid > 0 && !alive(pid))) {
+      await fs.rm(lock, { force: true });
+      continue;
+    }
+    if (Date.now() > until) throw new Error(`the queue is being written by another prcoder (process ${pid}); try again, or delete ${lock} if there is none`);
+    await sleep(10 + Math.random() * 20);
+  }
+  try {
+    return await fn();
+  } finally {
+    if (await fs.readFile(lock, 'utf8').catch(() => '') === mine) await fs.rm(lock, { force: true });
+  }
+}
+
+/** The temp-then-rename write above, for every file prcoder keeps: one in a
+ *  working copy's `.prcoder/` (`repo`) gets the directory its .gitignore, and
+ *  a queue, which is in none, passes null, and has its directory already
+ *  (makeQueueDir). */
 async function writeJson(repo, target, obj) {
-  await fs.mkdir(path.dirname(target), { recursive: true });
-  if (path.dirname(target) === dir(repo)) await writeIgnore(repo);
+  if (repo !== null) {
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    if (path.dirname(target) === dir(repo)) await writeIgnore(repo);
+  }
   const tmp = `${target}.${process.pid}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify(obj, null, 2)}\n`);
   await fs.rename(tmp, target);
@@ -330,7 +453,7 @@ export async function readRunning(repo) {
  *
  * The path is deliberately not recorded alongside it. Copying a working copy
  * wholesale carries this file, and both copies then want one port -- but such a
- * copy carries queue.json too, which is the larger surprise, and the collision
+ * copy carries its queue too, which is the larger surprise, and the collision
  * announces itself on the block. Recording the path would trade that for losing
  * the port on the rename this file exists to survive.
  */
@@ -358,7 +481,7 @@ export const writePort = (repo, port) => writeJson(repo, portFile(repo), { versi
  * `.prcoder/prs.json`: each branch's pull requests as the last lookup by name
  * found them, and when it ran, so a poll can read them by URL instead of
  * searching again (lookupPrs in github.js has the rules). Per working copy, as
- * the queue is, so two worktrees on different branches each keep their own;
+ * the port is, so two worktrees on different branches each keep their own;
  * and a cache, so a file it cannot read -- damaged, hand-edited, a newer
  * prcoder's -- is read as empty and overwritten, which costs one search.
  *
@@ -544,8 +667,7 @@ export const writePulls = (repo, nameWithOwner, listing, now = Date.now()) =>
  * The whole list replaced, coerced on the way in -- and where `doneAt` and
  * `deletedAt` are stamped, because every write passes through here. An item
  * arriving done (or deleted) with no time has just been ticked (or deleted);
- * one already so carries the time it was handed back. That needs no item
- * identity, which the queue does not have. Items from before either field
+ * one already so carries the time it was handed back. Items from before either field
  * existed are stamped by the first write, together, and so sit below anything
  * done or deleted after it.
  */

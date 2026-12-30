@@ -1,4 +1,4 @@
-// The queue lives in .prcoder/ and nowhere else: neither reading the list nor
+// The queue lives in its file and nowhere else: neither reading the list nor
 // writing it may reach GitHub, or even git. That used to be false by design --
 // a queue write rendered the list into the PR description -- and this is what
 // says it has stayed false. The one route that goes on from the queue to
@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { withGh } from './stub-gh.js';
+import { claimItem, writeQueue } from '../queue.js';
 
 const skip = process.platform === 'win32' ? 'the gh and git stubs are sh scripts' : false;
 
@@ -37,6 +38,7 @@ before(async () => {
   }
   process.env.PATH = `${bin}${path.delimiter}${process.env.PATH}`;
   process.chdir(dir);
+  await fs.mkdir('.prcoder');   // main makes the queue's directory, and does not run here
   ({ server } = await import('../server.js'));
   await new Promise((res) => server.listen(0, '127.0.0.1', res));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -49,9 +51,11 @@ after(async () => {
 });
 
 const calls = () => fs.readFile(log, 'utf8').then((s) => s.trim().split('\n'), () => []);
-const queue = (items) => fetch(`${base}/api/queue`, items === undefined ? {} : {
-  method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }),
-}).then(async (r) => [r.status, await r.json()]);
+const send = (init) => fetch(`${base}/api/queue`, init).then(async (r) => [r.status, await r.json()]);
+// Read, or replaced whole, as a page that had just read it would.
+const queue = async (items) => (items === undefined ? send() : send({
+  method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items, base: (await send())[1] }),
+}));
 
 test('adding, ticking, reordering and deleting queue items runs neither gh nor git', { skip }, async () => {
   const a = { text: 'first', done: false, issue: null, deleted: false };
@@ -197,7 +201,7 @@ test('a request that joins a read already under way is told how long before it t
   });
 });
 
-// Last in the file, with the one after it: they give the server its repository's name, for good.
+// Last in the file, with the four after it: they give the server its repository's name, for good.
 test('the PRs listing says how long before the request it was read, and a fresh one 0', { skip }, async () => {
   const pulls = (fresh) => fetch(`${base}/api/pulls`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ fresh }),
@@ -222,4 +226,86 @@ test('the open pull requests are answered with the repository they are in, so th
     const r = await fetch(`${base}/api/prs`);
     assert.deepEqual([r.status, await r.json()], [200, { repo: 'o/r', prs: [] }]);
   });
+});
+
+// Every worktree shows the one list, so two pages can both have an item one of
+// them has just filed. The stub gh fails, and would leave a line in the log.
+test('an item removed or changed elsewhere since the page read it is not filed', { skip }, async () => {
+  const [, read] = await queue([{ text: 'filed elsewhere' }, { text: 'reworded elsewhere' }, { text: 'same' }]);
+  await withGh(() => `case "$1" in\nrepo) echo '{"nameWithOwner":"o/r","defaultBranchRef":{"name":"main"}}';;\n*) echo x >> "$(dirname "$0")/filed"; echo https://github.com/o/r/issues/5;;\nesac`, async (d) => {
+    await fs.writeFile(path.join(d, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const [, now] = await queue([{ ...read[1], text: 'new words' }, read[2]]);
+    const file = (index) => fetch(`${base}/api/queue/to-issue`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: read, base: read, index }),
+    }).then(async (r) => [r.status, await r.json()]);
+    for (const [index, why] of [[0, /already been moved or removed/], [1, /has been changed/]]) {
+      const [status, answer] = await file(index);
+      assert.equal(status, 500);
+      assert.match(answer.error, why);
+    }
+    await assert.rejects(fs.access(path.join(d, 'filed')), 'nothing was filed');
+    assert.deepEqual((await queue())[1], now);
+    const [status, left] = await file(2);
+    assert.equal(status, 200, JSON.stringify(left));
+    assert.deepEqual(left.map((i) => i.text), ['new words']);
+  });
+});
+
+// A tab from before a save said what it changed outlives its prcoder, and its
+// next poll gives it items with ids. Refused only by the save that follows the
+// filing, each press would leave another issue behind it.
+test('a filing that does not say what list it changed is refused before GitHub is asked', { skip }, async () => {
+  const [, read] = await queue([{ text: 'from an old tab' }]);
+  await withGh(() => `case "$1" in\nrepo) echo '{"nameWithOwner":"o/r","defaultBranchRef":{"name":"main"}}';;\n*) echo x >> "$(dirname "$0")/filed"; echo https://github.com/o/r/issues/5;;\nesac`, async (d) => {
+    await fs.writeFile(path.join(d, 'git'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    for (const body of [{ items: read, index: 0 }, { items: read, base: null, index: 0 }]) {
+      const r = await fetch(`${base}/api/queue/to-issue`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+      });
+      assert.equal(r.status, 500);
+      assert.match((await r.json()).error, /must be sent as \{items, base\}/);
+      await assert.rejects(fs.access(path.join(d, 'filed')), 'nothing was filed');
+    }
+  });
+  assert.deepEqual((await queue())[1], read);
+});
+
+// The filing takes seconds, and another worktree's prcoder has a lock and a
+// serial chain of its own: the claim in the file is all the two share.
+test('an item another prcoder is filing is refused, and one that could not be filed is let go', { skip }, async () => {
+  const [, read] = await queue([{ text: 'to file' }]);
+  const press = () => fetch(`${base}/api/queue/to-issue`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: read, base: read, index: 0 }),
+  }).then(async (r) => [r.status, await r.json()]);
+  const file = path.join(dir, '.prcoder', 'queue.json');
+  await withGh((d) => `while [ ! -e "${d}/go" ]; do sleep 0.05; done\ncat "${d}/go" >&2; exit 1`, async (d) => {
+    const first = press();
+    while (!/"filing": \d/.test(await fs.readFile(file, 'utf8'))) await new Promise((r) => setTimeout(r, 10));
+    await assert.rejects(claimItem(file, read[0], read), /being filed/, 'as the other prcoder would ask');
+    await fs.writeFile(path.join(d, 'go'), 'no network');
+    assert.equal((await first)[0], 500);
+  });
+  assert.deepEqual((await queue())[1], read);
+  await claimItem(file, read[0], read);
+});
+
+// The issue is there by then, so the message has its link: without one, the
+// natural next press files a second.
+test('an item changed elsewhere while it was being filed stays, and the error links the issue', { skip }, async () => {
+  const [, read] = await queue([{ text: 'old words' }]);
+  const file = path.join(dir, '.prcoder', 'queue.json');
+  await withGh((d) => `while [ ! -e "${d}/go" ]; do sleep 0.05; done\necho https://github.com/o/r/issues/5`, async (d) => {
+    const filing = fetch(`${base}/api/queue/to-issue`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: read, base: read, index: 0 }),
+    }).then(async (r) => [r.status, await r.json()]);
+    while (!/"filing": \d/.test(await fs.readFile(file, 'utf8'))) await new Promise((r) => setTimeout(r, 10));
+    await writeQueue(file, { items: [{ ...read[0], text: 'new words' }], base: read });
+    await fs.writeFile(path.join(d, 'go'), '');
+    const [status, { error }] = await filing;
+    assert.equal(status, 500);
+    assert.match(error, /^moved to https:\/\/github\.com\/o\/r\/issues\/5, but the queue still lists it: it was changed meanwhile/);
+  });
+  const [, left] = await queue();
+  assert.deepEqual(left.map((i) => i.text), ['new words']);
+  await claimItem(file, left[0], left);   // let go, so it is not held for three minutes
 });

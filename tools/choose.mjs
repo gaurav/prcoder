@@ -18,7 +18,7 @@ import { spawn } from 'node-pty';
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const p = spawn('node', ['server.js', 'choose', '--no-open'], {
   name: 'xterm-256color', cols: 100, rows: 40, cwd: repo,
-  env: { ...process.env, PRCODER_AGENT_BIN: '/bin/cat' },
+  env: { ...process.env, PRCODER_AGENT_BIN: '/bin/cat', PRCODER_QUEUE: 'data/driver-queue-choose.json' },
 });
 process.on('exit', () => { try { p.kill(); } catch { /* already gone */ } });
 let buf = '';

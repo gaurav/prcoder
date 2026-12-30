@@ -71,7 +71,7 @@ const browser = await launchBrowser();
 // One item per tab, so there is a row to click into and a tab to count -- the
 // strip only shows a tab that has something in it. Seeded through the API the
 // pane itself uses, before the first page load, so the pane paints the fixture
-// rather than an empty list it would not refetch for another minute. The PUT
+// rather than an empty list it would not refetch for another minute. putAll
 // replaces the whole list, so whatever the last run left in the file is gone.
 //
 // `issue` is a bare number, so it links to an existing issue rather than filing
@@ -82,6 +82,9 @@ const queueApi = (body, method = 'PUT') =>
     headers: { 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }).then((r) => r.json());
+
+// A PUT is a change to a list just read, and this one is to all of it.
+const putAll = async (items) => queueApi({ items, base: await queueApi(undefined, 'GET') });
 
 // Waiting on the server, which answers this once it is listening.
 for (let i = 0; i < 60; i++) {
@@ -97,7 +100,7 @@ const FIXTURE = [
 const seed = (over) => ({ text: over.t, done: false, issue: null, deleted: false, ...over });
 const NUDGE = 'driver repaint nudge';
 const SCRATCH = ['driver scratch item, put back at the end of the run', 'driver scratch item two'];
-const seeded = await queueApi({ items: FIXTURE.map(seed) });
+const seeded = await putAll(FIXTURE.map(seed));
 console.log('seeded: ', Array.isArray(seeded) ? `${seeded.length} items` : JSON.stringify(seeded), `in ${queueFile}`);
 
 const page = await openPage(browser, port);
@@ -954,10 +957,7 @@ console.log('caret:  ', `${caret} of ${span.len}`,
 // drives a browser, and a hang would otherwise leave them in the store.
 const getQueue = () => page.evaluate(() => fetch('/api/queue').then((r) => r.json()));
 const queue = await getQueue();
-const putQueue = (items) => page.evaluate((body) => fetch('/api/queue', {
-  method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-}).then((r) => r.json()), { items });
-await putQueue([...queue, ...SCRATCH.map((text) => ({ text }))]);
+await putAll([...queue, ...SCRATCH.map((text) => ({ text }))]);
 try {
   await page.reload();
   // The PR head, not a queue row. The checks below read /api/queue half a second
@@ -983,7 +983,7 @@ try {
   ]);
   const nudge = async (on) => {
     const now = (await getQueue()).filter((i) => i.text !== NUDGE);
-    await queueApi({ items: on ? [...now, seed({ t: NUDGE })] : now });
+    await putAll(on ? [...now, seed({ t: NUDGE })] : now);
   };
   const heldRow = async (dragging) => {
     const row = await page.evaluateHandle(() => document.querySelector('#queue-list .item'));
@@ -1034,7 +1034,7 @@ try {
   console.log('drop:   ', JSON.stringify(after) === JSON.stringify(before) ? 'unchanged' : 'MOVED',
     '  (want unchanged -- a text drop is not a row)');
 } finally {
-  await putQueue(queue);
+  await putAll(queue);
 }
 console.log('queue:  ', (await getQueue()).length, 'items  (want', queue.length + ')');
 

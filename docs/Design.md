@@ -15,8 +15,8 @@ Agent HQ is a cloud fleet dashboard. None of them treats the pull request as the
 
 ## The queue is yours
 
-The queue is your own TODO list for this working copy, kept in one file and nowhere else:
-`.prcoder/queue.json`, unless `--queue` names another. It started as something bigger — one list that *was* every place work lives, two-way mirrored
+The queue is your own TODO list for this repository, kept in one file and nowhere else:
+`prcoder/queue.json` in its git directory, unless `--queue` names another. It started as something bigger — one list that *was* every place work lives, two-way mirrored
 into a block in the PR description, with guards to stop that sync burying items — and in use it
 worked best as the smaller thing. That redesign, decided 2026-09-14, is [#27](https://github.com/gaurav/prcoder/pull/27). The mirror
 is parked in [#82](https://github.com/gaurav/prcoder/pull/82), a draft kept for reference, and a
@@ -38,10 +38,46 @@ neither. Nothing reads a description back into the queue, so there is no merge t
 
 **Something else may edit the queue file.** Every write is a temp file and a rename, so a
 reader never sees half a file, and every poll re-reads it, so an outside edit shows up within a
-minute. Last write wins over the whole list, as it does between two tabs (below). For an agent the
-safer route is the server — `GET /api/queue`, then `PUT /api/queue` with `{items}` — because that
-goes through the same coercion the page's writes do; whether Claude should get a channel of its own
+minute. An editor that saves over a change prcoder made since it opened the file takes that change
+back. For an agent the
+safer route is the server — `GET /api/queue`, then `PUT /api/queue` with `{items, base}`, `base`
+being the list it read — because that is merged as the page's writes are (below), and
+goes through the same coercion; whether Claude should get a channel of its own
 into prcoder is [#21](https://github.com/gaurav/prcoder/issues/21)'s question.
+
+**One list for the repository, and nothing on it hidden.** The queue has been divided twice, and
+both times items went out of reach with the thing they were filed under. Per branch, a merged
+branch's unfinished items were never shown again
+([#48](https://github.com/gaurav/prcoder/issues/48)). Per working copy, a removed worktree's were
+deleted with it ([#194](https://github.com/gaurav/prcoder/issues/194)). Handing them over at that moment
+was built first ([#259](https://github.com/gaurav/prcoder/pull/259)), and a review found eleven problems
+with it, most of them ways to lose or repeat items: two prcoders had to agree at the one moment the only
+copy was about to go. With one list there is no such moment. The branch an item was added on is a
+tag on its row, which is as much as the division was ever good for; a filter you choose could be
+added on top of it, a default that hides could not.
+
+The file is in the git directory because that is the one place every working copy agrees on, in a
+bare repository and a submodule too, and because it moves with the repository. Under
+`~/.prcoder/` it would have to be filed by the repository's path, and be lost sight of when the
+directory was renamed.
+
+**A save is a change, not a list.** The page sends the list it wants and the list it changed to get
+there, and the server does the difference to the list in the file (`mergeQueue` in
+[`queue.js`](../queue.js)). Sending the list alone and letting the last write win was enough for one
+tab, and lost whatever another had done since the last poll; with a prcoder in each worktree that
+is most of the time. Items have an id for this, since text is no identity: an edit changes it, and
+two items can share it. Changes to different items, or to different parts of one, all stand. When
+two change the same part of one item, the later wins. When one removes an item the other changed,
+it stays, since a line too many can be deleted and one that has gone cannot be got back. A
+`PUT` with no `base` is refused, because it cannot be told from an order to delete everything it
+leaves out. A file that cannot be read stops every
+save, and says so, rather than reading as empty: to a merge, an empty list is one from which
+everything was removed. So does the directory going, which is the repository being renamed under a
+running prcoder. Filing an item as an issue is the one act a merge cannot take back, so ◎ is
+refused on an item that has been moved, removed or changed elsewhere since the page last heard, and
+marks it in the file before asking GitHub, so that no other prcoder files it meanwhile
+(`claimItem`). A lock file beside the queue keeps two prcoders from merging at once (`locked` in
+[`store.js`](../store.js)).
 
 **The state on a tag is read, not kept.** A Local or Completed item about an issue or a pull
 request shows that one's state on its tag (`queueStates` in [`server.js`](../server.js)), which
@@ -268,11 +304,7 @@ argument for settling it rather than for continuing. It is a security boundary a
 one — [Security.md](Security.md) says why.
 
 **The queue is machine-local**, which is the trade for not writing your files. Filing an item as an
-issue is how you carry it to another machine, and separate worktrees keep separate queues. There is no conflict detection between two tabs racing on one repo — last write wins on the
-whole list. A write-side guard was written and cut: it misses the case that actually
-happens (two tabs on one server, where the mtime matches because the same process wrote it), and
-merging on conflict needs item identity, which text is not. The upgrade, if a lost item is ever
-actually observed, is an id per item and a union by id.
+issue is how you carry it to another machine.
 
 **prcoder's flags end at `--`.** Everything before it is prcoder's and parsed strictly (`parseCli`
 in [`cli.js`](../cli.js)); everything after it goes to the agent verbatim. So there is no list of

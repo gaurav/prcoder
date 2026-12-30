@@ -12,10 +12,10 @@ import { text as readBody } from 'node:stream/consumers';
 import { spawn as ptySpawn } from 'node-pty';
 import { WebSocketServer } from 'ws';
 import { loadPr, pullRequestFor, prBody, parsePrUrl, listPrs, branchPrs, lookupPrs, ownPrs, pickPr, issueLinks, lookupRef, refStates, setViewed, setBody, createIssue, fetchPatches, runCount, repoIssues, repoMilestones, setIssueMilestone, milestoneItems, headStates } from './github.js';
-import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
+import { notAWorkTree, snapshot, currentBranch, headCommit, commitsKnown, commitMemo, repoInfo, pushRepo, compareUrl, githubUrl, originOwner, wholePrRepo, startOnPr, trackedPr, workTreeTop, pushBranch, remoteBranchHead, trackingHead, localPatch, branchesBelow, whyNotBase, worktrees, linkedWorktree, commonDir, headPath, worktreeLoss, removeWorktree, REMOVAL_TIMEOUT, worktreeFor, worktreeForPr, commitsOnlyHere } from './git.js';
 import { bucket, fileUrl, fileViews } from './files.js';
-import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, useQueueFile, movedQueue, issueUrl, readPulls, markMade, madeHere } from './store.js';
-import { readQueue, writeQueue, quote } from './queue.js';
+import { readPort, writePort, readRunning, writeRunning, dropRunning, alive, claimStart, releaseStart, readPrs, writePrs, pick, sharedQueue, ownQueue, makeQueueDir, issueUrl, readPulls, markMade, madeHere } from './store.js';
+import { readQueue, writeQueue, asChange, claimItem, letGo, takeIn, quote } from './queue.js';
 import { readHistory } from './history.js';
 import { parseCli, usage, VERSION, portCandidates, statusLines, openRepoArgs, OPEN_REPO_VARS, REPO_ENV, queueSummary, quitRisks, worktreeLosses, leaveQuestion, worktreeDir, agentWorktree, agentEnv } from './cli.js';
 import { choosePr, githubPulls } from './choose.js';
@@ -39,6 +39,18 @@ let top = repo;
 // (linkedWorktree in git.js), and null in a repository's main working copy.
 // Settled in main with `top`, and what a quit reads to offer the removal.
 let linked = null;
+
+// The queue's file: the repository's, shared by every working copy of it
+// (sharedQueue in store.js), or the one --queue or PRCODER_QUEUE names, which
+// `movedQueue` then says. main sets both, once it has settled which repository
+// this is. Until then, and in a test that imports this file and never runs
+// main, it is one in the working copy, so that nothing here can write a real
+// queue by default.
+let queueAt = ownQueue(repo);
+let movedQueue = false;
+// This working copy's HEAD, for the branch a new item is marked with
+// (branchNow). Set with the queue's file, by main.
+let headFile = null;
 // The agent's argv, from the command line -- see cli.js. Parsed in main, not
 // here: a test importing this module must not parse the runner's argv, and the
 // spawn needs `agentArgs` to be an array either way.
@@ -171,12 +183,24 @@ function decorateFiles(p) {
 }
 
 /**
- * Every queue write, and the copy of the queue askToQuit lists kept up with it.
- * That copy is otherwise the last poll's, so an item filed as an issue a moment
- * before `q` was still listed as on Local.
+ * The branch checked out now, or null: read from HEAD itself, since a queue
+ * write runs no git (test/queue-local.test.js), and the last poll's answer is
+ * stale after a checkout in the terminal and missing altogether while gh is
+ * failing. A repository on reftables keeps a placeholder there, so for that
+ * one the poll's answer has to do.
  */
-async function saveQueue(items) {
-  const saved = await writeQueue(repo, items, info?.nameWithOwner);
+async function branchNow() {
+  const head = headFile && await fs.readFile(headFile, 'utf8').catch(() => null);
+  const branch = head ? /^ref: refs\/heads\/(.+)$/m.exec(head)?.[1] ?? null : undefined;
+  return branch === undefined || branch === '.invalid' ? last?.branch ?? null : branch;
+}
+
+/**
+ * Every queue write, and the last list heard kept up with it: what a quit
+ * prints when the file cannot be read (listQueue).
+ */
+async function saveQueue(items, base) {
+  const saved = await writeQueue(queueAt, { items, base }, { home: info?.nameWithOwner, branch: await branchNow() });
   if (last) last.queue = saved;
   return saved;
 }
@@ -188,15 +212,35 @@ async function saveQueue(items) {
  * write that fails after one that did leaves the item in both places, which the
  * error says, rather than in neither.
  */
-async function moveOut(items, indices, send) {
+async function moveOut(items, base, indices, send) {
+  asChange({ items, base });
   const moving = indices.map((n) => items[n]).filter(Boolean);
   if (!moving.length) throw new Error('nothing to move');
+  const home = info?.nameWithOwner;
+  const claimed = [];
+  // The claims go with the items; what is still in the queue is let go.
+  const release = async () => {
+    for (const i of claimed) await letGo(queueAt, i.id, { home }).catch((e) => term.debug(`claim not let go: ${e.message}`));
+  };
+  try {
+    for (const i of moving) {
+      await claimItem(queueAt, i, base, { home });
+      claimed.push(i);
+    }
+  } catch (e) {
+    await release();
+    throw new Error(`not moved: ${e.message}`);
+  }
   // `send` answers where the items went, for the one error that has to say so:
   // "failed" without a URL is what makes someone file the same issue again.
-  const where = await send(moving);
+  const where = await send(moving).catch(async (e) => { await release(); throw e; });
   try {
-    return await saveQueue(items.filter((i) => !moving.includes(i)));
+    const left = await saveQueue(items.filter((i) => !moving.includes(i)), base);
+    // Changed elsewhere while it was being written there, so the merge kept it.
+    if (left.some((i) => moving.some((m) => m.id === i.id))) throw new Error('it was changed meanwhile, in another tab or worktree');
+    return left;
   } catch (e) {
+    await release();
     throw new Error(`moved to ${where}, but the queue still lists ${moving.length === 1 ? 'it' : 'them'}: ${e.message}`);
   }
 }
@@ -314,6 +358,10 @@ async function status({ full = false, search = false } = {}) {
   // because it pushes on the answer.
   const oid = pr?.headRefOid ?? heads?.headRefOid ?? await trackingHead(repo, branch);
   const snap = await snapshot(repo, oid, branch, commits.one);
+  // The page is sent the null of a queue that cannot be read, and keeps the
+  // list it has; `last` keeps the list last heard, for the block and for a quit
+  // (listQueue).
+  const queue = await pollQueue();
   // The sync light and `ahead` are always the working copy's: the pull request
   // on screen is only ever the checked-out branch's (docs/Design.md, "The pane
   // shows what is checked out"), so its head is this branch's to compare with.
@@ -322,7 +370,7 @@ async function status({ full = false, search = false } = {}) {
     ...facts,
     branchPrs: found.map(forPage),
     pr,
-    queue: await readQueue(repo, info?.nameWithOwner),
+    queue: queue ?? last?.queue ?? null,
   };
   checkedAt = Date.now();
   repaint();
@@ -330,7 +378,25 @@ async function status({ full = false, search = false } = {}) {
   // figures. Printed at PRCODER_VERBOSE=2 so a change that adds one shows up
   // as a number rather than as a slower poll.
   term.debug(`poll: ${runCount() - calls} subprocess calls`);
-  return last;
+  return { ...last, queue };
+}
+
+/**
+ * The queue for a poll, or null while its file cannot be read: the page then
+ * keeps the list it has, and the rest of the poll is still worth having. Said
+ * in the terminal once, not every minute.
+ */
+let queueTrouble = null;
+async function pollQueue() {
+  try {
+    const queue = await readQueue(queueAt, info?.nameWithOwner);
+    queueTrouble = null;
+    return queue;
+  } catch (e) {
+    if (e.message !== queueTrouble) console.error(`queue: ${e.message}`);
+    queueTrouble = e.message;
+    return null;
+  }
 }
 
 /** The block, from whatever status() last worked out. Safe before the first poll. */
@@ -418,7 +484,7 @@ const queueStates = (tab, keys) => {
     readingStates.set(id, (async () => {
       const read = Date.now();
       const home = info?.nameWithOwner;
-      const items = (await readQueue(repo, home)).filter(TABS[tab]).filter((i) => i.issue && (i.repo ?? home));
+      const items = (await readQueue(queueAt, home)).filter(TABS[tab]).filter((i) => i.issue && (i.repo ?? home));
       const held = new Map(items.map((i) => [refKey(i, home), { repo: i.repo ?? home, number: i.issue }]));
       const asked = wanted.map((key) => held.get(key)).filter(Boolean);
       const { states, unchecked, skipped } = asked.length ? await refStates(repo, asked) : { states: {}, unchecked: null, skipped: [] };
@@ -668,7 +734,7 @@ const routes = {
     // Into the terminal's scrollback, as q does: first, and whether or not the
     // question that follows is answered yes. listQueue() prints nothing new on
     // the forced request that follows a yes, and lists anything added since.
-    listQueue();
+    await listQueue();
     const risk = quitRisk();
     const wt = await leaving();
     const unasked = tidy(risk, wt);
@@ -964,9 +1030,10 @@ const routes = {
     }) };
   },
 
-  'GET /api/queue': () => readQueue(repo, info?.nameWithOwner),
+  'GET /api/queue': () => readQueue(queueAt, info?.nameWithOwner),
 
-  'PUT /api/queue': ({ items }) => saveQueue(items),
+  /** The list the page wants and the one it changed to get it: writeQueue in queue.js merges the difference. */
+  'PUT /api/queue': ({ items, base }) => saveQueue(items, base),
 
   /**
    * The first issue or pull request `text` refers to, looked up so the queue
@@ -1040,9 +1107,9 @@ const routes = {
    * no other kind that has one) puts the link to it in the new issue's body,
    * built here from the item rather than taken from the page.
    */
-  'POST /api/queue/to-issue': async ({ items, index }) => {
+  'POST /api/queue/to-issue': async ({ items, base, index }) => {
     const { nameWithOwner } = await repoFacts();
-    return moveOut(items, [index], async ([item]) => {
+    return moveOut(items, base, [index], async ([item]) => {
       const stored = pick(item);
       const body = stored.repo ? issueUrl(stored, nameWithOwner) : '';
       const { url } = await createIssue(repo, nameWithOwner, item.text, body);
@@ -1485,7 +1552,7 @@ async function ready() {
   if (agentWorktree(agentArgs)) console.error(agentWorktree(agentArgs));
   // Said, because nothing else would: the pane looks the same whichever file
   // it is showing, and a forgotten PRCODER_QUEUE reads as a lost queue.
-  if (movedQueue()) console.log(`queue: ${movedQueue()}`);
+  if (movedQueue) console.log(`queue: ${queueAt}`);
   if (!noOpen) openBrowser();
   // The worktrees of this repository that prcoder made and no prcoder is in:
   // left by a prcoder that went without its quit question, or kept at it, and
@@ -1684,7 +1751,7 @@ async function listenOnRepoPort() {
  *
  * An empty list is not a question worth asking, so it is not asked: no tab open,
  * and nothing in the working tree only this machine has. The queue is not in
- * it. Quitting leaves `.prcoder/queue.json` as it is, and a question about it
+ * it. Quitting leaves its file as it is, and a question about it
  * read as if `y` would file the items as issues; what is still on Local is
  * printed instead, first and either way, so it is in the scrollback to copy
  * from once prcoder has gone.
@@ -1698,10 +1765,16 @@ function quitRisk() {
  * and repaints the block. Not again when it is what was printed last: Ctrl-C,
  * `n`, Ctrl-C used to list the same items twice, and the second copy only
  * pushed the first up the scrollback. A changed queue is listed afresh.
+ *
+ * From the file, since the queue is every worktree's: this prcoder hears of
+ * another's change at its next poll, and a hidden tab makes none. The last
+ * list heard is for a file that cannot be read (pollQueue, which says so).
  */
 let listed = '';
-function listQueue() {
-  const now = queueSummary(last?.queue ?? [], movedQueue() ?? undefined).join('\n');
+async function listQueue() {
+  const queue = await pollQueue();
+  if (queue && last) last.queue = queue;
+  const now = queueSummary(queue ?? last?.queue ?? [], queueAt).join('\n');
   if (now && now !== listed) console.log(now);
   listed = now;
 }
@@ -1785,12 +1858,8 @@ function quit({ remove = null } = {}) {
  * `unpushed` is the commits on its branch that no remote has: kept, with the
  * branch, but worth the question. `made` is whether prcoder made it.
  *
- * The queue is in `lose` only while its file is in the worktree: one moved
- * with --queue stays where it is. It is read from the file, not from the last
- * poll's copy: that copy is empty until a status poll has worked (gh offline,
- * or failing) and stale after a change since the last one, and either way a
- * quit counted nothing to lose and removed the queue without asking. A
- * failure to read any of this is no offer, said at debug: a quit must not
+ * The queue is not in `lose`: it is the repository's, and not in the worktree.
+ * A failure to read any of this is no offer, said at debug: a quit must not
  * fail on the way to asking about a removal.
  */
 async function leaving() {
@@ -1804,7 +1873,7 @@ async function leaving() {
     const { unpushed, orphaned } = await commitsOnlyHere(top, { onGitHub: [pr?.headRefOid] });
     return {
       name: path.basename(top), path: top, force: loss.changed + loss.untracked > 0,
-      lose: worktreeLosses({ ...loss, orphaned, queue: movedQueue() ? [] : await readQueue(repo, info?.nameWithOwner) }),
+      lose: worktreeLosses({ ...loss, orphaned }),
       // Not said twice: ahead of its pull request, they are among the risks.
       unpushed: last?.ahead ? 0 : unpushed,
       made: await madeHere(top),
@@ -1823,6 +1892,11 @@ async function leaving() {
  * the line says so, since "removed" beside a branch's name reads otherwise.
  * A refusal -- a file made since the question, a submodule -- is git's words
  * and the command that would do it, and the worktree is left as it is.
+ *
+ * An older prcoder's queue in the worktree is taken into the repository's
+ * first (takeIn): the start took it, but one can have been written since, by
+ * such a prcoder still running then. The removal does not go ahead when that
+ * fails.
  */
 async function removeHere({ path: where, force }) {
   const branch = await currentBranch(top).catch(() => '');
@@ -1830,6 +1904,13 @@ async function removeHere({ path: where, force }) {
   dropRunning(top);
   try {
     process.chdir(linked.common);
+    try {
+      await takeIn(top, sharedQueue(linked.common), { from: branch });
+    } catch (e) {
+      // Not with the command below, which would delete the queue this is about.
+      console.error(`worktree not removed: it has a queue of its own that could not be moved to the repository's, and removing it would delete that\n  ${e.message}\nit is still at ${where}`);
+      return;
+    }
     await removeWorktree(linked.common, where, { force });
     console.log(`removed the worktree ${where}${branch ? `; its branch, ${branch}, is kept` : ''}`);
   } catch (e) {
@@ -1859,7 +1940,7 @@ async function askToQuit(shown = null) {
   if (asking || quitting) return;
   asking = true;
   try {
-    listQueue();
+    await listQueue();
     const risk = quitRisk();
     const wt = await leaving();
     // And again: leaving() takes seconds (runningHere's probes), and a quit
@@ -1867,7 +1948,7 @@ async function askToQuit(shown = null) {
     if (quitting) return;
     // Listed again on yes: the queue can change while the question waits, and
     // an item added from a tab in that time would otherwise go unprinted.
-    const go = (opts) => () => { listQueue(); quit(opts); };
+    const go = (opts) => async () => { await listQueue(); quit(opts); };
     if (shown) {
       if (sameLoss(shown.lose, wt)) return void quit({ remove: wt });
       console.log(wt ? `worktree ${wt.name} has changed since the question; asking again`
@@ -1883,10 +1964,33 @@ async function askToQuit(shown = null) {
 }
 
 /**
+ * Into the repository's queue, the one this working copy had of its own
+ * before the queue was shared (takeIn). An item from a linked worktree is
+ * marked with its branch, which is what that queue was about; the main working
+ * copy's is not, since that one changes branches and its items were added on
+ * any of them. Its directory is where prcoder was started, which can be below
+ * the top of the working copy, and an older one kept a queue in each.
+ */
+async function takeOwnQueue() {
+  const from = linked ? await currentBranch(repo).catch(() => null) : null;
+  for (const where of new Set([top, repo])) {
+    try {
+      const took = await takeIn(where, queueAt, { from });
+      if (took?.added) {
+        console.log(`queue: this working copy's ${took.added} item${took.added > 1 ? 's are' : ' is'} now in the repository's queue, `
+          + `${queueAt}, which every worktree shares; the old file is kept as ${took.kept}`);
+      }
+    } catch (e) {
+      console.error(`queue: this working copy's old queue is not in the repository's: ${e.message}`);
+    }
+  }
+}
+
+/**
  * `prcoder --worktree <branch|pr>`: the worktree for it found or made
  * (worktreeFor, worktreeForPr in git.js), and this process moved into it, so
  * that everything after is a start in that directory like any other -- its
- * own port, queue and running record, the agent started there, and a quit
+ * own port and running record, the agent started there, and a quit
  * that offers to remove it. Resolves the pull request it named, still to be
  * checked out there, which the start block takes in place of its own lookup;
  * null for a branch, which the worktree is already on. A refusal ends
@@ -1982,8 +2086,10 @@ if (import.meta.main) {
   if (cli.port) pinnedPort = cli.port;
   if (cli.noOpen) noOpen = true;
   if (cli.noHistory) noHistory = true;
-  // Into the store, not the env, for the same reason: see useQueueFile.
-  useQueueFile(cli.queue ?? process.env.PRCODER_QUEUE);
+  // Resolved here, against the directory prcoder was started in, since
+  // --worktree moves this process into another.
+  const queueFile = cli.queue ?? process.env.PRCODER_QUEUE;
+  if (queueFile) [queueAt, movedQueue] = [path.resolve(queueFile), true];
   if (cli.verbose) term.setVerbosity(cli.verbose);
 
   // `prcoder choose` and `prcoder <pr>`: the list, the question and the
@@ -2017,6 +2123,11 @@ if (import.meta.main) {
       process.exit(2);
     }
   }
+  // Not fatal: the rest of prcoder needs no queue, and every save says why not.
+  if (!movedQueue) queueAt = sharedQueue(await commonDir(repo));
+  await makeQueueDir(queueAt, { parents: movedQueue }).catch((e) => console.error(`queue: no place could be made for it: ${e.message}`));
+  if (!movedQueue) await takeOwnQueue();
+  headFile = await headPath(repo).catch((e) => (term.debug(`HEAD not found: ${e.message}`), null));
   // Starting, as far as a start in this working copy from now on can see:
   // its agent will be on whatever is checked out, so a checkout is refused.
   await writeRunning(top, null).catch((e) => term.debug(`running record not written: ${e.message}`));

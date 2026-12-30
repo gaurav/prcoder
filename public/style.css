@@ -1309,6 +1309,9 @@ li.issue-body select.milestone {
 .item.pull .mark { width: 10px; height: 10px; align-self: center; }
 .item.pull .tag.new { color: var(--add); border-color: var(--add); }
 .item .tag.here { color: var(--accent); border-color: var(--accent); }
+/* The branch an item was added on, when it is not this one. A long name is cut
+   short, and its title has all of it: the text beside it is what is read. */
+.item .tag.from { flex: 0 1 auto; max-width: 30%; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
 /* What the pull request is built on, after its title: dim, in the facts' size.
    `on main` stays that quiet. A stacked one's line is brighter, and each #N
    below it is the tinted chip the row's own `PR #N` wears (`.tag.pull`), so a

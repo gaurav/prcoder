@@ -3,11 +3,16 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { normalise, pick, toDisk, readStore, writeStore, readPort, writePort, readRunning, writeRunning, dropRunning, claimStart, releaseStart, readPrs, writePrs, readPulls, writePulls, replaceItems, useQueueFile } from '../store.js';
+import { normalise, pick, toDisk, readStore, writeStore, readPort, writePort, readRunning, writeRunning, dropRunning, claimStart, releaseStart, readPrs, writePrs, readPulls, writePulls, replaceItems, named, sharedQueue } from '../store.js';
 
-const repo = () => fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-store-'));
+const repo = async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'prcoder-store-'));
+  await fs.mkdir(path.dirname(queueOf(dir)), { recursive: true });
+  return dir;
+};
+const queueOf = (dir) => sharedQueue(path.join(dir, '.git'));
 const item = (over = {}) =>
-  ({ text: 'a task', done: false, doneAt: null, issue: null, repo: null, kind: null, deleted: false, deletedAt: null, ...over });
+  ({ id: null, text: 'a task', done: false, doneAt: null, issue: null, repo: null, kind: null, deleted: false, deletedAt: null, from: null, filing: null, ...over });
 
 // The client PUTs back the array it was handed, which decorate() has added an
 // issueUrl to. The markdown writer dropped unknown fields for free; JSON would
@@ -15,7 +20,7 @@ const item = (over = {}) =>
 test('only the fields we own are stored', () => {
   const stored = pick({ ...item(), issueUrl: 'https://github.com/o/r/issues/1', junk: 1 });
   assert.deepEqual(Object.keys(stored).sort(),
-    ['deleted', 'deletedAt', 'done', 'doneAt', 'issue', 'kind', 'repo', 'text']);
+    ['deleted', 'deletedAt', 'done', 'doneAt', 'filing', 'from', 'id', 'issue', 'kind', 'repo', 'text']);
 });
 
 // The queue was scoped per branch for a while, so a file written then has a
@@ -23,7 +28,7 @@ test('only the fields we own are stored', () => {
 // come back into view on the next read, which is the point of #48.
 test('a branch left on an item by an older prcoder is dropped', () => {
   assert.deepEqual(Object.keys(pick(item({ branch: 'merged-and-gone' }))).sort(),
-    ['deleted', 'deletedAt', 'done', 'doneAt', 'issue', 'kind', 'repo', 'text']);
+    ['deleted', 'deletedAt', 'done', 'doneAt', 'filing', 'from', 'id', 'issue', 'kind', 'repo', 'text']);
   const { store } = normalise(JSON.stringify(
     { version: 1, items: [item({ branch: 'work' }), item({ text: 'b', branch: 'other' })] }));
   assert.deepEqual(store.items.map((i) => i.text), ['a task', 'b']);
@@ -32,7 +37,7 @@ test('a branch left on an item by an older prcoder is dropped', () => {
 test('fields are coerced, so a hand-edited file cannot make a half-item', () => {
   const out = pick({ text: 42, done: 'yes', issue: '7' });
   assert.deepEqual(out,
-    { text: '42', done: true, doneAt: null, issue: null, repo: null, kind: null, deleted: false, deletedAt: null });
+    { id: null, text: '42', done: true, doneAt: null, issue: null, repo: null, kind: null, deleted: false, deletedAt: null, from: null, filing: null });
 });
 
 // The repo ends up in an href, so anything but GitHub's own characters is
@@ -110,37 +115,17 @@ test('an item from the description mirror stays in the queue, without the mirror
     { text: 'was mirrored', done: false, inPr: true, pr: 27, issue: null, deleted: false },
     { text: 'was filed', done: true, inPr: true, pr: null, issue: 9, deleted: false },
   ] }));
-  assert.deepEqual(store.items, [
+  assert.deepEqual(store.items, named([
     item({ text: 'was mirrored' }),
     item({ text: 'was filed', done: true, issue: 9 }),
-  ]);
+  ]));
 });
 
 // Absent and empty are ordinary: a repo that has never run prcoder, and one
 // where the file was truncated to nothing.
 test('an absent store is empty rather than an error', async () => {
   const dir = await repo();
-  const { store, stale } = await readStore(dir);
-  assert.deepEqual(store.items, []);
-  assert.equal(stale, false);
-});
-
-// The bytes are kept, not overwritten -- but reading is not the moment to touch
-// anyone's disk, so the rename waits for a write that was replacing them anyway.
-test('an unreadable store reads empty and is moved aside on the next write', async () => {
-  const dir = await repo();
-  await fs.mkdir(path.join(dir, '.prcoder'), { recursive: true });
-  const file = path.join(dir, '.prcoder', 'queue.json');
-  await fs.writeFile(file, '{ this is not json');
-
-  const { store, stale } = await readStore(dir);
-  assert.deepEqual(store.items, []);
-  assert.equal(stale, true);
-  assert.equal(await fs.readFile(file, 'utf8'), '{ this is not json');   // untouched by the read
-
-  await writeStore(dir, replaceItems(store, [item()]), { stale });
-  assert.equal(await fs.readFile(`${file}.bak`, 'utf8'), '{ this is not json');
-  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).items.length, 1);
+  assert.deepEqual((await readStore(queueOf(dir))).items, []);
 });
 
 // A newer prcoder's file. Guessing at a shape we do not know is how you write
@@ -154,38 +139,38 @@ test('a store from a newer version is not guessed at', () => {
 test('a missing field takes its default instead of failing the read', () => {
   const { store, stale } = normalise(JSON.stringify({ version: 1, items: [{ text: 'bare' }] }));
   assert.equal(stale, false);
-  assert.deepEqual(store.items, [item({ text: 'bare' })]);
+  assert.deepEqual(store.items, named([item({ text: 'bare' })]));
 });
 
 // One list, whatever is checked out. The branch scoping this replaces is what
 // took a merged branch's unfinished items permanently out of view.
 test('a write replaces the whole list and nothing survives it', async () => {
   const dir = await repo();
-  await writeStore(dir, { version: 1, items: [item({ text: 'first' }), item({ text: 'second' })] });
+  await writeStore(queueOf(dir), { version: 1, items: [item({ text: 'first' }), item({ text: 'second' })] });
 
-  const { store } = await readStore(dir);
-  await writeStore(dir, replaceItems(store, [item({ text: 'only' })]));
+  const store = await readStore(queueOf(dir));
+  await writeStore(queueOf(dir), replaceItems(store, [item({ text: 'only' })]));
 
-  const { store: after } = await readStore(dir);
-  assert.deepEqual(after.items, [item({ text: 'only' })]);
+  const after = await readStore(queueOf(dir));
+  assert.deepEqual(after.items, named([item({ text: 'only' })]));
 });
 
 // The directory ignores itself, so the repo's own .gitignore needs no entry --
 // and a hand-written one is the user's, not ours to replace.
-test('the store ignores itself, and never overwrites an existing rule', async () => {
+test('`.prcoder/` ignores itself, and never overwrites an existing rule', async () => {
   const dir = await repo();
-  await writeStore(dir, { version: 1, items: [] });
+  await writePort(dir, 12345);
   assert.equal(await fs.readFile(path.join(dir, '.prcoder', '.gitignore'), 'utf8'), '*\n');
 
   await fs.writeFile(path.join(dir, '.prcoder', '.gitignore'), '# mine\n*\n');
-  await writeStore(dir, { version: 1, items: [item()] });
+  await writePort(dir, 12346);
   assert.match(await fs.readFile(path.join(dir, '.prcoder', '.gitignore'), 'utf8'), /# mine/);
 });
 
 test('no temp file is left behind', async () => {
   const dir = await repo();
-  await writeStore(dir, { version: 1, items: [item()] });
-  assert.deepEqual((await fs.readdir(path.join(dir, '.prcoder'))).sort(), ['.gitignore', 'queue.json']);
+  await writeStore(queueOf(dir), { version: 1, items: [item()] });
+  assert.deepEqual(await fs.readdir(path.dirname(queueOf(dir))), ['queue.json'], 'nor a .gitignore, which git does not read there');
 });
 
 // The port the working copy listens on, so the URL survives a rename of the
@@ -279,31 +264,9 @@ test('the start lock is one process\'s at a time, and a gone holder\'s is taken'
 // other, or a repo that never ran gets a port and a repo mid-write gets a queue.
 test('the queue and the port are written independently', async () => {
   const dir = await repo();
-  await writeStore(dir, { version: 1, items: [item()] });
+  await writeStore(queueOf(dir), { version: 1, items: [item()] });
   assert.equal(await readPort(dir), null);
-  assert.deepEqual((await fs.readdir(path.join(dir, '.prcoder'))).sort(), ['.gitignore', 'queue.json']);
-});
-
-// --queue moves the queue and nothing else: the repo's own queue.json is left
-// alone -- which is the whole point, for the driver that uses it -- and the
-// port still lives in .prcoder/.
-test('a queue file named with --queue is read and written instead of the repo\'s', async () => {
-  const dir = await repo();
-  const elsewhere = path.join(dir, 'data', 'driver-queue.json');
-  await writeStore(dir, { version: 1, items: [item({ text: 'yours' })] });
-  useQueueFile(elsewhere);
-  try {
-    assert.deepEqual((await readStore(dir)).store.items, []);
-    await writeStore(dir, { version: 1, items: [item({ text: 'the driver\'s' })] });
-    assert.deepEqual((await readStore(dir)).store.items.map((i) => i.text), ['the driver\'s']);
-    await writePort(dir, 12345);
-    assert.equal(await readPort(dir), 12345);
-    // Its directory is made for it, and it is not given a .gitignore.
-    assert.deepEqual(await fs.readdir(path.join(dir, 'data')), ['driver-queue.json']);
-  } finally {
-    useQueueFile(null);
-  }
-  assert.deepEqual((await readStore(dir)).store.items.map((i) => i.text), ['yours']);
+  await assert.rejects(fs.access(path.join(dir, '.prcoder')), 'nothing of the queue\'s in the working copy');
 });
 
 // .prcoder/prs.json: each branch's pull requests as the last search found

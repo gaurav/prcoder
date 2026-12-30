@@ -6,15 +6,21 @@ import { tally, pieButton, staleBreakdown, several, milestoneChoices } from './m
 import { picker, pickerFace, openPicker, closeOrphans } from './picker.js';
 import { initHistory } from './history.js';
 
-// The client owns the list; every change persists the whole array. Single user,
-// single repo — no ids, no diffing.
+// The list on screen. Every change is made to it here, and then sent whole
+// beside the list it was made to (`basis`), so that the server can tell what
+// changed and do only that to the queue as it now stands: other tabs and other
+// worktrees' prcoders change it too (mergeQueue in the server's queue.js).
 let items = [];
 // The list as the server last had it. Every caller changes `items` in place and
 // then saves, so a failed save has to put this back: left alone, the change
-// stayed on screen as if saved, and the next save that did succeed sent the
-// whole array -- persisting the change the toast had just said was not.
+// stayed on screen as if saved.
 let confirmed = [];
-const settle = (list) => { items = list; confirmed = structuredClone(list); };
+// The list `items` was before the change about to be saved: the last one sent,
+// while its answer is still to come, and otherwise `confirmed`. Not `confirmed`
+// throughout: a box ticked and unticked before the first answer is back would
+// read as no change, and stay ticked.
+let basis = [];
+const settle = (list) => { items = list; confirmed = structuredClone(list); basis = confirmed; };
 let tab = 'local';
 let deps = {};
 // Saves the server has not answered yet. A status that arrives meanwhile was
@@ -22,6 +28,14 @@ let deps = {};
 // its list is the one the change was made to, and painting it would take the
 // change back until the save's own answer put it back again.
 let saving = 0;
+// The saves in the order they were sent, by number, and the latest of them
+// that has been answered: what `confirmed` is from (save).
+let savesSent = 0;
+let lastAnswered = 0;
+// When the last of them was answered, by this page's clock. A status asked for
+// before then may have read the list before the save did, whichever of the two
+// answers got here first (setItems).
+let savedAt = 0;
 
 // What GitHub last said about the issue or pull request each item is about,
 // by refKey, for the tags on Local and Completed: open, a draft, merged,
@@ -272,7 +286,9 @@ function dressTag(tag) {
 const paintStates = () => document.querySelectorAll('#queue-list a.tag[data-issue]').forEach(dressTag);
 
 /**
- * Replace the list, and the PR its source tabs read, from the server. Skipped
+ * Replace the list, and the PR its source tabs read, from the server; null for
+ * `next` is only the PR, and the list stays as it is, as it does for a status
+ * asked for (`read`) before the last save was answered. Skipped
  * while a save is in flight (above); while an item is being edited, because the
  * text is contentEditable and only saves on blur, so a poll landing mid-typing
  * would throw the edit away; and while a row is being dragged, because the
@@ -284,6 +300,7 @@ const paintStates = () => document.querySelectorAll('#queue-list a.tag[data-issu
  * freezing on it leaves the queue stale with nothing to unstick it.
  */
 export function setItems(next, prOnScreen = null, read = 0) {
+  if (read && read < savedAt) next = null;
   // Before anything below can return: the states are not the list, and a poll
   // held back by an edit or one that brings no news is still a minute gone.
   learnPrs([prOnScreen], read);
@@ -336,11 +353,11 @@ export function setItems(next, prOnScreen = null, read = 0) {
   // So is the dirty-tree guard: Switch on a Local item and on the PRs tab is
   // disabled by it when the row is drawn, and a poll that changes nothing but
   // the working tree left a click refused, or a button that would work grey.
-  if (samePr && guard() === drawnGuard && JSON.stringify(next) === JSON.stringify(items)) {
-    confirmed = structuredClone(next);
+  if (samePr && guard() === drawnGuard && branch() === drawnBranch && (!next || JSON.stringify(next) === JSON.stringify(items))) {
+    if (next) basis = confirmed = structuredClone(next);
     return;
   }
-  settle(next);
+  if (next) settle(next);
   render();
 }
 
@@ -356,6 +373,11 @@ let pr = null;
 // it was when the rows were last drawn: setItems redraws when it changes.
 const guard = () => deps.blocked?.() ?? false;
 let drawnGuard = false;
+// The branch checked out, which decides the rows that say they were added on
+// another (row), as it was when they were drawn: null on a detached HEAD, and
+// undefined until a status has said, when no row can say it.
+const branch = () => deps.branch?.();
+let drawnBranch;
 let listing = null;
 let mentions = null;
 let listed = new Map();
@@ -460,20 +482,31 @@ export async function initQueue(d) {
 /**
  * Whether the change reached the server. When it did not, the list goes back to
  * what the server last confirmed, and the toast says why.
+ *
+ * An answer is the list as its own save had it, so it is put on screen only
+ * once no other save is out: a later one carries a change this one does not,
+ * and drawing it would take that change off the screen. Nor is a refused
+ * change taken back until then: the later save says only what it changed
+ * itself, so the refused one is not in its answer. Answers can cross on the
+ * way here, and the one to the latest save is the one that stands.
  */
-const save = async (url = '/api/queue', method = 'PUT', body = { items }) => {
-  const undo = (message) => {
-    toast(message, true);
-    items = structuredClone(confirmed);
-    render();
-    return false;
-  };
+const save = async (url = '/api/queue', method = 'PUT', more = {}) => {
+  const n = ++savesSent;
+  const body = { items, base: basis, ...more };
+  basis = structuredClone(items);
   let data;
+  let refused = null;
   saving++;
-  try { data = await api(url, body, method); } catch (e) { return undo(e.message); } finally { saving--; }
-  settle(Array.isArray(data) ? data : items);
+  try { data = await api(url, body, method); } catch (e) { refused = e.message; } finally { saving--; }
+  savedAt = Date.now();
+  if (refused != null) toast(refused, true);
+  else if (n > lastAnswered) {
+    lastAnswered = n;
+    confirmed = Array.isArray(data) ? data : structuredClone(body.items);
+  }
+  if (!saving) settle(structuredClone(confirmed));
   render();
-  return true;
+  return refused == null;
 };
 
 // `PRs` and `Issues`, the repository's, then `PR #N`, the one on screen: the
@@ -607,6 +640,7 @@ function placeScroll(list, top, was = null) {
 
 function render() {
   drawnGuard = guard();
+  drawnBranch = branch();
   const head = document.getElementById('queue-head');
   const list = document.getElementById('queue-list');
   // Recorded as it happens, not read before the replace: queueTab sets `tab`
@@ -891,7 +925,7 @@ async function pull(text, issue = null, kind = null, repo = null) {
     toast('already in your queue');
     return false;
   }
-  const item = { text, done: false, issue, repo, kind, deleted: false };
+  const item = { id: crypto.randomUUID(), text, done: false, issue, repo, kind, deleted: false };
   if (addTo === 'top') items.unshift(item); else items.push(item);
   // A refusal has already taken it back out.
   if (!await save()) return false;
@@ -2061,11 +2095,11 @@ function row(item, above, below) {
     const past = { ArrowUp: above, ArrowDown: below }[e.key];
     if (!past) return;
     e.preventDefault();
-    const at = [...document.querySelectorAll('#queue-body .item .grip')].indexOf(grip);
     // reorder() drops in front of its target, so going down targets the row after.
     reorder(items, idx, items.indexOf(past) + (e.key === 'ArrowDown' ? 1 : 0));
-    // save() repaints every row, so focus goes to the grip now in the new place.
-    if (await save()) document.querySelectorAll('#queue-body .item .grip')[at + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    // save() repaints every row, and the list it answers with can have others'
+    // rows in it, so the focus goes to this item's grip wherever it is now.
+    if (await save()) [...document.querySelectorAll('#queue-body .item')].find((li) => li.dataset.id === item.id)?.querySelector('.grip')?.focus();
   };
 
   // Named by the item, as the grip is. Its text can be edited in place, but an
@@ -2104,11 +2138,15 @@ function row(item, above, below) {
   // The tag before the text, as every source row and the PR pane's Closes list
   // draw it: after a text that takes the row's width it sat at the far right,
   // beside the buttons, away from the words it labels.
-  const li = h('li', { className: 'item', draggable: ordered },
+  const li = h('li', { className: 'item', draggable: ordered, dataset: { id: item.id } },
     ordered ? grip : null,
     box,
     item.issue ? refTag(item) : null,
     text,
+    // One added on another branch says so: the queue is every worktree's, and
+    // ▶ hands the item to the agent on this one.
+    item.from && drawnBranch !== undefined && item.from !== drawnBranch
+      ? h('span', { className: 'tag from', title: `added on the branch ${item.from}` }, item.from) : null,
     go,
     actions(
       // Typed, not sent: the turn is left in the prompt for you to edit, which
@@ -2140,7 +2178,7 @@ function row(item, above, below) {
       item.issue && !item.repo ? null : btn('◎', async (e) => {
         const b = e.currentTarget;
         b.disabled = true;
-        if (!await save('/api/queue/to-issue', 'POST', { items, index: idx })) b.disabled = false;
+        if (!await save('/api/queue/to-issue', 'POST', { index: idx })) b.disabled = false;
       }, { title: 'move into a new issue' }),
       item.deleted
         ? btn('↩', () => { item.deleted = false; save(); }, { title: 'restore' })
@@ -2157,14 +2195,16 @@ function row(item, above, below) {
   // gives up being draggable for exactly as long as the pointer is on its text,
   // and the grip above is the handle that always drags.
   li.addEventListener('pointerdown', (e) => { li.draggable = ordered && !text.contains(e.target); });
-  li.addEventListener('dragstart', (e) => { e.dataTransfer.setData(ROW, idx); li.classList.add('dragging'); });
+  // By id: an answer to a save can put another list on screen mid-drag.
+  li.addEventListener('dragstart', (e) => { e.dataTransfer.setData(ROW, item.id); li.classList.add('dragging'); });
   li.addEventListener('dragend', () => li.classList.remove('dragging'));
   li.addEventListener('dragover', (e) => e.preventDefault());
   li.addEventListener('drop', (e) => {
     e.preventDefault();
     if (!e.dataTransfer.types.includes(ROW)) return;
-    const from = Number(e.dataTransfer.getData(ROW));
-    if (from === idx) return;
+    const id = e.dataTransfer.getData(ROW);
+    const from = items.findIndex((i) => i.id === id);
+    if (from === -1 || from === idx) return;
     reorder(items, from, idx);
     save();
   });
@@ -2185,7 +2225,7 @@ function row(item, above, below) {
  */
 export async function addItem(text) {
   if (!text.trim()) return false;
-  const item = { text: text.trim(), done: false, issue: null, repo: null, kind: null, deleted: false };
+  const item = { id: crypto.randomUUID(), text: text.trim(), done: false, issue: null, repo: null, kind: null, deleted: false };
   if (refs(text, deps.home?.()).length) {
     let ref, unchecked;
     const sent = Date.now();

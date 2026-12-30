@@ -10,7 +10,7 @@ import { promisify } from 'node:util';
 import { PassThrough, Writable } from 'node:stream';
 import { cleanup, idleIn, idleLine, madeWorktrees } from '../worktrees.js';
 import { worktreeDir } from '../cli.js';
-import { markMade } from '../store.js';
+import { markMade, readStore, sharedQueue } from '../store.js';
 
 // These run git in throwaway repos, and a git hook's GIT_DIR would aim them
 // at the clone the suite runs in (test/CLAUDE.md).
@@ -137,6 +137,35 @@ test('cleanup lists what prcoder made, removes the clean ones on one yes, and as
     assert.match((await run(main, 'branch', '--list', 'clean', 'holds')).stdout, /clean[\s\S]*holds/, 'the branches stay');
   } finally {
     child.kill();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+// A worktree nobody has started prcoder in since the queue was shared can
+// still have one of its own, which git would delete without a word. It goes to
+// the repository's first, and one that cannot be read keeps its worktree.
+test('cleanup moves an old queue out of a worktree before removing it, or leaves the worktree', async () => {
+  const { dir, root, main, at } = await fixture();
+  try {
+    const own = (where) => path.join(where, '.prcoder', 'queue.json');
+    await fs.writeFile(own(at.clean), JSON.stringify({ version: 1, items: [{ text: 'still to do' }, { text: 'done', done: true }] }));
+    await fs.writeFile(own(at.busy), '{ not json');
+    const d = dialog();
+    const done = cleanup({ root, input: d.input, output: d.output });
+    await d.until('remove the 2 clean worktrees? [y/N] ');
+    d.type('y');
+    await d.until(`remove ${at.grows}? [y/N]`);
+    d.input.end();
+    await done;
+    assert.match(d.text, new RegExp(`moved 2 queue items from ${at.clean} to its repository's queue$`, 'm'));
+    assert.match(d.text, new RegExp(`removed ${at.clean};`));
+    assert.equal(await exists(at.clean), false);
+    assert.deepEqual((await readStore(sharedQueue(path.join(main, '.git')))).items.map((i) => [i.text, i.done, i.from]),
+      [['still to do', false, 'clean'], ['done', true, 'clean']]);
+    assert.match(d.text, new RegExp(`not removed: ${at.busy} has a queue of its own that could not be moved.*\\n  ${own(at.busy)} could not be read as a queue`, 'm'));
+    assert.equal(await fs.readFile(own(at.busy), 'utf8'), '{ not json');
+    assert.doesNotMatch(d.text, new RegExp(`--force ${at.busy}`), 'the command that would delete it is not offered');
+  } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });

@@ -204,8 +204,8 @@ test('a malformed origin is refused rather than parsed into a pass', async () =>
   assert.equal(res.status, 403);
 });
 
-// The payload shape is part of this route's contract, and it has changed twice:
-// a bare array, then `{items, branch}`, and now `{items}` again. A client that
+// The payload shape is part of this route's contract, and it has changed:
+// a bare array, `{items, branch}`, `{items}`, and now `{items, base}`. A client that
 // missed a change used to send something the route then indexed into, and the
 // TypeError told nobody what to send. None of these reaches a store write, so
 // the queue on disk is untouched either way.
@@ -218,11 +218,13 @@ test('a queue write of the wrong shape says so, rather than throwing from inside
     });
     return [res.status, (await res.json()).error];
   };
-  const want = 'the queue must be sent as {items}';
-  // Both old wire formats, either of which somebody may still have open.
+  const want = 'the queue must be sent as {items, base}, where base is the list as it was before the change; if this is a tab, reload it';
+  // Every old wire format, any of which somebody may still have open. The last
+  // one's list, taken as the whole queue, would delete what it had not heard of.
   assert.deepEqual(await put([]), [500, want]);
   assert.deepEqual(await put([{ text: 'a task' }]), [500, want]);
   assert.deepEqual(await put({ branch: 'work' }), [500, want]);
+  assert.deepEqual(await put({ items: [] }), [500, want]);
   assert.deepEqual(await put({ items: 'not an array', branch: 'work' }), [500, want]);
 });
 

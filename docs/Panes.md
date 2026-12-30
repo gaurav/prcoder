@@ -647,7 +647,8 @@ panes stay dimmed and the title stays. The way on is to close the tab, or start 
 
 ## Queue
 
-Your own TODO list for this working copy, stored in `.prcoder/queue.json` (or the file `--queue` names). Add an item, drag it by
+Your own TODO list for this repository, stored in its git directory (or the file `--queue` names)
+and the same in every worktree's prcoder ([Worktrees.md](Worktrees.md#one-queue)). Add an item, drag it by
 its grip (or focus the grip and use ↑ ↓) to reorder, tick it off. ▶ types an item into the session
 and ticks it off in the same click; ◎ files it as a new GitHub issue and takes it off the queue, so
 the issue is where it lives from then on.
@@ -662,7 +663,8 @@ pane's tabs are. A tab's own row of controls -- the search box, and the selects 
 them -- stays in sight at the top of the list as the groups scroll under it.
 
 Every row on every tab is laid out the same way: its handle and state first (a grip, a checkbox, a
-▸), then its tag, its text and any chips, then at its end, on hover, its ways out in one order --
+▸), then its tag, its text and any chips -- on a queue item, the branch it was added on, when that
+is not the one checked out here -- then at its end, on hover, its ways out in one order --
 ▶ types into the coding agent, ↓ copies into Local, ⧉ copies to the clipboard -- and after those
 whatever is the row's own, ◎ and ✕ on a queue item. A button means one thing wherever it sits; a
 row leaves out what it lacks.

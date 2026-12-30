@@ -508,7 +508,7 @@ function gone(removed = null) {
  * `'remove'`, `'keep'`, or null for no quit at all (the third button, or
  * Escape). `worktree` is the server's account of it: its name, its path, and
  * `lose`, what removing it would delete that git does not have -- ignored
- * files and the queue included, which git itself removes without a word --
+ * files included, which git itself removes without a word --
  * and `unpushed`, how many commits on its branch no remote has.
  * A box of our own because the browser's confirm() has two buttons.
  */
@@ -1389,6 +1389,8 @@ function paint(status) {
   const replaced = last && (last.pr?.url !== status.pr?.url
     || last.pr?.state !== status.pr?.state);
   const first = !last;
+  // A repaint of the status already here, for something else that landed.
+  const again = last === status;
   last = status;
   // A milestone picked in the viewer is kept while its pull request is on
   // screen, and no longer: one come back to opens on its own milestone again.
@@ -1476,7 +1478,10 @@ function paint(status) {
   // Reading its checklist into the PR #N tab needs only a PR on screen.
   // The branch's own pull requests carry their states, merged ones included.
   learnPrs(status.branchPrs, status.askedAt);
-  if (status.queue) setItems(status.queue, status.pr, status.askedAt);
+  // Not the list again on a repaint: it is as old as its poll, and the queue
+  // pane's own copy has every change saved since.
+  // None at all while the server cannot read its file, and the list stays.
+  setItems(again ? null : status.queue ?? null, status.pr, status.askedAt);
   // The issues, once, a few seconds on, for the Issues tab's count: after the
   // first status and not in loadStatus's catch, since a failed first poll has
   // given the server no pull request to look the mentions up for.
@@ -1700,7 +1705,7 @@ loadWorktrees('page load');
 // way to ask, the PR pane's own.
 await initQueue({
   sendToClaude, onTask: toggleTask, home: () => last?.nameWithOwner,
-  onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0,
+  onSwitch: switchPr, blocked: () => (last?.dirtyFiles?.length ?? 0) > 0, branch: () => (last ? last.branch ?? null : undefined),
   defaultBranch: () => last?.defaultBranch, below: () => [...below.values()], onBelow: loadBelow,
   onMoved: () => milestonesMoved('moved in the queue'),
 });

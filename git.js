@@ -140,11 +140,26 @@ export function parseWorktrees(out) {
 /** The repository's working copies (parseWorktrees), asked from any of them. */
 export const worktrees = async (cwd) => parseWorktrees(await git(['worktree', 'list', '--porcelain', '-z'], cwd));
 
+/** The git directory of the working copy `cwd` is in, and the one every working copy of the repository shares. */
+const gitDirs = async (cwd) => (await text(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], cwd)).split('\n');
+
 /**
- * `{ path, main, common }` when `cwd` is in a linked worktree -- one made by
+ * The git directory every working copy of the repository shares: the same one
+ * asked from any of them. Without `--path-format`, which git before 2.31 does
+ * not know, since a start cannot do without this answer (server.js's main): the path is relative to `cwd` when git gives a relative one.
+ */
+export const commonDir = async (cwd) => path.resolve(cwd, await text(['rev-parse', '--git-common-dir'], cwd));
+
+/** The file that says what the working copy `cwd` is in has checked out. */
+export const headPath = async (cwd) => path.resolve(cwd, await text(['rev-parse', '--git-path', 'HEAD'], cwd));
+
+/**
+ * `{ path, main, bare, common }` when `cwd` is in a linked worktree -- one made by
  * `git worktree add` -- and null in a repository's main working copy. `path`
  * is the worktree's top level and `main` the main working copy's, or null
- * when the repository is bare and has none. `common` is the git directory
+ * when the repository is `bare` and has none, and also when git does not say
+ * where it is: for a submodule, or a repository made with
+ * `--separate-git-dir`, its list has the git directory in that place. `common` is the git directory
  * every working copy shares, which is there either way: where a command about
  * a worktree is run from once it must not be run inside it (removeWorktree).
  *
@@ -153,10 +168,11 @@ export const worktrees = async (cwd) => parseWorktrees(await git(['worktree', 'l
  * `.git` being a file, which a submodule's is too.
  */
 export async function linkedWorktree(cwd) {
-  const [own, common] = (await text(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], cwd)).split('\n');
+  const [own, common] = await gitDirs(cwd);
   if (own === common) return null;
   const [first] = await worktrees(cwd);
-  return { path: await workTreeTop(cwd), main: first && !first.bare ? first.path : null, common };
+  const bare = first?.bare === true;
+  return { path: await workTreeTop(cwd), main: first && !bare && first.path !== common ? first.path : null, bare, common };
 }
 
 /**

@@ -36,7 +36,7 @@ starting, and refuses a checkout too.
 Otherwise:
 
 ```bash
-PRCODER_NO_OPEN=1 PRCODER_PORT=17433 node server.js > data/prcoder.log 2>&1 &
+PRCODER_NO_OPEN=1 PRCODER_PORT=17433 PRCODER_QUEUE=data/run-queue.json node server.js > data/prcoder.log 2>&1 &
 sleep 2
 curl -s localhost:17433/api/status | head -c 200   # pr, files, queue
 lsof -ti :17433 | xargs kill                       # `kill %1` does not survive a Bash call
@@ -139,12 +139,14 @@ Two rules for them, and for any script after them:
   only with `--screen`. Its drag and double-click put its own line, then a word of it, on the
   clipboard. Keep it
   that way rather than stubbing it.
-- **No writes you do not undo.** The queue is safe. By default it writes only
-  `.prcoder/`, which is gitignored and needs no cleanup, and `browser.mjs`
-  leaves even that alone: it runs with `--queue data/browser-queue.json`, in the
-  gitignored scratch directory. A script of your own that writes the queue
-  should do the same -- `--queue` makes no `.gitignore`, so a path outside
-  `data/` or `.prcoder/` would show up in `git status`. The PR is not — ticking a
+- **Name a queue file, always.** By default the queue is the repository's own,
+  in the git directory every worktree shares, so a prcoder started in a
+  worktree of this repo opens the owner's real list, and just starting one
+  moves that working copy's older queue into it. `serverEnv` in
+  `tools/driver.mjs` names a file under `data/` for a driver; starting one by
+  hand, pass `--queue data/<something>.json`. It makes no `.gitignore`, so a
+  path outside `data/` would show up in `git status`.
+- **No writes you do not undo.** With a queue file named, the queue is safe. The PR is not — ticking a
   description checkbox — in the PR pane or the queue's PR #N tab — edits the
   description on GitHub, and the milestone viewer's **Move it here**, **Add it
   here** or **Take it off** moves the pull request (move it back to undo; the

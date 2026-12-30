@@ -102,7 +102,7 @@ to Claude *without* a click removes the only check there is.
 ## The terminal prcoder runs in
 
 The log and the status block print text prcoder did not write: queue items, which any tab can add
-and anyone can edit into `queue.json`, PR titles, branch names, git's stderr. An ESC in any of them
+and anyone can edit into the queue's file, PR titles, branch names, git's stderr. An ESC in any of them
 is a sequence the terminal would run -- a colour that never resets, a cursor move that throws off
 the block's erase, a window title set. `visible()` in [`term.js`](../term.js) shows every control
 character as its Unicode picture instead (ESC as `␛`), and the C1 range as `�`. The one exception
