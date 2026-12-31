@@ -1,6 +1,8 @@
 // What prcoder keeps on disk: the queue, in the repository's git directory, and
 // each working copy's own facts -- its port, its caches, which prcoders are
-// running in it -- in `.prcoder/`, a directory that ignores itself.
+// running in it -- in `.prcoder/`, a directory that ignores itself. "What it
+// writes" in README.md lists every one of these files for the user, so a file
+// added or renamed here changes that table too.
 //
 // Neither is one of the user's files, because a tool's working state should
 // not be one of the user's artifacts. FUTURE.md was tracked and the PR
