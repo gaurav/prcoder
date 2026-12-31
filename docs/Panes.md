@@ -670,7 +670,7 @@ whatever is the row's own, ◎ and ✕ on a queue item. A button means one thing
 row leaves out what it lacks.
 
 New items go to the bottom, so typing them in builds a list in the order you mean to work through
-it. The arrow next to the input flips that to the top, for the other way of using a queue -- the
+it. The arrow left of the input flips that to the top, for the other way of using a queue -- the
 thing you must not forget to do next -- and stays flipped. From the input itself, Alt+Shift+↑ sets
 it to the top and Alt+Shift+↓ to the bottom, so the end can be chosen for the item being typed
 without reaching for the arrow; the two are the input's own and are not on the shortcut sheet,

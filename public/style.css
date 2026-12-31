@@ -374,7 +374,7 @@ a { color: var(--accent); }
    header's `input` rule no longer reaches it, and browsers give textareas a
    monospace default. */
 #queue-input {
-  flex: 1; margin-left: 8px; padding: 3px 6px; color: var(--fg); font: inherit;
+  flex: 1; padding: 3px 6px; color: var(--fg); font: inherit;
   background: var(--bg); border: 1px solid var(--line); border-radius: 4px;
   resize: none; overflow-y: auto; line-height: 1.4;
 }
@@ -1525,6 +1525,8 @@ button.picker[hidden] { display: none; }
   color: var(--fg); background: var(--bg);
   border: 1px solid var(--line); border-radius: 4px;
 }
+/* Set off from the pane's title, so it reads as the input's. */
+.pane > header #queue-where { margin-left: 8px; }
 .pane > header button.where:hover { color: var(--accent); border-color: var(--accent); }
 .pane > header button.where.top { color: var(--accent); border-color: var(--accent); }
 
