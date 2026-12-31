@@ -112,18 +112,34 @@ are given.
 
 ## What it writes
 
-**prcoder does not write anything you own unless you click or drag something that says it will.** Its
-own state lives in `.prcoder/`, a directory that ignores itself (it holds a one-line `.gitignore`
-of `*`), so nothing shows up in `git status`: `port.json` is this
-working copy's port, and `prs.json` remembers which pull requests each branch has, so a poll can
-ask GitHub about them directly instead of searching. It is a cache; deleting it costs a search.
-The queue is the exception: it is the repository's, so it is in `prcoder/queue.json` in the git
-directory (`.git/prcoder/queue.json`), which git does not list either.
+**prcoder does not write anything you own unless you click or drag something that says it will.** It
+keeps its own state in these files, none of which shows up in `git status`:
 
-`prcoder --worktree` is the one command that writes outside it, and only what it was asked for: a
-git worktree under `~/.prcoder/worktrees` (or `PRCODER_WORKTREES`), and a branch when the one named
-is new. A quit in a worktree can remove the worktree, after saying what would go with it; it never
-deletes a branch ([docs/Worktrees.md](docs/Worktrees.md#quitting-in-a-worktree)).
+| File | When it is there | What it is for |
+| --- | --- | --- |
+| `.prcoder/.gitignore` | From the first run | One line, `*`, so that git ignores the whole directory. |
+| `.prcoder/port.json` | From the first run without `--port` | This working copy's port ([docs/Ports.md](docs/Ports.md)). Without it, the next run picks one again. |
+| `.prcoder/prs.json` | Once a branch has a pull request | Which pull requests each branch has. A cache: deleting it costs a search. |
+| `.prcoder/pulls.json` | Once the page has been opened, or `prcoder choose` run | The last listing of the open pull requests. A cache: deleting it costs a slower read. |
+| `.prcoder/running/<pid>.json` | While prcoder is running | The port it is on, so that another prcoder can find it. |
+| `.prcoder/running/start.lock` | While a start is checking out a pull request | Stops two starts checking out at once. |
+| `.prcoder/worktree.json` | In a worktree that `--worktree` made | Marks the worktree as prcoder's, for `prcoder cleanup` and for a quit, which removes a clean one without asking. |
+| `.git/prcoder/queue.json` | From the first change to the queue | The queue, shared by all the repository's worktrees. **Not a cache: this is the only copy.** |
+| `.git/prcoder/queue.json.lock` | While the queue is being saved | Stops two prcoders writing it at once. |
+| `.git/prcoder/moved-<directory>.json` | If an older prcoder left a queue in `.prcoder/` | That queue's file, kept after its items were added to the shared one. |
+| `~/.prcoder/worktrees/` | Once `--worktree` has made a worktree | The worktrees, a directory for each repository ([docs/Worktrees.md](docs/Worktrees.md)). |
+
+`.prcoder/` is in the directory you start prcoder in, so starting it in a subdirectory makes another
+one there; only `running/` is always at the top of the working copy. `.git/` is the git directory
+that all of a repository's worktrees share. `--queue` puts the queue and its lock where you say
+instead, and `PRCODER_WORKTREES` does the same for the worktrees. Pane sizes and other choices
+about the layout are not in a file: the browser keeps them ([docs/Panes.md](docs/Panes.md#layout)).
+
+Beyond those, a start changes only what it was asked to. `prcoder <pr>` and `prcoder choose` check
+out the pull request's branch, as the pane's switcher does, making the branch if you don't have it.
+`prcoder --worktree` leaves this checkout alone and makes a git worktree, and a branch when the one
+named is new. A quit in a worktree can remove the worktree, after saying what would go with it; it
+never deletes a branch ([docs/Worktrees.md](docs/Worktrees.md#quitting-in-a-worktree)).
 
 On GitHub, it writes only when you act on something that says it will: ticking a description
 checkbox flips that one line of the description, ticking a file marks it viewed, the milestone
