@@ -169,10 +169,13 @@
       <header>
         <button id="queue-fold" aria-expanded="true" aria-controls="queue-body" title="collapse the queue pane" aria-label="collapse the queue pane">▼</button>
         <h1>Queue</h1>
+        <!-- Before the input, where it is read on the way to typing: an item
+             sent to the wrong end of a long list has to be found and dragged
+             back. -->
+        <button id="queue-where" class="where" title="new items go to the bottom — click for the top">↓</button>
         <!-- Adding always lands in Local, whichever tab is showing, so the
              placeholder names it: from Issues or Completed it is not obvious. -->
         <textarea id="queue-input" rows="1" placeholder="Add to Local…" autocomplete="off"></textarea>
-        <button id="queue-where" class="where" title="new items go to the bottom — click for the top">↓</button>
         <!-- Opens and minimises the History column at the right of the body
              (history.js): lit while it is open, with the last stage either
              way (the newest command, its age and the prompts since). Hidden

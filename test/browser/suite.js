@@ -4762,6 +4762,21 @@ test('a reference refused as already in the queue still draws the row there in t
   await fresh.close();
 });
 
+// Read on the way to typing: past the input's far end, a pane's width from the
+// first word, which end an item goes to was seen only once it had gone there.
+// In the markup too, not only by CSS, so Tab meets the two in the order the eye
+// does.
+test('the arrow that says which end an item goes to is just left of the input', { skip }, async () => {
+  const { fresh } = await refPage(() => ({ json: { ref: null } }));
+  const [arrow, input] = [await fresh.locator('#queue-where').boundingBox(), await fresh.locator('#queue-input').boundingBox()];
+  const gap = input.x - (arrow.x + arrow.width);
+  assert.ok(gap >= 0 && gap <= 10, `${gap}px from the arrow to the input`);
+  await fresh.locator('#queue-where').focus();
+  await fresh.keyboard.press('Tab');
+  assert.equal(await fresh.evaluate(() => document.activeElement.id), 'queue-input');
+  await fresh.close();
+});
+
 // The arrow button's choice from the keyboard, for the item being typed: the
 // input is the one place bindKeys never fires, so this is the input's own key.
 test('Alt+Shift+↑ and ↓ in the input choose which end the next item goes to', { skip }, async () => {
